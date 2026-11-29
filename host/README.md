@@ -66,6 +66,27 @@ accepts `tina:policy.widen` escalations from the engine. Credentials
 always arrive through `--env` from the caller's environment, never from
 a file.
 
+## Plugin dispose lifecycle
+
+Unloading a plugin instance is registry-driven, never GC-driven: wasm
+handles have no finalizers. `tina_plugin.rs` keeps one registry entry per
+lease — instance handle, plugin-id generation counter (one number per
+plugin id, incremented on every reload) and an in-flight call refcount —
+and drives the `Loaded -> Ready -> Draining -> Disposed` states. `close`
+moves an instance to `Draining`; when the last in-flight call ends, the
+host invokes the optional `release-plugin` export exactly once (the
+additive member in `testdata/plugin_probe/plugin.wit`; artifacts without
+it unload with a warning) under the drain deadline (default 5s,
+`PluginLimits::drain_deadline`), then drops the Store. A trapped or
+epoch-killed call forces the drop instead: the killed Store is no longer
+enterable and forfeits the guest callback. Post-`Disposed` violations —
+late dispatch, late close, a dispose with calls still in flight — are
+loud: logged on the host debug surface (stderr) and kept in
+`TinaPluginRuntime::diagnostics()`, always naming the plugin id and the
+generation. `TinaPluginRuntime::stats()` (also printed under
+`TINA_WASM_BOOT_TRACE=1`) exposes the counters: instances alive,
+memories mapped, callbacks registered.
+
 ## Provenance
 
 Extracted from `nmfisher/wasm.dart` (`pkg/tina_wasm_host`, branch

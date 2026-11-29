@@ -7,6 +7,19 @@
 //! immediately and defers the Store retirement to the end of that call; an
 //! `open` that arrives while the boundary is busy returns `Busy` instead of
 //! waiting. Guest calls themselves run under the boundary's epoch deadline.
+//!
+//! Teardown is registry-driven, never GC-driven: there are no finalizers for
+//! wasm handles, so every leased instance unload flows through the plugin
+//! registry below. Each instance carries a lifecycle (`Loaded -> Ready ->
+//! Draining -> Disposed`), a generation counter (one per plugin id,
+//! incremented on every reload) and an in-flight call refcount. Violations
+//! after `Disposed` — a dispatch on a dead lease, a close of a dead lease, or
+//! a dispose with calls still in flight — are loud: logged to the host debug
+//! surface and recorded in `diagnostics()`, never silent, always naming the
+//! plugin id and the generation. (Two drops stay outside the registry by
+//! construction: an artifact whose admission `describe` failed never
+//! registers, and a trapping call retires inside the boundary itself; the
+//! registry then completes the bookkeeping.)
 use std::{
     collections::HashMap,
     sync::{
@@ -24,6 +37,9 @@ use crate::plugin_loader::{
 
 pub const SESSION_READ_CONTEXT: &str = "session.read-context";
 static NEXT_RUNTIME_ID: AtomicU64 = AtomicU64::new(1);
+
+/// How many recent loud diagnostics are kept for the debug/status surface.
+const DIAGNOSTICS_RING: usize = 128;
 
 #[derive(Default)]
 pub struct TinaSessionBroker {
@@ -67,20 +83,298 @@ pub enum TinaPluginError {
     Failed,
 }
 
-/// Lease bookkeeping, kept behind its own lock that is never held while guest
-/// code runs, so lease lookup/revocation is always wait-free.
+/// Lifecycle of one plugin instance. The registry drives the transitions;
+/// no GC finalizer is involved (none exists for wasm handles).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InstanceState {
+    /// Loaded into the boundary's runtime, not yet registered/validated.
+    Loaded,
+    /// Registered and dispatchable: the lease resolves to this instance.
+    Ready,
+    /// Teardown started: new dispatch is refused, in-flight calls may
+    /// finish, then `release-plugin` runs and the Store drops.
+    Draining,
+    /// Fully disposed: the instance handle is gone and any further use is a
+    /// post-Disposed violation (loud, never silent).
+    Disposed,
+}
+
+/// One registry entry: the host-side truth about a plugin instance. The
+/// instance handle never leaves the registry; `on_prompt` copies it out only
+/// after the state and generation checks pass.
+#[derive(Debug, Clone)]
+struct InstanceEntry {
+    plugin_id: String,
+    handle: PluginId,
+    generation: u64,
+    state: InstanceState,
+    in_flight: u32,
+}
+
+/// Host-side plugin registry: the ONLY place instances are dropped from.
+/// Bookkeeping only — it never touches the boundary, so its lock is cheap
+/// and is never held while guest code runs.
 #[derive(Default)]
-struct LeaseBook {
-    leases: HashMap<String, PluginId>,
+struct PluginRegistry {
+    /// Live leases: lease string -> instance entry.
+    entries: HashMap<String, InstanceEntry>,
+    /// Generation counters per plugin id; every reload of the same plugin
+    /// id (an `open` after a `close`) increments one number.
+    generations: HashMap<String, u64>,
+    /// Highest generation per plugin id that has been disposed. Dispatch on
+    /// any generation at or below the floor is a stale-generation
+    /// violation, rejected loudly before the boundary is touched.
+    disposed_floor: HashMap<String, u64>,
+    /// Disposed leases, kept (bounded) so a late dispatch or close can be
+    /// reported with the plugin id and generation instead of a bare denial.
+    tombstones: HashMap<String, (String, u64)>,
     next: u64,
 }
 
+impl PluginRegistry {
+    /// Registers a freshly loaded instance (`Loaded`, one new generation
+    /// for its plugin id) and returns that generation.
+    fn register(&mut self, lease: &str, plugin_id: &str, handle: PluginId) -> u64 {
+        let generation = self
+            .generations
+            .get(plugin_id)
+            .copied()
+            .unwrap_or(0)
+            .saturating_add(1);
+        self.generations.insert(plugin_id.to_owned(), generation);
+        self.entries.insert(
+            lease.to_owned(),
+            InstanceEntry {
+                plugin_id: plugin_id.to_owned(),
+                handle,
+                generation,
+                state: InstanceState::Loaded,
+                in_flight: 0,
+            },
+        );
+        generation
+    }
+
+    fn mark_ready(&mut self, lease: &str) {
+        if let Some(entry) = self.entries.get_mut(lease) {
+            entry.state = InstanceState::Ready;
+        }
+    }
+
+    /// Claims a dispatch: the lease must be live and `Ready`. Bumps the
+    /// in-flight refcount on success and hands out the instance handle.
+    fn dispatch_begin(&mut self, lease: &str) -> std::result::Result<PluginId, Violation> {
+        let Some(entry) = self.entries.get(lease) else {
+            if let Some(&(ref plugin_id, generation)) = self.tombstones.get(lease) {
+                return Err(Violation::late_dispatch(plugin_id, generation));
+            }
+            return Err(Violation::unknown_lease(lease));
+        };
+        if entry.state != InstanceState::Ready {
+            return Err(Violation::dispatch_state(
+                &entry.plugin_id,
+                entry.generation,
+                entry.state,
+            ));
+        }
+        // Stale-generation guard: a live entry always sits above the floor
+        // (generations strictly increase), so this only fires if the
+        // bookkeeping itself is corrupted — loud, never silent.
+        let floor = self
+            .disposed_floor
+            .get(&entry.plugin_id)
+            .copied()
+            .unwrap_or(0);
+        if entry.generation <= floor {
+            return Err(Violation::stale_generation(&entry.plugin_id, entry.generation));
+        }
+        let handle = entry.handle;
+        let entry = self.entries.get_mut(lease).expect("entry exists");
+        entry.in_flight = entry
+            .in_flight
+            .checked_add(1)
+            .expect("in-flight refcount exhausted");
+        Ok(handle)
+    }
+
+    /// Ends a dispatch: decrements the refcount and reports whether this was
+    /// the last in-flight call of a Draining instance (the caller then
+    /// completes the drain: `release-plugin` + Store drop + `Disposed`).
+    fn dispatch_end(&mut self, lease: &str) -> bool {
+        let Some(entry) = self.entries.get_mut(lease) else {
+            return false;
+        };
+        entry.in_flight = entry.in_flight.saturating_sub(1);
+        entry.state == InstanceState::Draining && entry.in_flight == 0
+    }
+
+    /// Begins teardown: `Draining`. `CompleteNow` when no call is in flight
+    /// (the caller disposes immediately); otherwise the last in-flight call
+    /// completes the drain when it ends.
+    fn begin_drain(&mut self, lease: &str) -> std::result::Result<DrainDecision, Violation> {
+        let Some(entry) = self.entries.get_mut(lease) else {
+            if let Some(&(ref plugin_id, generation)) = self.tombstones.get(lease) {
+                return Err(Violation::late_close(plugin_id, generation));
+            }
+            return Err(Violation::unknown_lease(lease));
+        };
+        match entry.state {
+            InstanceState::Ready | InstanceState::Loaded => {
+                entry.state = InstanceState::Draining;
+                Ok(if entry.in_flight == 0 {
+                    DrainDecision::CompleteNow
+                } else {
+                    DrainDecision::WaitInFlight
+                })
+            }
+            state => Err(Violation::dispatch_state(&entry.plugin_id, entry.generation, state)),
+        }
+    }
+
+    /// Completes a graceful drain: marks `Disposed`, tombstones the lease
+    /// with its plugin id and generation, raises the disposed floor, drops
+    /// the entry, and returns the instance handle for the Store drop. A
+    /// non-zero in-flight count at this point is a post-Disposed violation,
+    /// recorded loudly before the entry goes.
+    fn complete_dispose(&mut self, lease: &str, loud: &mut Vec<String>) -> Option<PluginId> {
+        let entry = self.entries.remove(lease)?;
+        if entry.in_flight > 0 {
+            loud.push(format!(
+                "VIOLATION dispose with {} in-flight call(s): plugin {} generation {}",
+                entry.in_flight, entry.plugin_id, entry.generation
+            ));
+        }
+        self.tombstones
+            .insert(lease.to_owned(), (entry.plugin_id.clone(), entry.generation));
+        if self.tombstones.len() > DIAGNOSTICS_RING {
+            // Bounded memory: drop the oldest inserted tombstone.
+            if let Some(oldest) = self.tombstones.keys().next().cloned() {
+                self.tombstones.remove(&oldest);
+            }
+        }
+        let floor = self
+            .disposed_floor
+            .get(&entry.plugin_id)
+            .copied()
+            .unwrap_or(0)
+            .max(entry.generation);
+        self.disposed_floor.insert(entry.plugin_id, floor);
+        Some(entry.handle)
+    }
+
+    /// Forced disposal (a trapped or epoch-killed call already dropped the
+    /// Store inside the boundary): the registry bookkeeping completes the
+    /// same way, with the same loud checks. Returns nothing to retire.
+    fn force_dispose(&mut self, lease: &str, loud: &mut Vec<String>) -> Option<(String, u64)> {
+        let Some(entry) = self.entries.remove(lease) else {
+            return None;
+        };
+        if entry.in_flight > 0 {
+            loud.push(format!(
+                "VIOLATION forced dispose with {} in-flight call(s): plugin {} generation {}",
+                entry.in_flight, entry.plugin_id, entry.generation
+            ));
+        }
+        self.tombstones
+            .insert(lease.to_owned(), (entry.plugin_id.clone(), entry.generation));
+        if self.tombstones.len() > DIAGNOSTICS_RING {
+            if let Some(oldest) = self.tombstones.keys().next().cloned() {
+                self.tombstones.remove(&oldest);
+            }
+        }
+        let floor = self
+            .disposed_floor
+            .get(&entry.plugin_id)
+            .copied()
+            .unwrap_or(0)
+            .max(entry.generation);
+        self.disposed_floor
+            .insert(entry.plugin_id.clone(), floor);
+        Some((entry.plugin_id, entry.generation))
+    }
+
+    fn state_of(&self, lease: &str) -> Option<InstanceState> {
+        self.entries.get(lease).map(|entry| entry.state)
+    }
+
+    fn info_of(&self, lease: &str) -> Option<(String, u64)> {
+        self.entries
+            .get(lease)
+            .map(|entry| (entry.plugin_id.clone(), entry.generation))
+    }
+
+    fn disposed_generation_of(&self, lease: &str) -> Option<u64> {
+        self.tombstones.get(lease).map(|(_, generation)| *generation)
+    }
+}
+
+/// What `begin_drain` decided the caller should do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DrainDecision {
+    /// No call in flight: dispose right now.
+    CompleteNow,
+    /// Calls in flight: the last one to end completes the drain.
+    WaitInFlight,
+}
+
+/// A registry refusal. Loud ones (post-Disposed violations) always name the
+/// plugin id and the generation; an unknown lease is a plain denial, the
+/// same as before the registry existed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Violation {
+    message: Option<String>,
+}
+
+impl Violation {
+    fn late_dispatch(plugin_id: &str, generation: u64) -> Self {
+        Self {
+            message: Some(format!(
+                "VIOLATION late dispatch on disposed instance: \
+                 plugin {plugin_id} generation {generation}"
+            )),
+        }
+    }
+
+    fn late_close(plugin_id: &str, generation: u64) -> Self {
+        Self {
+            message: Some(format!(
+                "VIOLATION close of disposed instance: \
+                 plugin {plugin_id} generation {generation}"
+            )),
+        }
+    }
+
+    fn stale_generation(plugin_id: &str, generation: u64) -> Self {
+        Self {
+            message: Some(format!(
+                "VIOLATION stale generation on dispatch: plugin {plugin_id} \
+                 generation {generation} is at or below the disposed floor"
+            )),
+        }
+    }
+
+    fn dispatch_state(plugin_id: &str, generation: u64, state: InstanceState) -> Self {
+        Self {
+            message: Some(format!(
+                "VIOLATION dispatch in state {state:?}: \
+                 plugin {plugin_id} generation {generation}"
+            )),
+        }
+    }
+
+    fn unknown_lease(lease: &str) -> Self {
+        let _ = lease;
+        Self { message: None }
+    }
+}
+
 /// A single host-approved component artifact. Each `open` creates a fresh
-/// plugin instance/Store in the shared boundary runtime and returns a host-issued lease string. Guest
-/// IDs, descriptor text and request fields never select artifacts or grants.
+/// plugin instance/Store in the shared boundary runtime and returns a
+/// host-issued lease string. Guest IDs, descriptor text and request fields
+/// never select artifacts or grants.
 ///
 /// All state is interior-mutable and safe to share across threads: guest
-/// calls hold only the boundary lock, never the lease or pending locks.
+/// calls hold only the boundary lock, never the registry lock.
 ///
 /// With `artifact` set (opt-in via the runner's `--plugin-watch` flag), every
 /// `open` re-reads the component file, so a rebuild of the artifact is picked
@@ -89,12 +383,18 @@ struct LeaseBook {
 /// prebuilt behavior).
 pub struct TinaPluginRuntime {
     boundary: Mutex<PluginBoundary>,
-    book: Mutex<LeaseBook>,
-    pending_retires: Mutex<Vec<PluginId>>,
+    registry: Mutex<PluginRegistry>,
+    /// Leases whose drain could not complete because the boundary was busy:
+    /// flushed at the next boundary acquisition (never blocks on plugin
+    /// code, same contract as the pre-registry deferred retirements).
+    pending_drains: Mutex<Vec<String>>,
     artifact: Option<std::path::PathBuf>,
     bytes: Mutex<Vec<u8>>,
     policy: PluginPolicy,
     runtime_id: u64,
+    /// Recent loud lines (post-Disposed violations and teardown failures),
+    /// newest last. The host debug surface keeps the same lines on stderr.
+    diagnostics: Mutex<Vec<String>>,
 }
 
 impl TinaPluginRuntime {
@@ -139,15 +439,13 @@ impl TinaPluginRuntime {
                 Arc::new(TinaSessionBroker::new(allow_read_context)),
                 limits,
             )?),
-            book: Mutex::new(LeaseBook {
-                next: 1,
-                leases: HashMap::new(),
-            }),
-            pending_retires: Mutex::new(Vec::new()),
+            registry: Mutex::new(PluginRegistry::default()),
+            pending_drains: Mutex::new(Vec::new()),
             artifact: None,
             bytes: Mutex::new(bytes),
             policy,
             runtime_id,
+            diagnostics: Mutex::new(Vec::new()),
         })
     }
 
@@ -202,16 +500,106 @@ impl TinaPluginRuntime {
         })
     }
 
-    fn drain_pending(boundary: &mut PluginBoundary, pending: &Mutex<Vec<PluginId>>) {
-        let mut pending = match pending.lock() {
-            Ok(guard) => guard,
-            Err(poisoned) => poisoned.into_inner(),
+    /// Records one loud line: printed to the host debug surface (stderr) and
+    /// kept (bounded) for `diagnostics()`. Post-Disposed violations always
+    /// flow through here, so they are never silent.
+    fn loud(&self, message: String) {
+        eprintln!("tina-wasm-host: plugin registry: {message}");
+        match self.diagnostics.lock() {
+            Ok(mut diagnostics) => {
+                diagnostics.push(message);
+                let overflow = diagnostics.len().saturating_sub(DIAGNOSTICS_RING);
+                if overflow > 0 {
+                    diagnostics.drain(..overflow);
+                }
+            }
+            Err(poisoned) => {
+                let diagnostics = &mut *poisoned.into_inner();
+                diagnostics.push(message);
+            }
+        }
+    }
+
+    /// Recent loud registry lines, newest last: the debug/status surface for
+    /// embedders and tests. Empty in a clean session.
+    pub fn diagnostics(&self) -> Vec<String> {
+        match self.diagnostics.lock() {
+            Ok(diagnostics) => diagnostics.clone(),
+            Err(poisoned) => poisoned.into_inner().clone(),
+        }
+    }
+
+    /// Live teardown counters for the host debug/status surface: instances
+    /// alive, memories mapped, callbacks registered (plus release-plugin
+    /// call and legacy-unload totals).
+    pub fn stats(&self) -> crate::plugin_loader::PluginStats {
+        match self.boundary.lock() {
+            Ok(boundary) => boundary.stats(),
+            Err(poisoned) => poisoned.into_inner().stats(),
+        }
+    }
+
+    /// Debug/status surface: the plugin id and generation a live lease
+    /// resolves to (`None` once the lease is disposed).
+    pub fn instance_info(&self, lease: &str) -> Option<(String, u64)> {
+        match self.registry.lock() {
+            Ok(registry) => registry.info_of(lease),
+            Err(poisoned) => poisoned.into_inner().info_of(lease),
+        }
+    }
+
+    /// Debug/status surface: the generation a disposed lease carried, or
+    /// `None` for live/unknown leases.
+    pub fn disposed_generation_of(&self, lease: &str) -> Option<u64> {
+        match self.registry.lock() {
+            Ok(registry) => registry.disposed_generation_of(lease),
+            Err(poisoned) => poisoned.into_inner().disposed_generation_of(lease),
+        }
+    }
+
+    /// Flushes deferred drains: leases whose Draining could not complete
+    /// because the boundary was busy. Called with the boundary lock already
+    /// held, so the release call and the Store drop never race a guest call.
+    fn flush_pending_drains(&self, boundary: &mut PluginBoundary) {
+        let deferred: Vec<String> = match self.pending_drains.lock() {
+            Ok(mut pending) => std::mem::take(&mut *pending),
+            Err(poisoned) => std::mem::take(&mut *poisoned.into_inner()),
         };
-        for handle in pending.drain(..) {
-            // Best effort: the lease is already revoked, so a cleanup-check
-            // failure here cannot resurrect plugin authority. retire() still
-            // drops the Store and recycles the slot on failure.
-            let _ = boundary.retire(handle);
+        for lease in deferred {
+            self.complete_drain(boundary, &lease);
+        }
+    }
+
+    /// Completes a drain while the boundary is exclusively held: the
+    /// registry entry goes `Disposed` and the Store drops here — the
+    /// registry is the only place that drops registered instances, via the
+    /// boundary's `retire`, which also invokes `release-plugin` exactly
+    /// once.
+    fn complete_drain(&self, boundary: &mut PluginBoundary, lease: &str) {
+        let mut loud_buffer = Vec::new();
+        let handle = {
+            let mut registry = match self.registry.lock() {
+                Ok(registry) => registry,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            // Not Draining (unknown, or already force-disposed by a trapped
+            // call): nothing to drop here.
+            if registry.state_of(lease) != Some(InstanceState::Draining) {
+                return;
+            }
+            registry.complete_dispose(lease, &mut loud_buffer)
+        };
+        for message in loud_buffer {
+            self.loud(message);
+        }
+        if let Some(handle) = handle {
+            if let Err(error) = boundary.retire(handle) {
+                // Best effort, same contract as the pre-registry path: the
+                // lease is already revoked, so a cleanup failure cannot
+                // resurrect plugin authority; the drop still recycles the
+                // slot. Loud, not silent.
+                self.loud(format!("drain retire failed for lease {lease}: {error:#}"));
+            }
         }
     }
 
@@ -221,7 +609,7 @@ impl TinaPluginRuntime {
         let Ok(mut boundary) = self.boundary.try_lock() else {
             return Err(TinaPluginError::Busy);
         };
-        Self::drain_pending(&mut boundary, &self.pending_retires);
+        self.flush_pending_drains(&mut boundary);
         // Compile-on-load dev loop: pick up a rebuilt artifact before loading.
         if let Some(artifact) = &self.artifact {
             let fresh = std::fs::read(artifact).map_err(|_| TinaPluginError::Failed)?;
@@ -232,18 +620,37 @@ impl TinaPluginRuntime {
         let handle = boundary
             .load(&bytes, self.policy)
             .map_err(|_| TinaPluginError::Failed)?;
-        if boundary.describe(handle).is_err() {
-            let _ = boundary.retire(handle);
-            return Err(TinaPluginError::Failed);
+        let descriptor = match boundary.describe(handle) {
+            Ok(descriptor) => descriptor,
+            Err(_) => {
+                let _ = boundary.retire(handle);
+                return Err(TinaPluginError::Failed);
+            }
+        };
+        let (lease, generation) = {
+            let mut registry = self
+                .registry
+                .lock()
+                .map_err(|_| TinaPluginError::Failed)?;
+            let next = registry.next.checked_add(1).ok_or(TinaPluginError::Failed)?;
+            registry.next = next;
+            let lease = format!("tina-plugin-lease-{}-{}", self.runtime_id, next);
+            // Loaded -> registered; the entry reaches Ready before the
+            // lease escapes to the caller, so dispatch never sees a
+            // half-open instance.
+            let generation = registry.register(&lease, &descriptor.id, handle);
+            registry.mark_ready(&lease);
+            (lease, generation)
+        };
+        if crate::runner::boot_trace_enabled() {
+            let stats = boundary.stats();
+            eprintln!(
+                "tina-wasm-host: plugin registry: opened {} generation {} \
+                 (instances {} / memories {} / callbacks {})",
+                descriptor.id, generation, stats.instances_alive,
+                stats.memories_mapped, stats.callbacks_registered
+            );
         }
-        let mut book = self
-            .book
-            .lock()
-            .map_err(|_| TinaPluginError::Failed)?;
-        let next = book.next.checked_add(1).ok_or(TinaPluginError::Failed)?;
-        let lease = format!("tina-plugin-lease-{}-{}", self.runtime_id, next);
-        book.next = next;
-        book.leases.insert(lease.clone(), handle);
         Ok(lease)
     }
 
@@ -253,36 +660,66 @@ impl TinaPluginRuntime {
         frame: PluginCallFrame,
     ) -> std::result::Result<String, TinaPluginError> {
         let handle = {
-            let book = self.book.lock().map_err(|_| TinaPluginError::Failed)?;
-            book.leases.get(lease).copied().ok_or(TinaPluginError::Denied)?
+            let mut registry = self.registry.lock().map_err(|_| TinaPluginError::Failed)?;
+            match registry.dispatch_begin(lease) {
+                Ok(handle) => handle,
+                Err(violation) => {
+                    let message = violation.message;
+                    drop(registry);
+                    if let Some(message) = message {
+                        self.loud(message);
+                    }
+                    return Err(TinaPluginError::Denied);
+                }
+            }
         };
         let mut boundary = self.boundary.lock().map_err(|_| TinaPluginError::Failed)?;
-        Self::drain_pending(&mut boundary, &self.pending_retires);
+        self.flush_pending_drains(&mut boundary);
         let result = boundary.run_with_frame(handle, "prompt", Some(frame));
-        // Any close() that arrived while the guest was running deferred its
-        // retirement to us; the call is finished now, so retire while the
-        // boundary is still exclusively ours.
-        Self::drain_pending(&mut boundary, &self.pending_retires);
-        match result {
-            Err(_error) => {
-                // A Wasmtime trap (including an epoch-deadline kill) retires
-                // the Store inside PluginBoundary. Revoke the host lease too,
-                // so later calls fail before touching it.
-                if let Ok(mut book) = self.book.lock() {
-                    book.leases.remove(lease);
-                }
-                let _ = boundary.retire(handle);
-                Err(TinaPluginError::Failed)
+        // Dispatch ends while the boundary is still exclusively ours: a
+        // close() that arrived mid-call is completed right here, and the
+        // deferred drains from other leases flush under the same lock.
+        let drain_now = {
+            let mut registry = match self.registry.lock() {
+                Ok(registry) => registry,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            registry.dispatch_end(lease)
+        };
+        if result.is_err() {
+            // A Wasmtime trap (including an epoch-deadline kill) retired the
+            // Store inside PluginBoundary already. The registry completes the
+            // bookkeeping the same way, so the lease is tombstoned and any
+            // later use is a loud post-Disposed violation.
+            let mut loud_buffer = Vec::new();
+            {
+                let mut registry = match self.registry.lock() {
+                    Ok(registry) => registry,
+                    Err(poisoned) => poisoned.into_inner(),
+                };
+                registry.force_dispose(lease, &mut loud_buffer);
             }
+            for message in loud_buffer {
+                self.loud(message);
+            }
+        } else if drain_now {
+            self.complete_drain(&mut boundary, lease);
+        }
+        self.flush_pending_drains(&mut boundary);
+        match result {
+            Err(_error) => Err(TinaPluginError::Failed),
             Ok(inner) => {
-                // A close() during the call already revoked the lease: discard
-                // the result rather than return output for a closed hook.
-                let still_open = self
-                    .book
-                    .lock()
-                    .map(|book| book.leases.contains_key(lease))
-                    .unwrap_or(false);
-                if !still_open {
+                // A close() during the call already drained/disposed the
+                // lease: discard the result rather than return output for a
+                // closed hook.
+                let still_ready = {
+                    let registry = match self.registry.lock() {
+                        Ok(registry) => registry,
+                        Err(poisoned) => poisoned.into_inner(),
+                    };
+                    registry.state_of(lease) == Some(InstanceState::Ready)
+                };
+                if !still_ready {
                     return Err(TinaPluginError::Failed);
                 }
                 match inner {
@@ -298,25 +735,55 @@ impl TinaPluginRuntime {
     }
 
     pub fn close(&self, lease: &str) -> std::result::Result<(), TinaPluginError> {
-        let handle = {
-            let mut book = self.book.lock().map_err(|_| TinaPluginError::Failed)?;
-            book.leases.remove(lease).ok_or(TinaPluginError::Denied)?
-        };
-        match self.boundary.try_lock() {
-            Ok(mut boundary) => {
-                Self::drain_pending(&mut boundary, &self.pending_retires);
-                boundary
-                    .retire(handle)
-                    .map_err(|_| TinaPluginError::Failed)
-            }
-            Err(_) => {
-                // A guest call is active: never wait on plugin code. The
-                // Store is retired as soon as that call finishes, when
-                // on_prompt drains this queue under the boundary lock.
-                match self.pending_retires.lock() {
-                    Ok(mut pending) => pending.push(handle),
-                    Err(poisoned) => poisoned.into_inner().push(handle),
+        let decision = {
+            let mut registry = self
+                .registry
+                .lock()
+                .map_err(|_| TinaPluginError::Failed)?;
+            match registry.begin_drain(lease) {
+                Ok(decision) => decision,
+                Err(violation) => {
+                    let message = violation.message;
+                    drop(registry);
+                    if let Some(message) = message {
+                        self.loud(message);
+                    }
+                    return Err(TinaPluginError::Denied);
                 }
+            }
+        };
+        match decision {
+            DrainDecision::CompleteNow => match self.boundary.try_lock() {
+                Ok(mut boundary) => {
+                    self.flush_pending_drains(&mut boundary);
+                    self.complete_drain(&mut boundary, lease);
+                    if crate::runner::boot_trace_enabled() {
+                        let stats = boundary.stats();
+                        eprintln!(
+                            "tina-wasm-host: plugin registry: drained {lease} \
+                             (instances {} / memories {} / callbacks {} / \
+                             release calls {})",
+                            stats.instances_alive, stats.memories_mapped,
+                            stats.callbacks_registered, stats.release_calls
+                        );
+                    }
+                    Ok(())
+                }
+                Err(_) => {
+                    // A guest call on another instance is active: never wait
+                    // on plugin code. The drain completes at the next
+                    // boundary acquisition (open, dispatch or close).
+                    match self.pending_drains.lock() {
+                        Ok(mut pending) => pending.push(lease.to_owned()),
+                        Err(poisoned) => poisoned.into_inner().push(lease.to_owned()),
+                    }
+                    Ok(())
+                }
+            },
+            DrainDecision::WaitInFlight => {
+                // The in-flight call finishes under its own epoch deadline —
+                // at most the drain deadline away — and its dispatch_end
+                // completes the drain (release-plugin, Store drop, Disposed).
                 Ok(())
             }
         }
@@ -340,6 +807,14 @@ mod tests {
 
     fn component() -> Vec<u8> {
         include_bytes!("../testdata/plugin_probe/tina_prompt_plugin.component.wasm").to_vec()
+    }
+
+    fn release_component() -> Vec<u8> {
+        include_bytes!("../testdata/plugin_probe/release_plugin_ok.component.wasm").to_vec()
+    }
+
+    fn release_trap_component() -> Vec<u8> {
+        include_bytes!("../testdata/plugin_probe/release_plugin_trap.component.wasm").to_vec()
     }
 
     fn spin_component() -> Vec<u8> {
@@ -638,5 +1113,256 @@ mod tests {
         // Once idle, open works again.
         let next = runtime.open().unwrap();
         runtime.close(&next).unwrap();
+    }
+
+    // ---- registry-driven dispose lifecycle (this task) ----
+
+    fn release_runtime(bytes: Vec<u8>) -> TinaPluginRuntime {
+        TinaPluginRuntime::with_limits(
+            engine(),
+            bytes,
+            true,
+            PluginLimits {
+                call_deadline: Duration::from_millis(200),
+                epoch_tick: Duration::from_millis(5),
+                drain_deadline: Duration::from_millis(200),
+                ..PluginLimits::default()
+            },
+        )
+        .unwrap()
+    }
+
+    /// A release-fixture runtime with the compiled-component cache armed
+    /// (exactly what the runner's `--component-cache` flag does): without it
+    /// every `open` recompiles the 300 KB component and the churn test
+    /// measures the compiler, not the registry.
+    fn cached_release_runtime(bytes: Vec<u8>) -> TinaPluginRuntime {
+        let runtime = release_runtime(bytes);
+        let dir = std::env::temp_dir()
+            .join(format!("issue85-release-cache-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        runtime.set_component_cache(crate::component_cache::ComponentCache::new(dir));
+        runtime
+    }
+
+    #[test]
+    fn reload_churn_keeps_memory_and_counters_steady() {
+        let runtime = cached_release_runtime(release_component());
+        let baseline = runtime.stats();
+        // The counters must be live, not constants: an open instance maps
+        // its memories and registers its host callbacks.
+        let probe = runtime.open().unwrap();
+        let with_instance = runtime.stats();
+        assert!(with_instance.instances_alive == 1);
+        assert!(
+            with_instance.memories_mapped > baseline.memories_mapped,
+            "a live instance must map at least one linear memory: {with_instance:?}"
+        );
+        assert!(
+            with_instance.callbacks_registered > baseline.callbacks_registered,
+            "a live instance must register host callbacks: {with_instance:?}"
+        );
+        runtime.close(&probe).unwrap();
+        for cycle in 0..100 {
+            let lease = runtime.open().unwrap();
+            let section = runtime
+                .on_prompt(&lease, frame("churn-session", "model-a"))
+                .unwrap();
+            assert!(section.contains("run=1"), "cycle {cycle}: {section:.80}");
+            runtime.close(&lease).unwrap();
+        }
+        let stats = runtime.stats();
+        assert_eq!(stats.instances_alive, 0, "no instance survived the churn");
+        assert_eq!(
+            stats.memories_mapped, baseline.memories_mapped,
+            "memories leaked across 100 reload cycles"
+        );
+        assert_eq!(
+            stats.callbacks_registered, baseline.callbacks_registered,
+            "host callbacks leaked across 100 reload cycles"
+        );
+        assert_eq!(
+            stats.release_calls,
+            101,
+            "release-plugin runs once per unload (probe + 100 cycles)"
+        );
+        assert_eq!(stats.legacy_unloads, 0, "the release fixture exports release-plugin");
+        // No violation ever fired during the churn.
+        assert!(
+            runtime.diagnostics().is_empty(),
+            "unexpected loud lines: {:?}",
+            runtime.diagnostics()
+        );
+        // Slots recycle: 100 reloads never grow the boundary's slot space.
+        {
+            let boundary = runtime.boundary.lock().unwrap();
+            assert_eq!(boundary.stats().instances_alive, 0);
+        }
+        let _ = std::fs::remove_dir_all(
+            std::env::temp_dir().join(format!("issue85-release-cache-{}", std::process::id())),
+        );
+    }
+
+    #[test]
+    fn dangling_dispatch_on_disposed_lease_is_loud() {
+        let runtime = release_runtime(release_component());
+        let lease = runtime.open().unwrap();
+        let info = runtime.instance_info(&lease).unwrap();
+        runtime.close(&lease).unwrap();
+        assert_eq!(runtime.stats().instances_alive, 0);
+        // Late dispatch: refused AND loud, naming plugin id and generation.
+        assert!(matches!(
+            runtime.on_prompt(&lease, frame("dangling", "model-a")),
+            Err(TinaPluginError::Denied)
+        ));
+        let diagnostics = runtime.diagnostics();
+        let line = diagnostics
+            .iter()
+            .rev()
+            .find(|line| line.contains("late dispatch"))
+            .expect("a loud late-dispatch line");
+        assert!(
+            line.contains(&info.0) && line.contains(&info.1.to_string()),
+            "loud line must name plugin {:?} and generation {}: {line}",
+            info.0, info.1
+        );
+        // Late close on the same lease is loud too.
+        assert!(matches!(runtime.close(&lease), Err(TinaPluginError::Denied)));
+        assert!(
+            runtime
+                .diagnostics()
+                .iter()
+                .any(|line| line.contains("close of disposed")),
+            "late close must be loud"
+        );
+    }
+
+    #[test]
+    fn close_mid_flight_drains_within_the_drain_deadline() {
+        // The drain deadline bounds the whole teardown: the in-flight call
+        // is cancelled by its (shorter) call deadline and the instance is
+        // disposed well inside the budget, with release-plugin still called.
+        let runtime = release_runtime(release_component());
+        let lease = runtime.open().unwrap();
+        std::thread::scope(|scope| {
+            let worker =
+                scope.spawn(|| runtime.on_prompt(&lease, frame("drain-session", "kill-me")));
+            std::thread::sleep(Duration::from_millis(20));
+            let started = Instant::now();
+            let closed = runtime.close(&lease);
+            assert_eq!(closed, Ok(()));
+            let outcome = worker.join().unwrap();
+            assert!(
+                matches!(outcome, Err(TinaPluginError::Failed)),
+                "the mid-flight call must be cancelled, not surfaced"
+            );
+            let drained_within = started.elapsed();
+            assert!(
+                drained_within < Duration::from_millis(500),
+                "drain outlived its deadline: {drained_within:?}"
+            );
+        });
+        // The lease is fully disposed: dispatch is loudly refused.
+        assert!(matches!(
+            runtime.on_prompt(&lease, frame("drain-session", "model-a")),
+            Err(TinaPluginError::Denied)
+        ));
+        assert!(
+            runtime
+                .diagnostics()
+                .iter()
+                .any(|line| line.contains("late dispatch")),
+            "post-Disposed dispatch must be a loud violation"
+        );
+        // The epoch-killed Store is no longer enterable, so the guest
+        // forfeits its release-plugin callback: the host forces the drop
+        // (with a boundary warning) and leaves nothing alive. Graceful
+        // drains — the other tests — invoke release exactly once.
+        assert_eq!(
+            runtime.stats().release_calls, 0,
+            "a killed instance cannot run release-plugin"
+        );
+        assert_eq!(runtime.stats().instances_alive, 0);
+    }
+
+    #[test]
+    fn legacy_artifact_without_release_plugin_unloads_with_warning() {
+        // The pre-WIT-change Dart fixtures have no release-plugin export:
+        // close still works, the boundary records the legacy unload, and
+        // the registry stays clean (a warning, not a violation).
+        let runtime = release_runtime(component());
+        let lease = runtime.open().unwrap();
+        let section = runtime
+            .on_prompt(&lease, frame("legacy-session", "model-a"))
+            .unwrap();
+        assert!(section.contains("legacy-session"));
+        runtime.close(&lease).unwrap();
+        let stats = runtime.stats();
+        assert_eq!(stats.instances_alive, 0);
+        assert_eq!(stats.release_calls, 0, "no export, no release call");
+        assert_eq!(stats.legacy_unloads, 1);
+        assert!(
+            runtime.diagnostics().is_empty(),
+            "legacy unload is a warning on stderr, not a registry violation: {:?}",
+            runtime.diagnostics()
+        );
+    }
+
+    #[test]
+    fn trapping_release_plugin_still_drops_the_instance() {
+        // release-plugin that traps: the drop is forced, the slot recycles,
+        // the counters stay consistent, and a fresh cycle works.
+        let runtime = release_runtime(release_trap_component());
+        let first = runtime.open().unwrap();
+        runtime.close(&first).unwrap();
+        assert_eq!(runtime.stats().instances_alive, 0);
+        assert_eq!(
+            runtime.stats().release_calls, 0,
+            "the trapping call does not count as a release"
+        );
+        let second = runtime.open().unwrap();
+        let section = runtime
+            .on_prompt(&second, frame("trap-release", "model-a"))
+            .unwrap();
+        assert!(section.contains("run=1"), "{section:.80}");
+        runtime.close(&second).unwrap();
+        assert_eq!(runtime.stats().instances_alive, 0);
+    }
+
+    #[test]
+    fn stale_generation_after_dispose_is_rejected_loudly() {
+        let runtime = release_runtime(release_component());
+        let first = runtime.open().unwrap();
+        let (plugin_id, first_generation) = runtime.instance_info(&first).unwrap();
+        runtime.close(&first).unwrap();
+        let second = runtime.open().unwrap();
+        // The second open is a reload of the same plugin id: a strictly newer
+        // generation. The first lease is a tombstone at (or below) the floor.
+        let (second_plugin, second_generation) = runtime.instance_info(&second).unwrap();
+        assert_eq!(plugin_id, second_plugin);
+        assert!(second_generation > first_generation);
+        assert_eq!(
+            runtime.disposed_generation_of(&first),
+            Some(first_generation),
+            "the disposed lease tombstones its generation"
+        );
+        assert!(matches!(
+            runtime.on_prompt(&first, frame("stale", "model-a")),
+            Err(TinaPluginError::Denied)
+        ));
+        assert!(
+            runtime
+                .diagnostics()
+                .iter()
+                .any(|line| line.contains("late dispatch")),
+            "the stale lease is reported with its disposed generation"
+        );
+        // The live reload still dispatches.
+        let section = runtime
+            .on_prompt(&second, frame("stale", "model-b"))
+            .unwrap();
+        assert!(section.contains("model-b"));
+        runtime.close(&second).unwrap();
     }
 }
