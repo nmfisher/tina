@@ -1154,6 +1154,8 @@ pub fn layout_limits(call_deadline: Duration) -> PluginLimits {
         epoch_tick: DEFAULT_EPOCH_TICK,
         memory_bytes: crate::plugin_loader::DEFAULT_MEMORY_LIMIT_BYTES,
         table_elements: crate::plugin_loader::DEFAULT_TABLE_ELEMENTS,
+        // Layout strategies are stateless probes; teardown must not linger.
+        drain_deadline: Duration::from_millis(500),
     }
 }
 

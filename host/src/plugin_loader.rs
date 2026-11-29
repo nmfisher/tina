@@ -139,6 +139,10 @@ pub const DEFAULT_EPOCH_TICK: Duration = Duration::from_millis(10);
 pub const DEFAULT_MEMORY_LIMIT_BYTES: usize = 256 * 1024 * 1024;
 /// Table-entry budget per plugin Store.
 pub const DEFAULT_TABLE_ELEMENTS: usize = 1_000_000;
+/// Wall-clock default for the dispose drain: how long a graceful unload may
+/// spend waiting for in-flight calls (and for the guest's `release-plugin`
+/// callback) before the teardown is forced. Registry-driven, never GC.
+pub const DEFAULT_DRAIN_DEADLINE: Duration = Duration::from_secs(5);
 
 /// Execution/resource budgets applied to every plugin Store.
 #[derive(Clone, Copy, Debug)]
@@ -155,6 +159,9 @@ pub struct PluginLimits {
     pub memory_bytes: usize,
     /// Table-entry cap per Store.
     pub table_elements: usize,
+    /// Wall-clock budget for the Draining phase of an unload: the host calls
+    /// `release-plugin` at most this long before forcing the Store drop.
+    pub drain_deadline: Duration,
 }
 
 impl Default for PluginLimits {
@@ -165,6 +172,7 @@ impl Default for PluginLimits {
             epoch_tick: DEFAULT_EPOCH_TICK,
             memory_bytes: DEFAULT_MEMORY_LIMIT_BYTES,
             table_elements: DEFAULT_TABLE_ELEMENTS,
+            drain_deadline: DEFAULT_DRAIN_DEADLINE,
         }
     }
 }
@@ -182,6 +190,10 @@ impl PluginLimits {
 
     fn instantiation_ticks(&self) -> u64 {
         self.ticks_for(self.instantiation_deadline)
+    }
+
+    fn drain_ticks(&self) -> u64 {
+        self.ticks_for(self.drain_deadline)
     }
 }
 
@@ -239,6 +251,82 @@ struct Proxy {
     owner: PluginId,
 }
 
+/// `StoreLimits` delegate that counts the linear memories Wasmtime maps into
+/// one Store (creation reaches the limiter as `memory_growing(0, ..)`), so
+/// `PluginBoundary::stats` can report live "memories mapped" without GC or
+/// Store introspection. Deletion is implicit: the Store drops with its
+/// instance and the boundary subtracts the remembered count on retire.
+struct CountingStoreLimits {
+    inner: StoreLimits,
+    memories_mapped: u64,
+}
+
+impl wasmtime::ResourceLimiter for CountingStoreLimits {
+    fn memory_growing(
+        &mut self,
+        current: usize,
+        desired: usize,
+        maximum: Option<usize>,
+    ) -> Result<bool> {
+        let allowed = self.inner.memory_growing(current, desired, maximum)?;
+        if allowed && current == 0 {
+            self.memories_mapped += 1;
+        }
+        Ok(allowed)
+    }
+
+    fn memory_grow_failed(&mut self, error: wasmtime::Error) -> Result<()> {
+        self.inner.memory_grow_failed(error)
+    }
+
+    fn table_growing(
+        &mut self,
+        current: usize,
+        desired: usize,
+        maximum: Option<usize>,
+    ) -> Result<bool> {
+        self.inner.table_growing(current, desired, maximum)
+    }
+
+    fn table_grow_failed(&mut self, error: wasmtime::Error) -> Result<()> {
+        self.inner.table_grow_failed(error)
+    }
+
+    fn instances(&self) -> usize {
+        self.inner.instances()
+    }
+
+    fn tables(&self) -> usize {
+        self.inner.tables()
+    }
+
+    fn memories(&self) -> usize {
+        self.inner.memories()
+    }
+}
+
+/// Registry-driven teardown counters for the host debug/status surface.
+/// These are live values: `load` raises them, `retire` lowers them, and no
+/// GC finalizer is involved (there are none for wasm handles).
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct PluginStats {
+    /// Plugin instances currently held by the boundary.
+    pub instances_alive: usize,
+    /// Linear memories mapped across those instances' Stores.
+    pub memories_mapped: u64,
+    /// Host callbacks registered into per-instance linkers (trace capture,
+    /// service resource constructor, engine-service call: 3 per instance).
+    pub callbacks_registered: u64,
+    /// Times the guest `release-plugin` export has been invoked (exactly
+    /// once per unload of an artifact that exports it).
+    pub release_calls: u64,
+    /// Unloads of legacy artifacts without a `release-plugin` export.
+    pub legacy_unloads: u64,
+}
+
+/// Host functions registered per `load` into the fresh Linker.
+const CALLBACKS_PER_INSTANCE: u64 = 3;
+
 struct PluginStore {
     wasi: WasiCtx,
     table: ResourceTable,
@@ -247,7 +335,7 @@ struct PluginStore {
     active_call: Option<u64>,
     active_frame: Option<PluginCallFrame>,
     next_call: u64,
-    limits: StoreLimits,
+    limits: CountingStoreLimits,
 }
 
 impl WasiView for PluginStore {
@@ -264,6 +352,10 @@ struct ActivePlugin {
     store: Store<PluginStore>,
     run: Func,
     describe: Func,
+    /// The optional `release-plugin` export. Present on artifacts built
+    /// against the additive WIT change; absent on legacy artifacts, which
+    /// then unload with a warning instead.
+    release: Option<Func>,
     proxy: ResourceAny,
     proxy_rep: u32,
 }
@@ -282,6 +374,12 @@ pub struct PluginBoundary {
     free_slots: Vec<u64>,
     plugins: HashMap<u64, ActivePlugin>,
     limits: PluginLimits,
+    /// Live host-callback registrations (see CALLBACKS_PER_INSTANCE).
+    callbacks_registered: u64,
+    /// Total `release-plugin` invocations across all retired instances.
+    release_calls: u64,
+    /// Unloads of artifacts without a `release-plugin` export (warnings).
+    legacy_unloads: u64,
     #[allow(dead_code)] // dropped last so the ticker outlives all Stores
     ticker: EpochTicker,
 }
@@ -313,6 +411,9 @@ impl PluginBoundary {
             free_slots: Vec::new(),
             plugins: HashMap::new(),
             limits,
+            callbacks_registered: 0,
+            release_calls: 0,
+            legacy_unloads: 0,
             ticker,
         })
     }
@@ -454,14 +555,17 @@ impl PluginBoundary {
                 active_call: None,
                 active_frame: None,
                 next_call: 1,
-                limits: StoreLimitsBuilder::new()
-                    .memory_size(self.limits.memory_bytes)
-                    .table_elements(self.limits.table_elements)
-                    .instances(8)
-                    .memories(8)
-                    .tables(16)
-                    .trap_on_grow_failure(true)
-                    .build(),
+                limits: CountingStoreLimits {
+                    memories_mapped: 0,
+                    inner: StoreLimitsBuilder::new()
+                        .memory_size(self.limits.memory_bytes)
+                        .table_elements(self.limits.table_elements)
+                        .instances(8)
+                        .memories(8)
+                        .tables(16)
+                        .trap_on_grow_failure(true)
+                        .build(),
+                },
             },
         );
         // The limiter must be installed before instantiation so compile-time
@@ -486,12 +590,17 @@ impl PluginBoundary {
         let run_index = instance
             .get_export_index(&mut store, Some(&export), "run")
             .ok_or_else(|| wasmtime::Error::msg("missing run export"))?;
+        let release_index = instance.get_export_index(&mut store, Some(&export), "release-plugin");
         let describe = instance
             .get_func(&mut store, &describe_index)
             .ok_or_else(|| wasmtime::Error::msg("describe is not callable"))?;
         let run = instance
             .get_func(&mut store, &run_index)
             .ok_or_else(|| wasmtime::Error::msg("run is not callable"))?;
+        let release = match release_index {
+            Some(index) => instance.get_func(&mut store, &index),
+            None => None,
+        };
         if let Some(next_slot) = next_slot {
             self.next_slot = next_slot;
         }
@@ -499,6 +608,10 @@ impl PluginBoundary {
             self.free_slots.pop();
         }
         self.next_generation = next_generation;
+        self.callbacks_registered = self
+            .callbacks_registered
+            .checked_add(CALLBACKS_PER_INSTANCE)
+            .ok_or_else(|| wasmtime::Error::msg("callback counter exhausted"))?;
         self.plugins.insert(
             slot,
             ActivePlugin {
@@ -506,6 +619,7 @@ impl PluginBoundary {
                 store,
                 run,
                 describe,
+                release,
                 proxy,
                 proxy_rep,
             },
@@ -588,14 +702,50 @@ impl PluginBoundary {
         )
     }
 
+    /// Drops an instance: the single place a Store is released. When the
+    /// artifact exports `release-plugin` and the Store is still enterable,
+    /// the guest callback is invoked exactly once (this is the only drop
+    /// path, and the instance is removed from the map first, so a repeat
+    /// retire fails before reaching guest code) under the drain deadline.
+    /// Artifacts without the export unload with a warning, and a Store an
+    /// epoch kill already made un-enterable forces the drop with a warning:
+    /// a killed guest forfeits its graceful release. Neither warning blocks
+    /// the drop.
     pub fn retire(&mut self, handle: PluginId) -> Result<()> {
         let plugin = self.remove_active(handle)?;
         let ActivePlugin {
             mut store,
+            release,
             proxy,
             proxy_rep,
             ..
         } = plugin;
+        match &release {
+            Some(release) => {
+                // The drain budget bounds the guest's own teardown work.
+                store.set_epoch_deadline(self.limits.drain_ticks());
+                match release.call(&mut store, &[], &mut []) {
+                    Ok(()) => {
+                        self.release_calls = self.release_calls.saturating_add(1);
+                    }
+                    Err(error) => {
+                        eprintln!(
+                            "tina-wasm-host: plugin release-plugin trapped; forcing \
+                             the drop (slot {} generation {}): {error}",
+                            handle.slot, handle.generation
+                        );
+                    }
+                }
+            }
+            None => {
+                self.legacy_unloads = self.legacy_unloads.saturating_add(1);
+                eprintln!(
+                    "tina-wasm-host: plugin unload without release-plugin export \
+                     (legacy artifact; slot {} generation {})",
+                    handle.slot, handle.generation
+                );
+            }
+        }
         let cleanup = match proxy.resource_drop(&mut store) {
             Ok(()) => store
                 .data_mut()
@@ -607,7 +757,27 @@ impl PluginBoundary {
         };
         drop(store);
         self.free_slots.push(handle.slot);
+        self.callbacks_registered = self
+            .callbacks_registered
+            .saturating_sub(CALLBACKS_PER_INSTANCE);
         cleanup
+    }
+
+    /// Live registry-driven teardown counters for the host debug/status
+    /// surface (no GC finalizers exist for wasm handles).
+    pub fn stats(&self) -> PluginStats {
+        let memories_mapped = self
+            .plugins
+            .values()
+            .map(|plugin| plugin.store.data().limits.memories_mapped)
+            .sum();
+        PluginStats {
+            instances_alive: self.plugins.len(),
+            memories_mapped,
+            callbacks_registered: self.callbacks_registered,
+            release_calls: self.release_calls,
+            legacy_unloads: self.legacy_unloads,
+        }
     }
 
     /// Retune the per-call wall-clock deadline (e.g. a short deadline for
@@ -857,12 +1027,19 @@ fn validate_probe_component(
 
     let exports: Vec<_> = ty.exports(engine).collect();
     validate_export_names(&exports.iter().map(|(name, _)| *name).collect::<Vec<_>>())?;
-    let plugin_members = interface_members(engine, &exports[0].1)?;
+    let mut plugin_members = interface_members(engine, &exports[0].1)?;
+    // The one optional member: `release-plugin`. Legacy artifacts do not
+    // export it (they unload with a warning); newer artifacts must expose
+    // the exact `func()` shape validated below.
+    let release_member = plugin_members.remove("release-plugin");
     exact_names(
         &plugin_members,
         &["describe", "descriptor", "plugin-error", "run"],
         PLUGIN_INTERFACE,
     )?;
+    if let Some(member) = &release_member {
+        validate_release_signature(&require_func(member, "plugin.release-plugin")?)?;
+    }
     validate_descriptor_type(plugin_members.get("descriptor").unwrap())?;
     validate_plugin_error(plugin_members.get("plugin-error").unwrap(), service_error)?;
     validate_run_signature(
@@ -1082,6 +1259,22 @@ fn validate_describe_signature(func: &ComponentFunc, descriptor: &ComponentItem)
     wasmtime::ensure!(
         !func.async_(),
         "async plugin.describe is unsupported by probe loader"
+    );
+    Ok(())
+}
+
+/// `release-plugin: func();` — the additive lifecycle member. Optional
+/// (legacy artifacts predate it and unload with a warning); when present it
+/// takes nothing and returns nothing, and the host invokes it exactly once
+/// while draining.
+fn validate_release_signature(func: &ComponentFunc) -> Result<()> {
+    wasmtime::ensure!(
+        func.params().count() == 0 && func.results().count() == 0,
+        "wrong plugin.release-plugin arity"
+    );
+    wasmtime::ensure!(
+        !func.async_(),
+        "async plugin.release-plugin is unsupported by probe loader"
     );
     Ok(())
 }

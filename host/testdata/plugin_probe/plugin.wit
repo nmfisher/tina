@@ -43,6 +43,12 @@ interface plugin {
     -> result<string, plugin-error>;
 
   describe: func() -> descriptor;
+
+  /// Additive lifecycle member (v0.1.0 evolution): the host invokes this
+  /// exactly once while draining an instance, before its Store is dropped.
+  /// Artifacts built before this member exist unload with a host warning.
+  /// It takes nothing and returns nothing: teardown signalling only.
+  release-plugin: func();
 }
 
 /// In the acyclic baseline the runner owns the call order. This world is
