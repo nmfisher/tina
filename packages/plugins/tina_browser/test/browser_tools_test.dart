@@ -695,7 +695,7 @@ void main() {
       expect(scrollIndex, lessThan(boxIndex));
     });
 
-    test('printable keys carry text; Space types a space', () async {
+    test('printable keys carry text on keyDown; Enter types CR', () async {
       final fake = boxedFake(
           tree: () => tree([
                 axNode(2, backendDOMNodeId: 2002, role: 'textbox', name: 'Q'),
@@ -704,21 +704,39 @@ void main() {
       await plugin.snapshot();
 
       await plugin.act(ref: 'b1', action: 'press', value: 'a');
-      var keyCall = fake.lastCall('Input.dispatchKeyEvent');
-      expect(keyCall?.params['key'], 'a');
+      var down = lastKeyCall(fake, 'keyDown');
+      var up = lastKeyCall(fake, 'keyUp');
+      expect(down?.params['key'], 'a');
       // Chromium only inserts the character when keyDown carries `text`.
-      expect(keyCall?.params['text'], 'a');
+      expect(down?.params['text'], 'a');
+      // 'a' is VK 65 (uppercase ASCII) — 97 would be VK_NUMPAD1.
+      expect(down?.params['windowsVirtualKeyCode'], 65);
+      expect(down?.params['code'], 'KeyA');
+      // `text` must not repeat on keyUp or the character types twice.
+      expect(up?.params.containsKey('text'), isFalse);
+      expect(up?.params['windowsVirtualKeyCode'], 65);
 
       await plugin.act(ref: 'b1', action: 'press', value: 'Space');
-      keyCall = fake.lastCall('Input.dispatchKeyEvent');
-      expect(keyCall?.params['key'], ' ');
-      expect(keyCall?.params['text'], ' ');
-      expect(keyCall?.params['windowsVirtualKeyCode'], 32);
+      down = lastKeyCall(fake, 'keyDown');
+      up = lastKeyCall(fake, 'keyUp');
+      expect(down?.params['key'], ' ');
+      expect(down?.params['text'], ' ');
+      expect(down?.params['windowsVirtualKeyCode'], 32);
+      expect(down?.params['code'], 'Space');
+
+      await plugin.act(ref: 'b1', action: 'press', value: '5');
+      down = lastKeyCall(fake, 'keyDown');
+      expect(down?.params['code'], 'Digit5');
+      expect(down?.params['windowsVirtualKeyCode'], 53);
 
       await plugin.act(ref: 'b1', action: 'press', value: 'Enter');
-      keyCall = fake.lastCall('Input.dispatchKeyEvent');
-      expect(keyCall?.params['key'], 'Enter');
-      expect(keyCall?.params['text'], isNull);
+      down = lastKeyCall(fake, 'keyDown');
+      expect(down?.params['key'], 'Enter');
+      // Enter inserts a carriage return: form submission, textarea
+      // newline.
+      expect(down?.params['text'], '\r');
+      up = lastKeyCall(fake, 'keyUp');
+      expect(up?.params.containsKey('text'), isFalse);
     });
 
     test('stale refs fail loudly instead of clicking nothing', () async {

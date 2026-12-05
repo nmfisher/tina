@@ -159,6 +159,19 @@ final class FakeDevTools {
   }
 }
 
+/// The last `Input.dispatchKeyEvent` of [phase] ('keyDown'/'keyUp') —
+/// keyUp calls follow keyDown calls, so plain lastCall() sees only the
+/// keyUp.
+RecordedCall? lastKeyCall(FakeDevTools fake, String phase) {
+  for (final call in fake.calls.reversed) {
+    if (call.method == 'Input.dispatchKeyEvent' &&
+        call.params['type'] == phase) {
+      return call;
+    }
+  }
+  return null;
+}
+
 /// A scripted CDP error envelope.
 final class CdpFailure implements Exception {
   const CdpFailure(this.message);

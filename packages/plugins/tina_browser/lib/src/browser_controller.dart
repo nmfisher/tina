@@ -306,31 +306,58 @@ final class BrowserController {
   }
 
   Future<void> _pressKey(String key) async {
-    // Chromium only inserts a character when the keyDown carries `text`;
-    // 'Space' speaks key names but types a space, and any single
-    // printable character types itself. Named keys (Enter, Tab, …)
-    // insert nothing on their own.
-    final text = _printableText(key);
-    final params = <String, Object?>{
+    // Chromium inserts a character only when keyDown carries `text`:
+    // 'Space' speaks key names but types ' ', printable characters type
+    // themselves, and Enter needs '\r' (form submit, textarea newline).
+    // `text` belongs on keyDown alone — repeating it on keyUp types the
+    // character twice.
+    final text = _insertedText(key);
+    final code = _keyCode(key);
+    final shared = <String, Object?>{
       'key': key == 'Space' ? ' ' : key,
-      'code': _keyCodes.containsKey(key) ? key : 'Key${key.toUpperCase()}',
-      'windowsVirtualKeyCode':
-          _keyCodes[key] ?? (text.isEmpty ? 0 : key.codeUnitAt(0)),
-      if (text.isNotEmpty) 'text': text,
+      if (code.isNotEmpty) 'code': code,
+      'windowsVirtualKeyCode': _virtualKeyCode(key),
     };
+    await _connection.call('Input.dispatchKeyEvent',
+        {...shared, if (text != null) 'text': text, 'type': 'keyDown'});
     await _connection
-        .call('Input.dispatchKeyEvent', {...params, 'type': 'keyDown'});
-    await _connection
-        .call('Input.dispatchKeyEvent', {...params, 'type': 'keyUp'});
+        .call('Input.dispatchKeyEvent', {...shared, 'type': 'keyUp'});
   }
 
-  /// The character Chromium should insert for [key], or '' for keys that
-  /// insert nothing.
-  String _printableText(String key) {
+  /// The character Chromium inserts for [key]; null for keys that insert
+  /// nothing (named keys except Enter).
+  String? _insertedText(String key) {
     if (key == 'Space') return ' ';
-    if (key.length != 1) return '';
+    if (key == 'Enter') return '\r';
+    if (key.length != 1) return null;
     final unit = key.codeUnitAt(0);
-    return unit >= 0x20 && unit != 0x7f ? key : '';
+    return unit >= 0x20 && unit != 0x7f ? key : null;
+  }
+
+  /// The US-layout `code`: named keys keep their name, digits are
+  /// Digit<N>, letters Key<X>. Other printable characters carry no code —
+  /// Chromium inserts them from `text`.
+  String _keyCode(String key) {
+    if (_keyCodes.containsKey(key)) return key;
+    if (key.length == 1) {
+      final unit = key.codeUnitAt(0);
+      if (unit >= 0x30 && unit <= 0x39) return 'Digit$key';
+      final isLetter =
+          (unit >= 0x41 && unit <= 0x5A) || (unit >= 0x61 && unit <= 0x7A);
+      if (isLetter) return 'Key${key.toUpperCase()}';
+      return '';
+    }
+    return 'Key${key.toUpperCase()}';
+  }
+
+  /// Windows virtual key codes: A–Z and 0–9 are the ASCII of the
+  /// UPPERCASE character ('a' is 65, not 97 — 97 is VK_NUMPAD1); named
+  /// keys keep their table entry; anything else reports 0.
+  int _virtualKeyCode(String key) {
+    final known = _keyCodes[key];
+    if (known != null) return known;
+    if (key.length == 1) return key.toUpperCase().codeUnitAt(0);
+    return 0;
   }
 
   /// Performs [action] on the node [ref] points at. Returns a short
