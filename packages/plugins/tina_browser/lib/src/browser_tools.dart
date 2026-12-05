@@ -124,8 +124,9 @@ final class BrowserTools {
         name: flowName,
         description: 'Run several navigate/act steps in ONE call and return '
             'the final snapshot — the cheap way to reach a deep page. '
-            'Permissions are checked for the whole flow before it starts; '
-            'a refusal arrives as this call\'s error result. At most '
+            'Navigation domains are approved before the flow starts; '
+            'sensitive-field typing asks when its step runs; a refusal '
+            'arrives as this call\'s error result. At most '
             '$maxFlowSteps steps.',
         inputSchema: const {
           'type': 'object',

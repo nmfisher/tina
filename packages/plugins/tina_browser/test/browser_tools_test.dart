@@ -6,6 +6,7 @@
 /// No real Chrome, no network.
 library;
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:test/test.dart';
@@ -384,6 +385,22 @@ void main() {
       expect(result.content, contains('http/https'));
       expect(fake.called('Page.navigate'), isFalse);
     });
+
+    test('hostless http URLs are rejected without asking', () async {
+      // http:///foo parses fine but carries no host.
+      final fake = FakeDevTools();
+      final asked = <BrowserPermission>[];
+      final plugin =
+          await pluginOn(fake, allowedDomains: '*', authorize: (request) async {
+        asked.add(request);
+        return true;
+      });
+      final result = await plugin.navigate(url: 'http:///foo');
+      expect(result.isError, isTrue);
+      expect(result.content, contains('no host'));
+      expect(asked, isEmpty);
+      expect(fake.called('Page.navigate'), isFalse);
+    });
   });
 
   group('sensitive fields', () {
@@ -432,6 +449,84 @@ void main() {
         expect(looksSensitive(word), isTrue, reason: word);
       }
       expect(looksSensitive('expire'), isFalse);
+    });
+
+    test('an unlabeled password input is caught through its DOM attributes',
+        () async {
+      // The accessibility tree carries no name for this field — only the
+      // DOM knows <input type="password">.
+      final fake = FakeDevTools(handler: (method, params) async {
+        if (method == 'DOM.getBoxModel') {
+          return {
+            'model': {
+              'content': [0, 0, 10, 0, 10, 10, 0, 10],
+            },
+          };
+        }
+        if (method == 'DOM.describeNode') {
+          return {
+            'node': {'nodeId': 42, 'nodeName': 'INPUT'},
+          };
+        }
+        if (method == 'DOM.getAttributes') {
+          return ['type', 'password', 'autocomplete', 'current-password'];
+        }
+        return {};
+      });
+      fakePage(fake,
+          tree: () => tree([
+                axNode(2, backendDOMNodeId: 2002, role: 'textbox'),
+              ]));
+      final asked = <BrowserPermission>[];
+      final plugin = await pluginOn(fake, allowedDomains: 'example.com',
+          authorize: (request) async {
+        asked.add(request);
+        return true;
+      });
+      await plugin.snapshot();
+      final result =
+          await plugin.act(ref: 'b1', action: 'type', value: 'hunter2');
+      expect(result.isError, isFalse);
+      expect(asked, hasLength(1));
+      expect(asked.single.kind, 'sensitive-input');
+      expect(asked.single.host, 'example.com');
+    });
+
+    test('a plain unlabeled input is not flagged by the DOM backstop',
+        () async {
+      final fake = FakeDevTools(handler: (method, params) async {
+        if (method == 'DOM.getBoxModel') {
+          return {
+            'model': {
+              'content': [0, 0, 10, 0, 10, 10, 0, 10],
+            },
+          };
+        }
+        if (method == 'DOM.describeNode') {
+          return {
+            'node': {'nodeId': 42, 'nodeName': 'INPUT'},
+          };
+        }
+        if (method == 'DOM.getAttributes') {
+          return ['type', 'text'];
+        }
+        return {};
+      });
+      fakePage(fake,
+          tree: () => tree([
+                axNode(2, backendDOMNodeId: 2002, role: 'textbox'),
+              ]));
+      final asked = <BrowserPermission>[];
+      final plugin = await pluginOn(fake, allowedDomains: 'example.com',
+          authorize: (request) async {
+        asked.add(request);
+        return true;
+      });
+      await plugin.snapshot();
+      final result =
+          await plugin.act(ref: 'b1', action: 'type', value: 'hello');
+      expect(result.isError, isFalse);
+      expect(asked, isEmpty);
     });
 
     test('typing into a password field asks first', () async {
@@ -565,6 +660,133 @@ void main() {
       expect(asked, hasLength(1));
       expect(asked.single.target, 'https://private.org/deep');
     });
+
+    test('an approved flow navigation is not asked about twice', () async {
+      final fake = FakeDevTools();
+      fake.handler = (method, params) async {
+        if (method == 'Page.navigate') {
+          fake.emit('Page.loadEventFired');
+          return {'frameId': 'FAKEFRAME', 'loaderId': 'LOADER-1'};
+        }
+        if (method == 'Page.getNavigationHistory') {
+          return {
+            'currentIndex': 0,
+            'entries': [
+              {'id': 1, 'url': 'https://private.org/deep', 'title': 'Deep'},
+            ],
+          };
+        }
+        return {};
+      };
+      final asked = <BrowserPermission>[];
+      final plugin = await pluginOn(fake, allowedDomains: 'example.com',
+          authorize: (request) async {
+        asked.add(request);
+        return true;
+      });
+      final result = await plugin.flow(actions: [
+        {'action': 'navigate', 'url': 'https://private.org/deep'},
+      ]);
+      expect(result.isError, isFalse, reason: result.content);
+      // Preflight asked; the execution loop must not re-ask.
+      expect(asked, hasLength(1));
+    });
+
+    test(
+        'a flow navigate step with a non-http scheme fails without '
+        'asking', () async {
+      final fake = FakeDevTools();
+      final asked = <BrowserPermission>[];
+      final plugin =
+          await pluginOn(fake, allowedDomains: '*', authorize: (request) async {
+        asked.add(request);
+        return true;
+      });
+      final result = await plugin.flow(actions: [
+        {'action': 'navigate', 'url': 'file:///etc/passwd'},
+      ]);
+      expect(result.isError, isTrue);
+      expect(result.content, contains('http/https'));
+      expect(asked, isEmpty);
+      expect(fake.called('Page.navigate'), isFalse);
+    });
+
+    test(
+        'an off-allowlist in-page navigation asks once, and a refusal '
+        'blocks the session until an approved navigation', () async {
+      var navigatedAway = false;
+      final fake = FakeDevTools();
+      fake.handler = (method, params) async {
+        if (method == 'Page.navigate') {
+          navigatedAway = false; // an explicit navigation goes where asked
+          fake.emit('Page.loadEventFired');
+          return {'frameId': 'FAKEFRAME', 'loaderId': 'LOADER-1'};
+        }
+        if (method == 'Page.getNavigationHistory') {
+          return {
+            'currentIndex': 0,
+            'entries': [
+              {
+                'id': 1,
+                'url': navigatedAway
+                    ? 'https://evil.example/x'
+                    : 'https://example.com/login',
+                'title': 'Page',
+              },
+            ],
+          };
+        }
+        if (method == 'Accessibility.getFullAXTree') {
+          return tree([
+            axNode(2, backendDOMNodeId: 2002, role: 'button', name: 'Go'),
+          ]);
+        }
+        if (method == 'DOM.getBoxModel') {
+          return {
+            'model': {
+              'content': [0, 0, 10, 0, 10, 10, 0, 10],
+            },
+          };
+        }
+        if (method == 'Input.dispatchMouseEvent') {
+          // The click moved the page somewhere off-allowlist.
+          navigatedAway = true;
+          fake.emit('Page.loadEventFired');
+          return {};
+        }
+        return {};
+      };
+      final asked = <BrowserPermission>[];
+      final askedOnce = Completer<void>();
+      final plugin = await pluginOn(fake, allowedDomains: 'example.com',
+          authorize: (request) async {
+        asked.add(request);
+        askedOnce.complete();
+        return false;
+      });
+      await plugin.snapshot();
+      final click = await plugin.act(ref: 'b1', action: 'click');
+      expect(click.isError, isFalse); // the click itself happened
+      await askedOnce.future;
+      // Let the refusal settle into a session block.
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(asked, hasLength(1));
+      expect(asked.single.kind, 'navigation');
+      expect(asked.single.host, 'evil.example');
+
+      final snap = await plugin.snapshot();
+      expect(snap.isError, isTrue);
+      expect(snap.content, contains('blocked'));
+      final actAgain = await plugin.act(ref: 'b1', action: 'click');
+      expect(actAgain.isError, isTrue);
+      expect(actAgain.content, contains('blocked'));
+
+      // An approved navigation back to an allowlisted host unblocks.
+      final ok = await plugin.navigate(url: 'https://example.com/');
+      expect(ok.isError, isFalse);
+      final recovered = await plugin.snapshot();
+      expect(recovered.isError, isFalse);
+    });
   });
 
   group('screenshot', () {
@@ -588,6 +810,38 @@ void main() {
 
       final forced = await plugin.screenshot(force: true);
       expect(forced.images, hasLength(1));
+    });
+
+    test('an interaction invalidates the dedup even on the same URL', () async {
+      final fake = FakeDevTools(handler: (method, params) async {
+        if (method == 'Page.captureScreenshot') {
+          return {'data': base64.encode(utf8.encode('png-bytes'))};
+        }
+        if (method == 'Accessibility.getFullAXTree') {
+          return tree([
+            axNode(2, backendDOMNodeId: 2002, role: 'button', name: 'Go'),
+          ]);
+        }
+        if (method == 'DOM.getBoxModel') {
+          return {
+            'model': {
+              'content': [0, 0, 10, 0, 10, 10, 0, 10],
+            },
+          };
+        }
+        return {};
+      });
+      fakePage(fake);
+      final plugin = await pluginOn(fake);
+      await plugin.snapshot(); // refs come from the model's snapshot
+      final first = await plugin.screenshot();
+      expect(first.images, hasLength(1));
+      // Same URL, but the page was acted on: the dedup must not claim
+      // "unchanged".
+      await plugin.act(ref: 'b1', action: 'click');
+      final second = await plugin.screenshot();
+      expect(second.images, hasLength(1));
+      expect(second.content, isNot(contains('unchanged')));
     });
   });
 

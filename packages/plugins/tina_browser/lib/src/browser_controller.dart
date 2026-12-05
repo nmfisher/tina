@@ -34,13 +34,87 @@ const _keyCodes = {
 
 /// One open page in one browser instance.
 final class BrowserController {
-  BrowserController._(this._connection, this.refs);
+  BrowserController._(this._connection, this.refs) {
+    // Pages navigate themselves (links, redirects, hash changes); the
+    // plugin's post-navigation policy check and the location/version
+    // tracking ride these events.
+    _subscription = _connection.events.listen(_onEvent);
+  }
 
   final CdpConnection _connection;
   final RefMap refs;
 
+  StreamSubscription<Map<String, Object?>>? _subscription;
+  Future<void>? _syncing;
+
   var _title = '';
   var _url = '';
+
+  /// Bumped whenever the page's content can have changed: every load /
+  /// within-document event, and every act() (an interaction can redraw the
+  /// page without navigating). Screenshot dedup keys on (url, version).
+  int _pageVersion = 0;
+  Snapshot? _lastSnapshot;
+
+  /// Asked after the page moved itself (or was moved by a link) — the
+  /// plugin's DomainPolicy check and approval flow hook in here. Errors
+  /// from the callback never fail the act that caused the navigation.
+  Future<void> Function(String url)? onNavigation;
+
+  /// A monotonic content version: bumped on load/within-document events
+  /// and on every act.
+  int get pageVersion => _pageVersion;
+
+  /// The entries behind the most recent snapshot — the refs the model has
+  /// actually seen. act() reads this cache instead of re-fetching the
+  /// tree, which would also renumber refs mid-call.
+  Snapshot? get lastSnapshot => _lastSnapshot;
+
+  void _onEvent(Map<String, Object?> event) {
+    switch (event['method']) {
+      case 'Page.loadEventFired':
+      case 'Page.navigatedWithinDocument':
+        _pageVersion++;
+        _syncLocation();
+      default:
+    }
+  }
+
+  /// Reads the current navigation entry into [location] and notifies
+  /// [onNavigation]. Concurrent triggers collapse into one round-trip.
+  Future<void> _syncLocation() {
+    final running = _syncing;
+    if (running != null) return running;
+    final syncing = _syncLocationOnce();
+    _syncing = syncing;
+    return syncing.whenComplete(() => _syncing = null);
+  }
+
+  Future<void> _syncLocationOnce() async {
+    try {
+      final history =
+          jsonMap(await _connection.call('Page.getNavigationHistory'));
+      final entries = jsonList(history?['entries']);
+      final currentIndex = fieldInt(history, 'currentIndex');
+      if (entries != null &&
+          currentIndex >= 0 &&
+          currentIndex < entries.length) {
+        final entry = jsonMap(entries[currentIndex]);
+        _url = fieldString(entry, 'url');
+        // The navigation entry carries the page title; DOM.getDocument at
+        // depth 1 never reaches <TITLE> (it sits under HTML -> HEAD).
+        _title = fieldString(entry, 'title');
+      }
+    } on Object catch (_) {
+      return; // stale location is survivable; the next event retries
+    }
+    final callback = onNavigation;
+    if (callback != null && _url.isNotEmpty) {
+      try {
+        await callback(_url);
+      } on Object catch (_) {}
+    }
+  }
 
   static Future<BrowserController> open(LaunchedBrowser browser) async {
     final client = HttpClient();
@@ -95,32 +169,22 @@ final class BrowserController {
     await _refreshLocation();
   }
 
-  Future<void> _refreshLocation() async {
-    final history =
-        jsonMap(await _connection.call('Page.getNavigationHistory'));
-    final entries = jsonList(history?['entries']);
-    final currentIndex = fieldInt(history, 'currentIndex');
-    if (entries != null && currentIndex >= 0 && currentIndex < entries.length) {
-      final entry = jsonMap(entries[currentIndex]);
-      _url = fieldString(entry, 'url');
-      // The navigation entry carries the page title; DOM.getDocument at
-      // depth 1 never reaches <TITLE> (it sits under HTML -> HEAD).
-      _title = fieldString(entry, 'title');
-    }
-  }
+  Future<void> _refreshLocation() => _syncLocation();
 
   /// The current accessibility outline, through the page's ref map.
   Future<Snapshot> snapshot({int byteCap = snapshotByteCap}) async {
     final tree = await _connection.call(
         'Accessibility.getFullAXTree', const {}, const Duration(seconds: 20));
     if (_url.isEmpty) await _refreshLocation();
-    return buildOutline(
+    final snap = buildOutline(
       tree,
       refs: refs,
       title: _title,
       url: _url,
       byteCap: byteCap,
     );
+    _lastSnapshot = snap;
+    return snap;
   }
 
   /// The element's viewport center, from the DOM agent's box model.
@@ -183,16 +247,17 @@ final class BrowserController {
     required String action,
     String value = '',
   }) async {
+    final String outcome;
     switch (action) {
       case 'click':
         await _click(ref);
-        return 'clicked $ref';
+        outcome = 'clicked $ref';
       case 'type':
         await _click(ref);
         if (value.isNotEmpty) {
           await _connection.call('Input.insertText', {'text': value});
         }
-        return 'typed into $ref';
+        outcome = 'typed into $ref';
       case 'select':
         // A dropdown's options are nodes in the accessibility tree: focus
         // and open the element, then let the model click the option by
@@ -205,7 +270,7 @@ final class BrowserController {
           }
           await _pressKey('Enter');
         }
-        return 'focused $ref'
+        outcome = 'focused $ref'
             '${value.isEmpty ? ' — its options are in the tree; click one '
                 'by ref' : ' and type-ahead selected "$value"'}';
       case 'press':
@@ -214,7 +279,7 @@ final class BrowserController {
         }
         await _click(ref);
         await _pressKey(value);
-        return 'pressed $value on $ref';
+        outcome = 'pressed $value on $ref';
       case 'scroll':
         final center = await _center(ref);
         final amount = int.tryParse(value) ?? 600;
@@ -225,11 +290,34 @@ final class BrowserController {
           'deltaX': 0,
           'deltaY': amount,
         });
-        return 'scrolled $ref by $amount';
+        outcome = 'scrolled $ref by $amount';
       default:
         throw StateError('unknown action "$action" — use click, type, '
             'select, press or scroll');
     }
+    // An interaction can redraw or navigate the page before any load
+    // event fires; the version marker moves so screenshot dedup cannot
+    // mistake the new state for the old one.
+    _pageVersion++;
+    return outcome;
+  }
+
+  /// The element's HTML attributes (`type`, `autocomplete`, …) through
+  /// the DOM agent — the unlabeled-password backstop an accessibility
+  /// name alone cannot see. No JavaScript ever evaluates.
+  Future<Map<String, String>> domAttributes(int backendNodeId) async {
+    final described = jsonMap(await _connection
+        .call('DOM.describeNode', {'backendNodeId': backendNodeId}));
+    final nodeId = fieldInt(fieldMap(described, 'node'), 'nodeId');
+    if (nodeId <= 0) return const {};
+    final attributes = jsonList(
+        await _connection.call('DOM.getAttributes', {'nodeId': nodeId}));
+    final out = <String, String>{};
+    final list = attributes ?? const [];
+    for (var i = 0; i + 1 < list.length; i += 2) {
+      out[jsonString(list[i])] = jsonString(list[i + 1]);
+    }
+    return out;
   }
 
   /// The visible viewport size, for screenshots and wheel coordinates.
@@ -251,7 +339,11 @@ final class BrowserController {
     return fieldString(result ?? const {}, 'data');
   }
 
-  Future<void> close() => _connection.close();
+  Future<void> close() async {
+    await _subscription?.cancel();
+    _subscription = null;
+    await _connection.close();
+  }
 }
 
 const _loadTimeout = Duration(seconds: 20);
