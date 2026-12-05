@@ -63,7 +63,9 @@ final browserHeadlessSetting = SettingDefinition<bool>(
   label: 'Run the browser headless',
   description:
       'Launch the automation browser without a window. '
-      'Turn off to watch the agent drive pages in a visible Chrome.',
+      'Turn off to watch the agent drive pages in a visible Chrome. '
+      'Applies when the browser next launches; browser_close relaunches '
+      'it on the next tool call.',
   defaultValue: true,
   kind: SettingKind.toggle,
   applyAt: ApplyAt.nextRequest,
@@ -91,7 +93,8 @@ final browserBinaryPathSetting = SettingDefinition<String>(
   label: 'Browser binary path',
   description:
       'Full path to the Chrome or Chromium binary the browser '
-      'tools launch. Empty uses the first browser found on PATH.',
+      'tools launch. Empty uses the first browser found on PATH. '
+      'Applies when the browser next launches.',
   defaultValue: '',
   kind: SettingKind.text,
   applyAt: ApplyAt.nextRequest,

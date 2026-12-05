@@ -477,6 +477,26 @@ void main() {
       expect(result.isError, isFalse, reason: result.content);
       expect(result.content, contains('#section'));
     }, timeout: const Timeout(Duration(seconds: 10)));
+
+    test('a dead socket settles a pending navigation immediately', () async {
+      final fake = FakeDevTools();
+      fake.handler = (method, params) async {
+        if (method == 'Page.navigate') {
+          // The load event never arrives for this page…
+          return {'frameId': 'FAKEFRAME', 'loaderId': 'LOADER-1'};
+        }
+        return {};
+      };
+      final plugin = await pluginOn(fake, allowedDomains: 'example.com');
+      final pending = plugin.navigate(url: 'https://example.com/x');
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      // …and then the tab dies. The wait must end now, not at the 20s
+      // load timeout.
+      await fake.killPageSocket();
+      final result = await pending;
+      expect(result.isError, isTrue);
+      expect(result.content, contains('closed'));
+    }, timeout: const Timeout(Duration(seconds: 10)));
   });
 
   group('sensitive fields', () {

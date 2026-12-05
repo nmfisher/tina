@@ -38,7 +38,16 @@ final class BrowserController {
     // Pages navigate themselves (links, redirects, hash changes); the
     // plugin's post-navigation policy check and the location/version
     // tracking ride these events.
-    _subscription = _connection.events.listen(_onEvent);
+    _subscription = _connection.events.listen(_onEvent, onDone: () {
+      // A dead socket must settle pending navigation waits immediately —
+      // not after the 20s load timeout.
+      for (final waiter in _settleWaiters) {
+        if (!waiter.isCompleted) {
+          waiter.completeError(StateError('CDP connection closed'));
+        }
+      }
+      _settleWaiters.clear();
+    });
   }
 
   final CdpConnection _connection;
