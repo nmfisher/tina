@@ -410,18 +410,6 @@ final class BrowserController {
     return out;
   }
 
-  /// The visible viewport size, for screenshots and wheel coordinates.
-  Future<({int width, int height})> viewport() async {
-    final metrics = jsonMap(await _connection.call('Page.getLayoutMetrics'));
-    final css = fieldMap(metrics ?? const {}, 'cssContentSize') ??
-        fieldMap(metrics ?? const {}, 'cssVisualViewport') ??
-        const {};
-    return (
-      width: fieldInt(css, 'width', 1280),
-      height: fieldInt(css, 'height', 720),
-    );
-  }
-
   /// A PNG screenshot of the page, base64-encoded as CDP returns it.
   Future<String> screenshot() async {
     final result = jsonMap(

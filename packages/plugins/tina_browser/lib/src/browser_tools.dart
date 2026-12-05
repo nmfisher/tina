@@ -67,8 +67,7 @@ final class BrowserTools {
   static ToolSchema actSchema() => ToolSchema(
         describe: (input) => ToolDescription(
             title: 'Browser act',
-            target: '${input['action'] ?? ''} '
-                '${input['ref'] ?? input['target'] ?? ''}'),
+            target: '${input['action'] ?? ''} ${input['ref'] ?? ''}'),
         name: actName,
         description: 'Act on an element from the last browser_snapshot: '
             'click it, type text into it, select a dropdown option, press '

@@ -38,6 +38,6 @@ export 'src/cdp_transport.dart'
         ChromeLauncher,
         launchChrome,
         resolveBrowserBinary;
-export 'src/domain_policy.dart' show DomainPattern, DomainPolicy, hostOf;
+export 'src/domain_policy.dart' show DomainPattern, DomainPolicy;
 export 'src/plugin.dart'
     show BrowserAuthorizer, BrowserPermission, BrowserPlugin;

@@ -334,6 +334,31 @@ void main() {
       expect(policy.allowlisted('other.org'), isFalse);
     });
 
+    test('degenerate patterns match nothing', () {
+      // '.', '..', '.example.com' are partial hosts, not wildcards: a
+      // typoed allowlist entry must never silently widen access.
+      final policy = DomainPolicy.fromSetting('. , .example.com, .., *.');
+      expect(policy.allowlisted('example.com'), isFalse);
+      expect(policy.allowlisted('a.example.com'), isFalse);
+      expect(policy.allowlisted('anything.org'), isFalse);
+    });
+
+    test('trailing DNS dots normalize on both sides', () {
+      final patterned = DomainPolicy.fromSetting('example.com.');
+      expect(patterned.allowlisted('example.com.'), isTrue);
+      expect(patterned.allowlisted('example.com'), isTrue);
+      final plain = DomainPolicy.fromSetting('example.com');
+      expect(plain.allowlisted('example.com.'), isTrue);
+      expect(plain.allowlisted('docs.example.com.'), isTrue);
+    });
+
+    test('single-label hosts stay allowlistable', () {
+      final policy = DomainPolicy.fromSetting('localhost');
+      expect(policy.allowlisted('localhost'), isTrue);
+      expect(policy.allowlisted('sub.localhost'), isTrue);
+      expect(policy.allowlisted('localhost.evil.io'), isFalse);
+    });
+
     test('allowlisted host runs without asking', () async {
       final fake = FakeDevTools();
       fakePage(fake);
