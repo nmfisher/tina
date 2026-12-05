@@ -877,19 +877,17 @@ void main() {
         return {};
       };
       final asked = <BrowserPermission>[];
-      final askedOnce = Completer<void>();
       final plugin = await pluginOn(fake, allowedDomains: 'example.com',
           authorize: (request) async {
         asked.add(request);
-        askedOnce.complete();
         return false;
       });
       await plugin.snapshot();
       final click = await plugin.act(ref: 'b1', action: 'click');
       expect(click.isError, isFalse); // the click itself happened
-      await askedOnce.future;
-      // Let the refusal settle into a session block.
-      await Future<void>.delayed(const Duration(milliseconds: 20));
+      // snapshot() awaits the in-flight location sync (and its human
+      // ask), so the very next snapshot must be blocked — no sleep, no
+      // race window for the new page's evidence to slip through.
       expect(asked, hasLength(1));
       expect(asked.single.kind, 'navigation');
       expect(asked.single.host, 'evil.example');
@@ -906,6 +904,125 @@ void main() {
       expect(ok.isError, isFalse);
       final recovered = await plugin.snapshot();
       expect(recovered.isError, isFalse);
+    });
+
+    test('browser_close clears a block; the relaunch starts clean', () async {
+      var navigatedAway = false;
+      final fake = FakeDevTools();
+      fake.handler = (method, params) async {
+        if (method == 'Page.navigate') {
+          navigatedAway = false;
+          fake.emit('Page.loadEventFired');
+          return {'frameId': 'FAKEFRAME', 'loaderId': 'LOADER-1'};
+        }
+        if (method == 'Page.getNavigationHistory') {
+          return {
+            'currentIndex': 0,
+            'entries': [
+              {
+                'id': 1,
+                'url': navigatedAway
+                    ? 'https://evil.example/x'
+                    : 'https://example.com/login',
+                'title': 'Page',
+              },
+            ],
+          };
+        }
+        if (method == 'Accessibility.getFullAXTree') {
+          return tree([
+            axNode(2, backendDOMNodeId: 2002, role: 'button', name: 'Go'),
+          ]);
+        }
+        if (method == 'DOM.getBoxModel') {
+          return {
+            'model': {
+              'content': [0, 0, 10, 0, 10, 10, 0, 10],
+            },
+          };
+        }
+        if (method == 'Input.dispatchMouseEvent') {
+          navigatedAway = true;
+          fake.emit('Page.loadEventFired');
+          return {};
+        }
+        return {};
+      };
+      // A relaunch is a fresh browser with a fresh profile: the old
+      // page (and its URL) is gone.
+      final plugin = BrowserPlugin(
+        launcher: (options) async {
+          navigatedAway = false;
+          return await fakeLauncher(fake)(options);
+        },
+        authorize: (request) async => false,
+        domainPolicy: DomainPolicy.fromSetting('example.com'),
+        presence: () => true,
+      );
+      addTearDown(fake.close);
+      addTearDown(plugin.closeSession);
+      await plugin.snapshot();
+      await plugin.act(ref: 'b1', action: 'click');
+      final blocked = await plugin.snapshot();
+      expect(blocked.isError, isTrue);
+
+      // Closing destroys the offending page; the block must not survive
+      // into the relaunch.
+      final closed = await plugin.closeBrowser();
+      expect(closed.isError, isFalse);
+      final fresh = await plugin.snapshot();
+      expect(fresh.isError, isFalse, reason: fresh.content);
+    });
+
+    test(
+        'a flow whose act step lands off-allowlist returns blocked, '
+        'not the new page', () async {
+      var wentToFile = false;
+      final fake = FakeDevTools();
+      fake.handler = (method, params) async {
+        if (method == 'Page.getNavigationHistory') {
+          return {
+            'currentIndex': 0,
+            'entries': [
+              {
+                'id': 1,
+                'url':
+                    wentToFile ? 'file:///etc/shadow' : 'https://example.com/',
+                'title': 'Page',
+              },
+            ],
+          };
+        }
+        if (method == 'Accessibility.getFullAXTree') {
+          return tree([
+            axNode(2, backendDOMNodeId: 2002, role: 'button', name: 'Go'),
+          ]);
+        }
+        if (method == 'DOM.getBoxModel') {
+          return {
+            'model': {
+              'content': [0, 0, 10, 0, 10, 10, 0, 10],
+            },
+          };
+        }
+        if (method == 'Input.dispatchMouseEvent') {
+          wentToFile = true;
+          fake.emit('Page.loadEventFired');
+          return {};
+        }
+        return {};
+      };
+      final plugin = await pluginOn(fake,
+          allowedDomains: 'example.com', authorize: (request) async => true);
+      await plugin.snapshot();
+      final result = await plugin.flow(actions: [
+        {'action': 'click', 'ref': 'b1'},
+      ]);
+      expect(result.isError, isTrue);
+      expect(result.content, contains('blocked'));
+      expect(result.content, contains('file:///etc/shadow'));
+      // The flow never prints the post-navigation outline.
+      expect(result.content, isNot(contains('• click')));
     });
 
     test('about:blank never prompts, even on the first snapshot', () async {

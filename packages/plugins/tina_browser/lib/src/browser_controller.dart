@@ -237,11 +237,14 @@ final class BrowserController {
 
   Future<void> _refreshLocation() => _syncLocation();
 
-  /// The current accessibility outline, through the page's ref map.
+  /// The current accessibility outline, through the page's ref map. The
+  /// location sync is awaited unconditionally — a load event that just
+  /// fired may still be running its (possibly human-gated) policy check,
+  /// and no page evidence may leave before that settles.
   Future<Snapshot> snapshot({int byteCap = snapshotByteCap}) async {
     final tree = await _connection.call(
         'Accessibility.getFullAXTree', const {}, const Duration(seconds: 20));
-    if (_url.isEmpty) await _refreshLocation();
+    await _syncLocation();
     final snap = buildOutline(
       tree,
       refs: refs,

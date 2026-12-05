@@ -327,6 +327,10 @@ final class BrowserPlugin extends AgentPlugin {
     try {
       final controller = await _browserController();
       final snap = await controller.snapshot();
+      // The sync inside snapshot() may just have refused a fresh
+      // off-allowlist load: no page evidence leaves after that.
+      final settled = _blockedResult(BrowserTools.snapshotName);
+      if (settled != null) return settled;
       return ToolResult(snap.text.isEmpty ? '(empty page)' : snap.text);
     } catch (e) {
       return ToolResult.error('${BrowserTools.snapshotName}: $e');
@@ -517,6 +521,10 @@ final class BrowserPlugin extends AgentPlugin {
       }
       final controller = await _browserController();
       final snap = await controller.snapshot();
+      // The final snapshot's sync may just have refused a navigation an
+      // act step caused: no page evidence leaves after that.
+      final blocked = _blockedResult(BrowserTools.flowName);
+      if (blocked != null) return blocked;
       final sections = [
         for (final line in log) '• $line',
         if (snap.text.isNotEmpty) snap.text,
@@ -540,6 +548,10 @@ final class BrowserPlugin extends AgentPlugin {
     _browser = null;
     _lastScreenshotSignature = null;
     _opening = null;
+    // Closing destroys the offending page: a fresh relaunch starts clean
+    // instead of inheriting the refusal.
+    _blockReason = null;
+    _lastViolationUrl = null;
     try {
       await controller?.close();
     } catch (_) {}
