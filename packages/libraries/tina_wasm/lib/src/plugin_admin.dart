@@ -26,10 +26,15 @@ import 'package:tina_core/tina_core.dart'
 import 'package:tina_engine_2/tina_engine_2.dart'
     show AgentLoop, AgentPlugin, ToolExecutionContext, TurnContext;
 import 'package:tina_plugin_registry/build_flow.dart'
-    show LocalConsentBook, LocalPluginBuild, PluginBuildFlow;
+    show
+        LocalConsentBook,
+        LocalPluginBuild,
+        PluginBuildException,
+        PluginBuildFlow;
 
 import 'plugin_manager.dart';
 import 'prompt_bridge_types.dart';
+import 'registry_port.dart';
 
 /// The attached plugin artifact's provenance, surfaced in /plugins
 /// status. Supplied by the composition root from the launch
@@ -49,13 +54,16 @@ final class PluginArtifactOrigin {
 }
 
 final class WasmPluginAdminPlugin extends AgentPlugin {
-  WasmPluginAdminPlugin({required PluginManager manager, required Terminal terminal,
-      this.artifact,
-      this.buildArtifact,
-      this.consent,
-      this.consentPrompt})
-    : _manager = manager,
-      _terminal = terminal;
+  WasmPluginAdminPlugin({
+    required PluginManager manager,
+    required Terminal terminal,
+    this.artifact,
+    this.buildArtifact,
+    this.consent,
+    this.consentPrompt,
+    this.registry,
+  })  : _manager = manager,
+        _terminal = terminal;
 
   static const pluginId = 'tina/wasm-plugin-admin';
 
@@ -89,17 +97,64 @@ final class WasmPluginAdminPlugin extends AgentPlugin {
   /// its approvals channel).
   final Future<bool> Function(LocalPluginBuild build)? consentPrompt;
 
+  /// The host's dynamic registry (`tina:plugin-admin/registry`): compile
+  /// rides the trusted compile service through the WIT boundary, load/
+  /// unload/reload drive the multi-plugin registry, and the consent book
+  /// is the host's durable hash-keyed store. When present — together with
+  /// [consentPrompt] — the build tool works even though this component
+  /// has no local toolchain: the host owns the pipeline.
+  final PluginRegistryPort? registry;
+
   PluginBuildFlow? _flow;
   PromptBridgeResult<String>? _lastReload;
 
+  /// The registry id the last successful port-backed mount installed, so
+  /// the flow's reload targets the mounted entry (the manager's lease
+  /// tracks only the boot-time plugin).
+  String? _lastMountedId;
+
   /// The shared commit-24 flow with this plugin's manager bound as the
-  /// reload/attached side, or null when the composition cannot build.
+  /// reload/attached side. Two compositions: a native one supplies
+  /// [buildArtifact]+[consent] (it owns the toolchain); the wasm engine
+  /// supplies [registry] (the host owns the pipeline and the registry).
+  /// Either way [consentPrompt] must be present — consent is a human
+  /// decision, never inferred.
   PluginBuildFlow? get _buildFlow {
     final existing = _flow;
     if (existing != null) return existing;
+    final consentPrompt = this.consentPrompt;
+    final registry = this.registry;
+    if (registry != null && consentPrompt != null) {
+      return _flow = PluginBuildFlow(
+        buildArtifact: (sourcePath) async {
+          final build =
+              await _buildViaRegistry(registry, sourcePath);
+          _lastMountedId = build.name;
+          return build;
+        },
+        consent: _PortConsentBook(registry),
+        prompt: consentPrompt,
+        notice: _terminal.writeln,
+        attached: () => _lastMountedId != null,
+        reload: () async {
+          final id = _lastMountedId!;
+          final outcome = await registry.reload(id: id);
+          _lastReload = switch (outcome.failure) {
+            null => PromptBridgeResult<String>.ok(id),
+            final failure => PromptBridgeResult<String>.error(
+                switch (failure) {
+                  RegistryFailure.denied => PromptBridgeFailure.denied,
+                  RegistryFailure.unavailable =>
+                    PromptBridgeFailure.unavailable,
+                  RegistryFailure.failed => PromptBridgeFailure.failed,
+                },
+              ),
+          };
+        },
+      );
+    }
     final buildArtifact = this.buildArtifact;
     final consent = this.consent;
-    final consentPrompt = this.consentPrompt;
     if (buildArtifact == null || consent == null || consentPrompt == null) {
       return null;
     }
@@ -113,6 +168,53 @@ final class WasmPluginAdminPlugin extends AgentPlugin {
         _lastReload = _manager.reload();
       },
     );
+  }
+
+  /// Compiles through the host's trusted service and returns the shared
+  /// flow's build record; `install` mounts the artifact in the host
+  /// registry under a sanitized id. The host already ran the hook-free
+  /// pipeline — component bytes never cross this boundary, only the
+  /// artifact path and its hash (which is the consent key).
+  Future<LocalPluginBuild> _buildViaRegistry(
+    PluginRegistryPort registry,
+    String sourcePath,
+  ) async {
+    final name = _registryIdFor(sourcePath);
+    final RegistryCompile compiled;
+    try {
+      compiled = await registry.compile(sourcePath);
+    } on PluginBuildViaRegistryException catch (error) {
+      throw PluginBuildException(error.toString());
+    }
+    final hash = compiled.sha256;
+    return LocalPluginBuild(
+      name: name,
+      version: 'local-${hash.substring(0, 12)}',
+      hash: hash,
+      componentPath: compiled.artifact,
+      builtAt: DateTime.now().toUtc(),
+      install: () async {
+        final outcome = await registry.load(
+          id: name,
+          artifact: compiled.artifact,
+          // A local build never widens grants: mount with none. The
+          // capability gate stays exactly as for any other plugin.
+          grants: const [],
+        );
+        if (outcome.failure case final failure?) {
+          throw PluginBuildException(
+              'the host registry refused the mount ($failure)');
+        }
+      },
+    );
+  }
+
+  /// The registry id for a source dir: its basename, sanitized.
+  String _registryIdFor(String sourcePath) {
+    final trimmed = sourcePath.trim().replaceAll(RegExp(r'[/\\]+$'), '');
+    final base = trimmed.split(RegExp(r'[/\\]')).last;
+    final sanitized = base.toLowerCase().replaceAll(RegExp(r'[^a-z0-9_-]+'), '-');
+    return sanitized.isEmpty ? 'local-plugin' : sanitized;
   }
 
   @override
@@ -189,7 +291,7 @@ capability/policy gate like any other plugin.
     loop.registerContextExecutor(
         pluginReloadTool, (_, _) async => _runReload());
     loop.registerContextExecutor(
-        pluginStatusTool, (_, _) async => _runStatus());
+        pluginStatusTool, (_, _) => _runStatus());
   }
 
   Future<ToolResult> _runBuild(
@@ -235,16 +337,34 @@ capability/policy gate like any other plugin.
       lines.add('plugin not attached: the artifact is installed and mounts '
           'on the next session (or /plugins reload when one is)');
     } else if (report.reloaded) {
-      final reload = _lastReload;
-      final status = _manager.status();
-      lines.add(switch (reload) {
-        PromptBridgeOk(value: final lease) =>
-          'reloaded: fresh store attached (lease $lease, '
-              'lifecycle=${status.lifecycle}, reloads=${status.reloads})',
-        PromptBridgeError(failure: final failure) =>
-          'reload failed: ${failure.name} (lifecycle=${status.lifecycle})',
-        null => 'reload offered (lifecycle=${status.lifecycle})',
-      });
+      final registry = this.registry;
+      if (registry != null) {
+        // The registry composition: the reload re-opened the mounted entry.
+        final id = _lastMountedId ?? build.name;
+        final entries = await registry.listPlugins();
+        RegistryEntryStatus? entry;
+        for (final candidate in entries) {
+          if (candidate.id == id) entry = candidate;
+        }
+        lines.add(
+          entry == null
+              ? 'reload failed: the entry $id is not in the registry'
+              : 'reloaded: fresh instance live in the host registry '
+                  '(plugin ${entry.pluginId}, generation '
+                  '${entry.generation})',
+        );
+      } else {
+        final reload = _lastReload;
+        final status = _manager.status();
+        lines.add(switch (reload) {
+          PromptBridgeOk(value: final lease) =>
+            'reloaded: fresh store attached (lease $lease, '
+                'lifecycle=${status.lifecycle}, reloads=${status.reloads})',
+          PromptBridgeError(failure: final failure) =>
+            'reload failed: ${failure.name} (lifecycle=${status.lifecycle})',
+          null => 'reload offered (lifecycle=${status.lifecycle})',
+        });
+      }
     }
     return ToolResult(lines.join('\n'));
   }
@@ -266,7 +386,7 @@ capability/policy gate like any other plugin.
     };
   }
 
-  ToolResult _runStatus() {
+  Future<ToolResult> _runStatus() async {
     final status = _manager.status();
     final lines = [
       'plugin ${status.pluginId}: '
@@ -284,6 +404,23 @@ capability/policy gate like any other plugin.
       );
     } else {
       lines.add('artifact: provenance not reported by the launcher');
+    }
+    // The host registry's live entries with their generations — the
+    // dynamic layer the boot-time plugin is not part of.
+    final registry = this.registry;
+    if (registry != null) {
+      final entries = await registry.listPlugins();
+      if (entries.isEmpty) {
+        lines.add('registry: no dynamic plugins mounted');
+      } else {
+        for (final entry in entries) {
+          lines.add(
+            'registry[${entry.id}]: plugin ${entry.pluginId} '
+            'generation ${entry.generation} (${entry.origin}, hash '
+            '${entry.artifactHash})',
+          );
+        }
+      }
     }
     return ToolResult(lines.join('\n'));
   }
@@ -352,4 +489,21 @@ capability/policy gate like any other plugin.
       },
     ),
   ];
+}
+
+/// The hash-keyed consent book over the host's durable store: the WIT
+/// `consented`/`remember-consent` functions keep one book between the
+/// front end, the host, and the engine ([LocalConsentBook] shape).
+final class _PortConsentBook implements LocalConsentBook {
+  const _PortConsentBook(this._registry);
+
+  final PluginRegistryPort _registry;
+
+  @override
+  bool needsConsent(String hash) =>
+      !_registry.consented(artifactHash: hash);
+
+  @override
+  void remember(String hash) =>
+      _registry.rememberConsent(artifactHash: hash);
 }

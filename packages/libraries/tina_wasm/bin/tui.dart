@@ -41,6 +41,7 @@ import 'package:tina_wasm/src/engine_registry.dart';
 import 'package:tina_wasm/src/preloaded_app_io.dart';
 import 'package:tina_wasm/src/portable_tools_plugin.dart';
 import 'package:tina_wasm/src/plugin_admin.dart';
+import 'package:tina_wasm/src/wit_registry_port.dart';
 import 'package:tina_wasm/src/remote_prompt_plugin.dart';
 import 'package:tina_wasm/src/wasi_stdio.dart';
 import 'package:tina_wasm/src/wasm_prompt_bridge.dart';
@@ -206,6 +207,9 @@ final class _TuiRun implements wasi_cli.Run {
         osSandbox: false,
         approvalChannel: 'tina/approvals-stream',
         registry: wasmEngineRegistry(
+          pluginRegistryPort: WitPluginRegistryPort(
+            _imports!.pluginAdminRegistry,
+          ),
           persistenceStore: store,
           onPersistence: (plugin) => persistencePlugin = plugin,
           includeRemotePromptPlugin: includeRemotePromptPlugin,

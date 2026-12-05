@@ -16,6 +16,8 @@ import 'package:tina_chat/tina_chat.dart'
     show ChatPlugin, terminalAlertsSetting;
 import 'package:tina_host/tina_host.dart' hide PluginManager;
 import 'package:tina_mode/tina_mode.dart';
+import 'package:tina_plugin_registry/build_flow.dart'
+    show LocalPluginBuild;
 import 'package:tina_tools/tina_tools.dart' as tt;
 import 'package:tina_session_controls/tina_session_controls.dart';
 import 'package:tina_system_instruction/tina_system_instruction.dart';
@@ -25,6 +27,7 @@ import 'package:tina/src/session_context.dart';
 
 import 'portable_tools_plugin.dart';
 import 'plugin_admin.dart';
+import 'registry_port.dart';
 import 'plugin_manager.dart';
 import 'remote_prompt_plugin.dart';
 import 'wasm_persistence_plugin.dart';
@@ -78,6 +81,13 @@ PluginRegistry<SessionPluginContext> wasmEngineRegistry({
   /// environment (TINA_ENGINE_PLUGIN_ORIGIN/HASH/BUILT), for
   /// /plugins status. Null keeps status as it was.
   PluginArtifactOrigin? pluginArtifact,
+
+  /// The host's dynamic registry (`tina:plugin-admin/registry`), from the
+  /// component's generated imports. When present — with the mode-policy
+  /// capability in the context — the admin plugin's build tool compiles
+  /// through the host's trusted service instead of falling back to the
+  /// front end.
+  PluginRegistryPort? pluginRegistryPort,
 }) {
   // One lease book shared by the prompt adapter and the /plugins command:
   // the manager is the single writer, the adapter derives its lease from
@@ -262,11 +272,46 @@ PluginRegistry<SessionPluginContext> wasmEngineRegistry({
     // too, with the lease book idle until an extension opens one.
     PluginDefinition<SessionPluginContext>(
       WasmPluginAdminPlugin.pluginId,
-      (c) => WasmPluginAdminPlugin(
-        artifact: pluginArtifact,
-        manager: promptManager,
-        terminal: c.terminal,
-      ),
+      (c) {
+        // Consent for a new artifact hash is a human decision routed
+        // through the session's mode policy (humanOnly: no auto-mode
+        // classifier may approve a build install). Without the policy
+        // capability the seams stay partial and the tool reports the
+        // honest fallback.
+        final policy = c.capability<ModePolicySource>();
+        final consentPrompt = policy == null
+            ? null
+            : (LocalPluginBuild build) async {
+                final decision = await policy.modePolicy.request(
+                  operation: 'install local plugin build',
+                  target: '${build.name} ${build.version}',
+                  reason: 'Install the locally built plugin '
+                      '${build.name} (hash ${build.hash.substring(0, 12)}…)? '
+                      'Consent is remembered per artifact hash.',
+                  humanOnly: true,
+                  context: {
+                    'permission_scope': 'network',
+                    'authorization_identity': 'plugin-build/${build.name}',
+                    'required_permissions': ['network'],
+                  },
+                );
+                return switch (decision) {
+                  tina_approvals.ApprovalDecision.allow ||
+                  tina_approvals.ApprovalDecision.allowAlways ||
+                  tina_approvals.ApprovalDecision.allowWorkspace ||
+                  tina_approvals.ApprovalDecision.allowGlobal =>
+                    true,
+                  _ => false,
+                };
+              };
+        return WasmPluginAdminPlugin(
+          artifact: pluginArtifact,
+          manager: promptManager,
+          terminal: c.terminal,
+          registry: pluginRegistryPort,
+          consentPrompt: consentPrompt,
+        );
+      },
       description: 'Wasm plugin status and reload (/plugins) plus the '
           'agent lifecycle tools (plugin_build/plugin_reload/plugin_status).',
     ),

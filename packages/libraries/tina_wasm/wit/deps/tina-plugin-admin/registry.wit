@@ -55,7 +55,7 @@ interface registry {
   reload: func(id: string) -> result<_, error>;
 
   /// Every mounted plugin with its live generation.
-  list: func() -> result<list<plugin-entry>, error>;
+  list-plugins: func() -> result<list<plugin-entry>, error>;
 
   /// Local-trust consent, hash-keyed (plugin-registry design §9): consent
   /// is asked once per artifact hash and remembered durably by the host.

@@ -16,8 +16,8 @@ import 'package:tina_wasm/src/wasm_process_port.dart';
 void main(List<String> arguments) {
   root.engineProbeComponent((imports) {
     return (
-      unnamedExport29: _TestedModule(imports),
-      unnamedExport18: const _Run(),
+      unnamedExport30: _TestedModule(imports),
+      unnamedExport19: const _Run(),
     );
   });
 }

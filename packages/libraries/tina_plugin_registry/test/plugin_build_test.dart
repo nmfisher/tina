@@ -67,7 +67,7 @@ void main() {
   });
 
   test('a missing toolchain is a clean error naming the fix', () async {
-    final compiler = sdkWasmCompiler(environment: {'PATH': ''});
+    final compiler = trustedWasmCompiler(environment: {'PATH': ''});
     await expectLater(
       compiler(source, File('${root.path}/out.wasm')),
       throwsA(isA<PluginBuildException>().having(

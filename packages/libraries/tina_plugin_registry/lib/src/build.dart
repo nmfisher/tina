@@ -60,11 +60,37 @@ String? locateDart({Map<String, String>? environment}) {
   return null;
 }
 
-/// The default compiler: the local SDK's wasm-component pipeline, the
-/// same invocation the release pipeline uses for components
-/// (`dart compile wasm <entry>`), run in the source directory.
-PluginCompiler sdkWasmCompiler({
+/// The wasm.dart checkout root: `TINA_WASM_DART_HOME`, else `~/wasm.dart`.
+/// The tool packages (wasm_tools, wasm_components) are pinned there — the
+/// same sources the host compile service runs.
+String? locateWasmHome({Map<String, String>? environment}) {
+  final env = environment ?? Platform.environment;
+  final override = env['TINA_WASM_DART_HOME'];
+  if (override != null && override.trim().isNotEmpty) {
+    return override.trim();
+  }
+  final home = env['HOME'] ?? env['USERPROFILE'];
+  if (home == null || home.isEmpty) return null;
+  final candidate =
+      '$home${Platform.pathSeparator}wasm.dart';
+  return Directory(candidate).existsSync() ? candidate : null;
+}
+
+/// The default compiler: the host compile service's pipeline, driven as
+/// local subprocesses with the SAME trusted tool entries the host uses —
+/// `wasm_tools witgen` (bindgen over the plugin's WIT), dart2wasm directly
+/// (compiler.dart's flag set), `wasm_tools componentize` (hook-free
+/// assembly + embedder-ABI stamp). This is NOT the chain reimplemented in
+/// Dart app code: every transform runs inside the wasm_tools tool, and
+/// plugin-supplied hook code never executes (that hole is why the host
+/// service exists).
+///
+/// Requires the plugin-package layout the pipeline understands:
+/// `pubspec.yaml`, `bin/<entry>.dart`, `wit/plugin.wit` (world
+/// plugin-component) — see host/testdata/wasm_author_slice/plugin.
+PluginCompiler trustedWasmCompiler({
   String? dartExecutable,
+  String? wasmHome,
   Map<String, String>? environment,
 }) {
   return (source, output) async {
@@ -75,30 +101,186 @@ PluginCompiler sdkWasmCompiler({
           'executable to compile a wasm component; install the Dart SDK '
           '(https://dart.dev/get-dart) or add it to PATH');
     }
+    final home = wasmHome ?? locateWasmHome(environment: environment);
+    if (home == null) {
+      throw const PluginBuildException(
+          'no wasm.dart checkout found — the plugin pipeline needs '
+          'pkg/wasm_tools (set TINA_WASM_DART_HOME to the checkout)');
+    }
     final entry = _entryPoint(source);
     if (entry == null) {
       throw PluginBuildException(
           'no plugin entry point in ${source.path}: expected '
           'bin/<name>.dart (or bin/main.dart)');
     }
-    final result = await Process.run(dart, [
-      'compile',
-      'wasm',
-      entry.path,
-      '-o',
-      output.path,
-    ], workingDirectory: source.path);
-    final bytes =
-        result.exitCode == 0 && output.existsSync()
-            ? output.readAsBytesSync()
-            : null;
-    return PluginCompileOutcome(
-      exitCode: result.exitCode,
-      stdout: result.stdout is String ? result.stdout as String : '',
-      stderr: result.stderr is String ? result.stderr as String : '',
-      outputBytes: bytes,
-    );
+    final wit = File(
+        '${source.path}${Platform.pathSeparator}wit'
+        '${Platform.pathSeparator}plugin.wit');
+    if (!wit.existsSync()) {
+      throw PluginBuildException(
+          'no WIT contract in ${source.path}: the component pipeline '
+          'compiles against wit/plugin.wit (world plugin-component)');
+    }
+    final work = Directory.systemTemp.createTempSync('tina-plugin-build-');
+    try {
+      Future<ProcessResult> runTool(
+          String step, List<String> arguments) async {
+        final result = await Process.run(dart, arguments,
+            workingDirectory: work.path);
+        if (result.exitCode != 0) {
+          throw PluginBuildException(
+              'plugin compilation failed at $step (exit ${result.exitCode})',
+              stderr: result.stderr is String
+                  ? result.stderr as String
+                  : result.stderr.toString());
+        }
+        return result;
+      }
+
+      // The guest package builds in its OWN scratch copy: pub get +
+      // generated bindings never touch the source dir.
+      await _copyDir(source, work);
+      File('${work.path}${Platform.pathSeparator}pubspec_overrides.yaml')
+          .writeAsStringSync('dependency_overrides:\n'
+              '  wasm_components:\n'
+              '    path: $home${Platform.pathSeparator}pkg'
+              '${Platform.pathSeparator}wasm_components\n'
+              '  wasm_tools:\n'
+              '    path: $home${Platform.pathSeparator}pkg'
+              '${Platform.pathSeparator}wasm_tools\n');
+      final packageConfig =
+          '${work.path}${Platform.pathSeparator}.dart_tool'
+          '${Platform.pathSeparator}package_config.json';
+      await runTool(
+        'pub get',
+        ['pub', 'get', '--offline'],
+      );
+      await runTool('witgen', [
+        '--packages=$packageConfig',
+        'run',
+        '$home${Platform.pathSeparator}pkg${Platform.pathSeparator}'
+            'wasm_tools${Platform.pathSeparator}bin'
+            '${Platform.pathSeparator}wasm_tools.dart',
+        'witgen',
+        '--input',
+        '${work.path}${Platform.pathSeparator}wit'
+            '${Platform.pathSeparator}plugin.wit',
+        '--output',
+        '${work.path}${Platform.pathSeparator}generated',
+        '--world',
+        'plugin-component',
+      ]);
+      final generated = Directory(
+          '${work.path}${Platform.pathSeparator}generated');
+      final abiJson = generated
+          .listSync()
+          .whereType<File>()
+          .where((file) => file.path.endsWith('.json'))
+          .toList();
+      if (abiJson.length != 1) {
+        throw PluginBuildException(
+            'witgen produced ${abiJson.length} ABI files; expected exactly '
+            'one');
+      }
+      final libDir = Directory(
+          '${work.path}${Platform.pathSeparator}lib${Platform.pathSeparator}'
+          'src${Platform.pathSeparator}generated');
+      libDir.createSync(recursive: true);
+      for (final file in generated.listSync().whereType<File>()) {
+        if (file.path.endsWith('.dart')) {
+          file.copySync('${libDir.path}${Platform.pathSeparator}'
+              '${file.uri.pathSegments.last}');
+        }
+      }
+
+      // dart2wasm, directly — compiler.dart's exact flags; the
+      // intermediate module is named app.dart2.wasm so the
+      // sourceMappingURL section matches the host service's output.
+      final binDir = File(dart).parent.path;
+      final coreModule =
+          '${work.path}${Platform.pathSeparator}app.dart2.wasm';
+      // Uri.directory already yields the trailing-slash file URI the
+      // embedder reads as Uri.base.
+      final binUri = Uri.directory(entry.parent.path).toString();
+      final dart2wasm = await Process.run(
+        File('$binDir${Platform.pathSeparator}dartaotruntime').existsSync()
+            ? '$binDir${Platform.pathSeparator}dartaotruntime'
+            : dart,
+        [
+          '$binDir${Platform.pathSeparator}snapshots'
+              '${Platform.pathSeparator}dart2wasm_product.snapshot',
+          '--libraries-spec',
+          '$binDir${Platform.pathSeparator}lib'
+              '${Platform.pathSeparator}libraries.json',
+          '--packages',
+          packageConfig,
+          '--standalone',
+          '--enable-experimental-wasm-interop',
+          '--no-minify',
+          '--no-strip-wasm',
+          '-O0',
+          '-Ddart.wasm.baseUri=$binUri',
+          '-Ddart.wasm.isWindows=${Platform.isWindows}',
+          entry.path,
+          coreModule,
+          '--recorded-uses',
+          '${work.path}${Platform.pathSeparator}recorded_uses.json',
+        ],
+        workingDirectory: work.path,
+      );
+      if (dart2wasm.exitCode != 0) {
+        throw PluginBuildException(
+            'plugin compilation failed at dart2wasm '
+            '(exit ${dart2wasm.exitCode})',
+            stderr: dart2wasm.stderr is String
+                ? dart2wasm.stderr as String
+                : dart2wasm.stderr.toString());
+      }
+      await runTool('componentize', [
+        '--packages=$packageConfig',
+        'run',
+        '$home${Platform.pathSeparator}pkg${Platform.pathSeparator}'
+            'wasm_tools${Platform.pathSeparator}bin'
+            '${Platform.pathSeparator}wasm_tools.dart',
+        'componentize',
+        '--module',
+        coreModule,
+        '--abi',
+        abiJson.single.path,
+        '--runtime-helpers',
+        '$home${Platform.pathSeparator}pkg${Platform.pathSeparator}'
+            'wasm_tools${Platform.pathSeparator}assets'
+            '${Platform.pathSeparator}runtime_helpers.wasm',
+        '--output',
+        output.path,
+      ]);
+      final bytes =
+          output.existsSync() && output.lengthSync() > 0
+              ? output.readAsBytesSync()
+              : null;
+      return PluginCompileOutcome(
+        exitCode: 0,
+        stdout: 'witgen + dart2wasm + componentize ok',
+        stderr: '',
+        outputBytes: bytes,
+      );
+    } finally {
+      work.deleteSync(recursive: true);
+    }
   };
+}
+
+Future<void> _copyDir(Directory from, Directory to) async {
+  await to.create(recursive: true);
+  await for (final entry in from.list()) {
+    final target = '${to.path}${Platform.pathSeparator}'
+        '${entry.uri.pathSegments.where((s) => s.isNotEmpty).last}';
+    if (entry is Directory) {
+      await _copyDir(entry, Directory(target));
+    } else if (entry is File) {
+      await entry.copy(target);
+    }
+  }
 }
 
 File? _entryPoint(Directory source) {

@@ -31,7 +31,7 @@ final class PluginBuildContribution
       _service ??
       PluginBuildService(
         cache: PluginCache(root: Directory(_pluginCacheRoot())),
-        compiler: sdkWasmCompiler(),
+        compiler: trustedWasmCompiler(),
       );
 
   static String _pluginCacheRoot() {

@@ -1,0 +1,91 @@
+/// The dynamic plugin registry seam, as the engine's admin plugin sees it.
+///
+/// The production implementation ([`WitPluginRegistryPort`], in
+/// `wit_registry_port.dart`) rides the `tina:plugin-admin/registry` host
+/// import: compile rides the host's trusted compile service (hook-free
+/// subprocesses; plugin input is data, never code), load/unload/reload/
+/// list drive the host's multi-plugin registry with per-plugin generation
+/// counters, and the consent book is the host's durable hash-keyed store.
+/// This file stays free of the generated wasm-only bindings so native
+/// tests can load the admin plugin; tests fake the port — the fake IS the
+/// WIT seam stub, so no test needs a toolchain.
+library;
+
+/// One trusted compile the host performed.
+final class RegistryCompile {
+  const RegistryCompile({required this.artifact, required this.sha256});
+
+  /// Absolute path of the stamped component the host wrote.
+  final String artifact;
+
+  /// sha256 of the artifact bytes — the consent key.
+  final String sha256;
+}
+
+/// One registry entry as `list` reports it.
+final class RegistryEntryStatus {
+  const RegistryEntryStatus({
+    required this.id,
+    required this.pluginId,
+    required this.generation,
+    required this.open,
+    required this.origin,
+    required this.artifactHash,
+  });
+
+  final String id;
+  final String pluginId;
+  final int generation;
+  final bool open;
+  final String origin;
+  final String artifactHash;
+}
+
+/// Why a registry call failed: the WIT error variants, as readable text
+/// for tool results.
+enum RegistryFailure {
+  denied('denied'),
+  unavailable('unavailable'),
+  failed('failed');
+
+  const RegistryFailure(this.label);
+  final String label;
+}
+
+/// The outcome of a mount-affecting call.
+final class RegistryOutcome {
+  const RegistryOutcome.ok() : failure = null;
+  const RegistryOutcome.failed(this.failure);
+
+  /// Non-null (with the variant label) when the call failed.
+  final RegistryFailure? failure;
+
+  bool get ok => failure == null;
+}
+
+/// The seam. One implementation exists in production: the generated host
+/// import; tests fake it at exactly this seam.
+abstract interface class PluginRegistryPort {
+  Future<RegistryCompile> compile(String sourceDir);
+  Future<RegistryOutcome> load({
+    required String id,
+    required String artifact,
+    required List<String> grants,
+  });
+  Future<RegistryOutcome> unload({required String id});
+  Future<RegistryOutcome> reload({required String id});
+  Future<List<RegistryEntryStatus>> listPlugins();
+  bool consented({required String artifactHash});
+  void rememberConsent({required String artifactHash});
+}
+
+/// A compile the host service refused (denied/unavailable/failed); the
+/// label is the WIT error variant, message-shaped for tool results.
+final class PluginBuildViaRegistryException implements Exception {
+  const PluginBuildViaRegistryException(this.label);
+  final String label;
+
+  @override
+  String toString() => 'the host compile service refused the build '
+      '($label)';
+}
