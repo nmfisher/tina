@@ -1,7 +1,14 @@
-/// A fake DevTools server: enough CDP over dart:io to drive the plugin's
-/// whole surface in tests — the `/json/list` HTTP discovery endpoint, one
-/// page WebSocket, recorded calls, scripted results and events. No browser
-/// is ever spawned.
+/// A fake DevTools server: the real CDP wire surface over dart:io — the
+/// `/json/list` and `/json/version` HTTP discovery endpoints (GUID-shaped
+/// WebSocket URLs, as Chrome emits), a page WebSocket and a browser
+/// WebSocket (`/devtools/page/<GUID>`, `/devtools/browser/<GUID>`),
+/// recorded calls, scripted results and events. No browser is ever
+/// spawned. Payloads a test supplies must follow Chrome's real schema —
+/// `backendDOMNodeId`, `DOM.getBoxModel`'s `model.content`,
+/// `AXNode.properties` with JSON-boolean values, `RootWebArea` roots,
+/// `Page.getNavigationHistory` titles, `Page.navigate` `errorText` —
+/// because the tests are only meaningful if the fake speaks the same wire
+/// format real Chrome does.
 library;
 
 import 'dart:async';
@@ -35,11 +42,17 @@ final class FakeDevTools {
   HttpServer? _http;
   WebSocket? _page;
   var _port = 0;
+  var _started = false;
+
+  /// The loopback port the fake answers on.
+  int get port => _port;
 
   /// The URL base the fake launcher hands the plugin's transport.
   String get httpBase => 'http://127.0.0.1:$_port';
 
   Future<void> start() async {
+    if (_started) return; // idempotent: a launcher may call it twice.
+    _started = true;
     final server = await HttpServer.bind('127.0.0.1', 0);
     _http = server;
     _port = server.port;
@@ -47,11 +60,13 @@ final class FakeDevTools {
       if (request.uri.path == '/json/list') {
         final body = jsonEncode([
           {
-            'id': 'page-1',
-            'type': 'page',
+            'description': '',
+            'id': 'FAKEPAGE-1111111-2222-3333-4444-555555555555',
             'title': title,
+            'type': 'page',
             'url': 'about:blank',
-            'webSocketDebuggerUrl': 'ws://127.0.0.1:$_port/devtools/page/1',
+            'webSocketDebuggerUrl':
+                'ws://127.0.0.1:$_port/devtools/page/FAKEPAGE-1111111-2222-3333-4444-555555555555',
           },
         ]);
         request.response.headers.contentType = ContentType.json;
@@ -59,33 +74,60 @@ final class FakeDevTools {
         await request.response.close();
         return;
       }
-      if (request.uri.path == '/devtools/page/1') {
+      if (request.uri.path == '/json/version') {
+        final body = jsonEncode({
+          'Browser': 'FakeChrome/1.0',
+          'Protocol-Version': '1.3',
+          'User-Agent': 'Fake Chrome',
+          'webSocketDebuggerUrl':
+              'ws://127.0.0.1:$_port/devtools/browser/FAKEBROWSER-1111111-2222-3333-4444-555555555555',
+        });
+        request.response.headers.contentType = ContentType.json;
+        request.response.write(body);
+        await request.response.close();
+        return;
+      }
+      if (request.uri.path ==
+          '/devtools/page/FAKEPAGE-1111111-2222-3333-4444-555555555555') {
         final socket = await WebSocketTransformer.upgrade(request);
         _page = socket;
-        socket.listen((data) async {
-          final message = _jsonMap(data is String ? jsonDecode(data) : null);
-          if (message == null) return;
-          final id = message['id'];
-          final method = message['method'];
-          final params = _jsonMap(message['params']) ?? <String, Object?>{};
-          if (id is! int || method is! String) return;
-          calls.add(RecordedCall(method, params));
-          Object? result;
-          try {
-            result = await handler?.call(method, params);
-          } on CdpFailure catch (failure) {
-            socket.add(jsonEncode({
-              'id': id,
-              'error': {'message': failure.message},
-            }));
-            return;
-          }
-          socket.add(jsonEncode({'id': id, 'result': result ?? {}}));
-        });
+        _serve(socket);
+        return;
+      }
+      // The browser-level socket: `/devtools/browser/<GUID>` is the only
+      // path Chrome accepts Browser.* calls on.
+      if (request.uri.path.startsWith('/devtools/browser/')) {
+        final socket = await WebSocketTransformer.upgrade(request);
+        _serve(socket);
         return;
       }
       request.response.statusCode = 404;
       await request.response.close();
+    });
+  }
+
+  /// The shared call loop: record the call, answer with the scripted
+  /// result (or an error envelope on [CdpFailure]).
+  void _serve(WebSocket socket) {
+    socket.listen((data) async {
+      final message = _jsonMap(data is String ? jsonDecode(data) : null);
+      if (message == null) return;
+      final id = message['id'];
+      final method = message['method'];
+      final params = _jsonMap(message['params']) ?? <String, Object?>{};
+      if (id is! int || method is! String) return;
+      calls.add(RecordedCall(method, params));
+      Object? result;
+      try {
+        result = await handler?.call(method, params);
+      } on CdpFailure catch (failure) {
+        socket.add(jsonEncode({
+          'id': id,
+          'error': {'message': failure.message},
+        }));
+        return;
+      }
+      socket.add(jsonEncode({'id': id, 'result': result ?? {}}));
     });
   }
 
@@ -97,6 +139,7 @@ final class FakeDevTools {
   Future<void> close() async {
     await _page?.close();
     await _http?.close(force: true);
+    _started = false;
   }
 
   bool called(String method) => calls.any((call) => call.method == method);

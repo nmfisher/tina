@@ -17,7 +17,14 @@
 library;
 
 export 'src/a11y_outline.dart'
-    show OutlineEntry, RefMap, Snapshot, buildOutline, isSensitiveNode;
+    show
+        OutlineEntry,
+        RefMap,
+        Snapshot,
+        buildOutline,
+        isInputishRole,
+        isSensitiveNode,
+        looksSensitive;
 export 'src/browser_controller.dart' show BrowserController;
 export 'src/browser_tools.dart' show BrowserTools;
 export 'src/cdp_transport.dart'

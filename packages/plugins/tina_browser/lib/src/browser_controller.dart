@@ -103,33 +103,10 @@ final class BrowserController {
     if (entries != null && currentIndex >= 0 && currentIndex < entries.length) {
       final entry = jsonMap(entries[currentIndex]);
       _url = fieldString(entry, 'url');
+      // The navigation entry carries the page title; DOM.getDocument at
+      // depth 1 never reaches <TITLE> (it sits under HTML -> HEAD).
+      _title = fieldString(entry, 'title');
     }
-    _title = await _evaluateTitle();
-  }
-
-  /// The document title, read from the layout metrics/navigation entry —
-  /// resolved via `Target`-free means: the HTML title element through the
-  /// DOM agent, not a script.
-  Future<String> _evaluateTitle() async {
-    final described =
-        jsonMap(await _connection.call('DOM.getDocument', {'depth': 1}));
-    final root = fieldMap(described ?? const {}, 'root');
-    final children = jsonList(root?['children']);
-    for (final child in children ?? const []) {
-      final node = jsonMap(child);
-      if (node == null) continue;
-      if (fieldString(node, 'nodeName').toLowerCase() == 'title') {
-        final titleChildren = jsonList(node['children']);
-        for (final text in titleChildren ?? const []) {
-          final textNode = jsonMap(text);
-          if (textNode == null) continue;
-          if (fieldString(textNode, 'nodeName') == '#text') {
-            return fieldString(textNode, 'nodeValue');
-          }
-        }
-      }
-    }
-    return '';
   }
 
   /// The current accessibility outline, through the page's ref map.
@@ -154,7 +131,8 @@ final class BrowserController {
     }
     final model = jsonMap(
         await _connection.call('DOM.getBoxModel', {'backendNodeId': backend}));
-    final content = jsonList(model?['content']);
+    // The box rides a `model` wrapper: {"model": {"content": [...]}}.
+    final content = jsonList(fieldMap(model, 'model')?['content']);
     if (content == null || content.length < 8) {
       throw StateError('ref $ref has no layout box (it may be display:none)');
     }
