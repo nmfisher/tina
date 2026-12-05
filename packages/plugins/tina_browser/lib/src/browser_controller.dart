@@ -74,10 +74,37 @@ final class BrowserController {
     switch (event['method']) {
       case 'Page.loadEventFired':
       case 'Page.navigatedWithinDocument':
+        // Either event settles a navigation: document replacements fire
+        // the load event, same-document (hash, pushState) moves fire the
+        // within-document event and never a load event.
         _pageVersion++;
+        for (final waiter in [..._settleWaiters]) {
+          waiter.complete();
+        }
+        _settleWaiters.clear();
         _syncLocation();
       default:
     }
+  }
+
+  /// In-flight `_waitForSettlement` futures; completed by either settle
+  /// event above.
+  final _settleWaiters = <Completer<void>>[];
+
+  /// Waits for the current navigation to settle — the load event for a
+  /// document replacement, the within-document event for a same-document
+  /// move. The waiter is registered before the browser can dispatch the
+  /// event (single-threaded event loop), so a fast page cannot outrun it.
+  Future<void> _waitForSettlement(Duration timeout) {
+    final waiter = Completer<void>();
+    _settleWaiters.add(waiter);
+    return waiter.future.timeout(timeout, onTimeout: () {
+      _settleWaiters.remove(waiter);
+      throw TimeoutException(
+          'the page never settled '
+          '(neither Page.loadEventFired nor Page.navigatedWithinDocument)',
+          timeout);
+    });
   }
 
   /// Reads the current navigation entry into [location] and notifies
@@ -119,35 +146,68 @@ final class BrowserController {
   static Future<BrowserController> open(LaunchedBrowser browser) async {
     final client = HttpClient();
     final devtools = DevToolsHttp(client, browser.httpBase);
-    final targets = await devtools.listTargets();
-    final page = targets.firstWhere(
-      (target) => fieldString(target, 'type') == 'page',
-      orElse: () => throw const BrowserUnavailableException(
-          'the browser hosts no page target'),
-    );
-    final wsUrl = fieldString(page, 'webSocketDebuggerUrl');
-    if (wsUrl.isEmpty) {
-      throw const BrowserUnavailableException(
-          'the page target carries no debugger URL');
+    CdpConnection? connection;
+    try {
+      final targets = await devtools.listTargets();
+      final page = targets.firstWhere(
+        (target) => fieldString(target, 'type') == 'page',
+        orElse: () => throw const BrowserUnavailableException(
+            'the browser hosts no page target'),
+      );
+      final wsUrl = fieldString(page, 'webSocketDebuggerUrl');
+      if (wsUrl.isEmpty) {
+        throw const BrowserUnavailableException(
+            'the page target carries no debugger URL');
+      }
+      connection = await CdpConnection.connect(wsUrl);
+      await connection.call('Page.enable');
+      await connection.call('Accessibility.enable');
+      return BrowserController._(connection, RefMap());
+    } on Object {
+      // A half-open HTTP client or debugger socket is worse than none.
+      if (connection != null) {
+        try {
+          await connection.close();
+        } catch (_) {}
+      }
+      rethrow;
+    } finally {
+      devtools.close();
     }
-    final connection = await CdpConnection.connect(wsUrl);
-    await connection.call('Page.enable');
-    await connection.call('Accessibility.enable');
-    devtools.close();
-    return BrowserController._(connection, RefMap());
   }
 
   /// The page's title and URL as of the last navigation or snapshot.
   ({String title, String url}) get location => (title: _title, url: _url);
 
-  /// Navigates and waits for the load event (bounded), refreshing the
-  /// cached title/URL. History moves go through the navigation history,
-  /// which also fires the load event.
+  /// Whether the CDP socket is gone (the page crashed or the browser
+  /// closed): the plugin relaunches on the next tool call instead of
+  /// failing forever.
+  bool get isClosed => _connection.isClosed;
+
+  /// Navigates and waits for the page to settle, refreshing the cached
+  /// title/URL. `errorText` (net::ERR_*) fails the call immediately;
+  /// same-document moves settle on their own event instead of waiting out
+  /// a load event that never comes.
   Future<void> navigate(String url) async {
-    final loaded = _connection.waitEvent('Page.loadEventFired', _loadTimeout);
-    await _connection.call('Page.navigate', {'url': url}, _loadTimeout);
-    await loaded;
-    await _refreshLocation();
+    // Registered before the call: whether the browser answers with the
+    // result first (real Chrome — the load follows the commit) or fires
+    // the event first, the waiter is already listening.
+    final settled = _waitForSettlement(_loadTimeout);
+    try {
+      final result = jsonMap(
+          await _connection.call('Page.navigate', {'url': url}, _loadTimeout));
+      final errorText = fieldString(result, 'errorText');
+      if (errorText.isNotEmpty) {
+        throw CdpError(errorText);
+      }
+      await settled;
+      await _refreshLocation();
+    } on Object {
+      // The wait dies with the navigation; swallow its eventual timeout
+      // instead of leaking an unhandled async error.
+      settled.ignore();
+      rethrow;
+    }
   }
 
   /// `back`/`forward` through the page's own navigation history.
@@ -163,10 +223,16 @@ final class BrowserController {
           'history entry');
     }
     final entryId = fieldInt(jsonMap(entries[target]), 'id');
-    final loaded = _connection.waitEvent('Page.loadEventFired', _loadTimeout);
-    await _connection.call('Page.navigateToHistoryEntry', {'entryId': entryId});
-    await loaded;
-    await _refreshLocation();
+    final settled = _waitForSettlement(_loadTimeout);
+    try {
+      await _connection.call(
+          'Page.navigateToHistoryEntry', {'entryId': entryId}, _loadTimeout);
+      await settled;
+      await _refreshLocation();
+    } on Object {
+      settled.ignore();
+      rethrow;
+    }
   }
 
   Future<void> _refreshLocation() => _syncLocation();
@@ -192,6 +258,14 @@ final class BrowserController {
     final backend = refs.backendFor(ref);
     if (backend == null) {
       throw StateError('unknown ref $ref');
+    }
+    // Bring the element into view first: coordinates from a box outside
+    // the viewport hit whatever happens to overlap that spot.
+    try {
+      await _connection
+          .call('DOM.scrollIntoViewIfNeeded', {'backendNodeId': backend});
+    } on Object catch (_) {
+      // Best effort; the box model below decides whether we can click.
     }
     final model = jsonMap(
         await _connection.call('DOM.getBoxModel', {'backendNodeId': backend}));
@@ -229,15 +303,31 @@ final class BrowserController {
   }
 
   Future<void> _pressKey(String key) async {
+    // Chromium only inserts a character when the keyDown carries `text`;
+    // 'Space' speaks key names but types a space, and any single
+    // printable character types itself. Named keys (Enter, Tab, …)
+    // insert nothing on their own.
+    final text = _printableText(key);
     final params = <String, Object?>{
-      'key': key,
+      'key': key == 'Space' ? ' ' : key,
       'code': _keyCodes.containsKey(key) ? key : 'Key${key.toUpperCase()}',
-      'windowsVirtualKeyCode': _keyCodes[key] ?? 0,
+      'windowsVirtualKeyCode':
+          _keyCodes[key] ?? (text.isEmpty ? 0 : key.codeUnitAt(0)),
+      if (text.isNotEmpty) 'text': text,
     };
     await _connection
         .call('Input.dispatchKeyEvent', {...params, 'type': 'keyDown'});
     await _connection
         .call('Input.dispatchKeyEvent', {...params, 'type': 'keyUp'});
+  }
+
+  /// The character Chromium should insert for [key], or '' for keys that
+  /// insert nothing.
+  String _printableText(String key) {
+    if (key == 'Space') return ' ';
+    if (key.length != 1) return '';
+    final unit = key.codeUnitAt(0);
+    return unit >= 0x20 && unit != 0x7f ? key : '';
   }
 
   /// Performs [action] on the node [ref] points at. Returns a short

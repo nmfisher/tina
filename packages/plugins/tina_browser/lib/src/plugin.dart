@@ -122,17 +122,30 @@ final class BrowserPlugin extends AgentPlugin {
   String? _lastViolationUrl;
 
   /// Implicit open-on-first-use: one open at a time, shared by every
-  /// concurrent call in the turn; a second call awaits the first open.
+  /// concurrent call in the turn; a second call awaits the first open. A
+  /// closed connection (the page crashed, the browser was killed) is
+  /// dropped here so the next call relaunches instead of failing forever.
   Future<BrowserController> _browserController() {
     final controller = _controller;
-    if (controller != null) return Future.value(controller);
+    if (controller != null) {
+      if (!controller.isClosed) return Future.value(controller);
+      _discardBrowser();
+    }
     final opening = _opening;
     if (opening != null) return opening;
     final started = _open();
     _opening = started;
+    // A failed open must clear the wedge: without this, every later call
+    // re-awaits the same failed future forever.
+    unawaited(started.then(
+      (_) {},
+      onError: (Object _) {
+        if (identical(_opening, started)) _opening = null;
+      },
+    ));
     return started.then((controller) {
       _controller = controller;
-      _opening = null;
+      if (identical(_opening, started)) _opening = null;
       return controller;
     });
   }
@@ -141,9 +154,33 @@ final class BrowserPlugin extends AgentPlugin {
     final browser = await _launcher(BrowserLaunchOptions(
         headless: _headlessNow, binaryPath: _binaryPathNow));
     _browser = browser;
-    final controller = await BrowserController.open(browser);
-    controller.onNavigation = _onPageNavigation;
-    return controller;
+    try {
+      final controller = await BrowserController.open(browser);
+      controller.onNavigation = _onPageNavigation;
+      return controller;
+    } on Object {
+      // The browser launched but never became drivable: shut it down now
+      // instead of leaking the process until session close.
+      if (identical(_browser, browser)) _browser = null;
+      unawaited(browser.shutdown().catchError((Object _) {}));
+      rethrow;
+    }
+  }
+
+  /// Drops the current controller/browser. Used on a dead connection; the
+  /// process the launcher owns is shut down, not killed blindly.
+  void _discardBrowser() {
+    final controller = _controller;
+    _controller = null;
+    final browser = _browser;
+    _browser = null;
+    _lastScreenshotSignature = null;
+    if (controller != null) {
+      unawaited(controller.close().catchError((Object _) {}));
+    }
+    if (browser != null) {
+      unawaited(browser.shutdown().catchError((Object _) {}));
+    }
   }
 
   @override

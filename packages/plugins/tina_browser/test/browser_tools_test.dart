@@ -403,6 +403,58 @@ void main() {
     });
   });
 
+  group('navigation robustness', () {
+    test('errorText fails the navigate immediately instead of hanging',
+        () async {
+      final fake = FakeDevTools();
+      fake.handler = (method, params) async {
+        if (method == 'Page.navigate') {
+          // A failed navigation never fires a load event; the old code
+          // awaited one for 20s and leaked an unhandled timeout.
+          return {
+            'frameId': 'FAKEFRAME',
+            'loaderId': '',
+            'errorText': 'net::ERR_NAME_NOT_RESOLVED',
+          };
+        }
+        return {};
+      };
+      final plugin = await pluginOn(fake, allowedDomains: '*');
+      final result = await plugin.navigate(url: 'https://example.com/x');
+      expect(result.isError, isTrue);
+      expect(result.content, contains('net::ERR_NAME_NOT_RESOLVED'));
+    }, timeout: const Timeout(Duration(seconds: 10)));
+
+    test('same-document navigations settle on their own event', () async {
+      final fake = FakeDevTools();
+      fake.handler = (method, params) async {
+        if (method == 'Page.navigate') {
+          // Hash moves fire navigatedWithinDocument, never a load event.
+          fake.emit('Page.navigatedWithinDocument');
+          return {'frameId': 'FAKEFRAME', 'loaderId': ''};
+        }
+        if (method == 'Page.getNavigationHistory') {
+          return {
+            'currentIndex': 0,
+            'entries': [
+              {
+                'id': 1,
+                'url': 'https://example.com/page#section',
+                'title': 'Page',
+              },
+            ],
+          };
+        }
+        return {};
+      };
+      final plugin = await pluginOn(fake, allowedDomains: 'example.com');
+      final result =
+          await plugin.navigate(url: 'https://example.com/page#section');
+      expect(result.isError, isFalse, reason: result.content);
+      expect(result.content, contains('#section'));
+    }, timeout: const Timeout(Duration(seconds: 10)));
+  });
+
   group('sensitive fields', () {
     test('detects credential and payment fields by role and name', () {
       expect(
@@ -599,6 +651,40 @@ void main() {
       final wheel = fake.lastCall('Input.dispatchMouseEvent');
       expect(wheel?.params['type'], 'mouseWheel');
       expect(wheel?.params['deltaY'], 250);
+
+      // The element is scrolled into view before its box is read.
+      final boxIndex =
+          fake.calls.indexWhere((call) => call.method == 'DOM.getBoxModel');
+      final scrollIndex = fake.calls
+          .indexWhere((call) => call.method == 'DOM.scrollIntoViewIfNeeded');
+      expect(scrollIndex, greaterThanOrEqualTo(0));
+      expect(scrollIndex, lessThan(boxIndex));
+    });
+
+    test('printable keys carry text; Space types a space', () async {
+      final fake = boxedFake(
+          tree: () => tree([
+                axNode(2, backendDOMNodeId: 2002, role: 'textbox', name: 'Q'),
+              ]));
+      final plugin = await pluginOn(fake);
+      await plugin.snapshot();
+
+      await plugin.act(ref: 'b1', action: 'press', value: 'a');
+      var keyCall = fake.lastCall('Input.dispatchKeyEvent');
+      expect(keyCall?.params['key'], 'a');
+      // Chromium only inserts the character when keyDown carries `text`.
+      expect(keyCall?.params['text'], 'a');
+
+      await plugin.act(ref: 'b1', action: 'press', value: 'Space');
+      keyCall = fake.lastCall('Input.dispatchKeyEvent');
+      expect(keyCall?.params['key'], ' ');
+      expect(keyCall?.params['text'], ' ');
+      expect(keyCall?.params['windowsVirtualKeyCode'], 32);
+
+      await plugin.act(ref: 'b1', action: 'press', value: 'Enter');
+      keyCall = fake.lastCall('Input.dispatchKeyEvent');
+      expect(keyCall?.params['key'], 'Enter');
+      expect(keyCall?.params['text'], isNull);
     });
 
     test('stale refs fail loudly instead of clicking nothing', () async {
@@ -882,6 +968,63 @@ void main() {
       expect(closed.isError, isFalse);
       plugin.closeSession();
       expect(launches, 1);
+    });
+
+    test('a failed launch does not wedge the plugin', () async {
+      final fake = FakeDevTools();
+      var fail = true;
+      final plugin = BrowserPlugin(
+        launcher: (options) async {
+          if (fail) {
+            fail = false;
+            throw const BrowserUnavailableException(
+                'no Chrome or Chromium binary found');
+          }
+          return await fakeLauncher(fake)(options);
+        },
+        authorize: (_) async => true,
+        domainPolicy: DomainPolicy.fromSetting('*'),
+        presence: () => true,
+      );
+      addTearDown(fake.close);
+      addTearDown(plugin.closeSession);
+      fakePage(fake);
+      final first = await plugin.navigate(url: 'https://example.com/');
+      expect(first.isError, isTrue);
+      // The wedge used to persist: every later call re-awaited the failed
+      // open forever.
+      final second = await plugin.navigate(url: 'https://example.com/');
+      expect(second.isError, isFalse);
+      final snap = await plugin.snapshot();
+      expect(snap.isError, isFalse);
+    });
+
+    test('a closed connection relaunches on the next call', () async {
+      final fakes = [FakeDevTools(), FakeDevTools()];
+      for (final fake in fakes) {
+        addTearDown(fake.close);
+        fakePage(fake);
+      }
+      var launch = 0;
+      final plugin = BrowserPlugin(
+        launcher: (options) async =>
+            await fakeLauncher(fakes[launch++])(options),
+        authorize: (_) async => true,
+        domainPolicy: DomainPolicy.fromSetting('*'),
+        presence: () => true,
+      );
+      addTearDown(plugin.closeSession);
+      final first = await plugin.navigate(url: 'https://example.com/');
+      expect(first.isError, isFalse);
+      expect(launch, 1);
+
+      // The tab dies server-side, as a crashed page would.
+      await fakes[0].killPageSocket();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      final second = await plugin.navigate(url: 'https://example.com/two');
+      expect(second.isError, isFalse, reason: second.content);
+      expect(launch, 2, reason: 'the dead session must be relaunched');
     });
   });
 }

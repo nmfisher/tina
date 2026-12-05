@@ -136,6 +136,13 @@ final class FakeDevTools {
     _page?.add(jsonEncode({'method': method, 'params': params}));
   }
 
+  /// Closes the page WebSocket server-side, as a crashed tab would. The
+  /// plugin must detect the dead connection and relaunch on the next call.
+  Future<void> killPageSocket() async {
+    await _page?.close();
+    _page = null;
+  }
+
   Future<void> close() async {
     await _page?.close();
     await _http?.close(force: true);
