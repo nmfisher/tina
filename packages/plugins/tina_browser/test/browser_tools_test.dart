@@ -358,7 +358,6 @@ void main() {
       expect(policy.allowlisted('sub.localhost'), isTrue);
       expect(policy.allowlisted('localhost.evil.io'), isFalse);
     });
-
     test('allowlisted host runs without asking', () async {
       final fake = FakeDevTools();
       fakePage(fake);
@@ -907,6 +906,94 @@ void main() {
       expect(ok.isError, isFalse);
       final recovered = await plugin.snapshot();
       expect(recovered.isError, isFalse);
+    });
+
+    test('about:blank never prompts, even on the first snapshot', () async {
+      // Chrome starts on about:blank; the old code asked about the empty
+      // host and a refusal would have blocked the session immediately.
+      final fake = FakeDevTools();
+      fake.handler = (method, params) async {
+        if (method == 'Page.navigate') {
+          fake.emit('Page.loadEventFired');
+          return {'frameId': 'FAKEFRAME', 'loaderId': 'LOADER-1'};
+        }
+        if (method == 'Page.getNavigationHistory') {
+          return {
+            'currentIndex': 0,
+            'entries': [
+              {'id': 1, 'url': 'about:blank', 'title': ''},
+            ],
+          };
+        }
+        return {};
+      };
+      final asked = <BrowserPermission>[];
+      final plugin = await pluginOn(fake, allowedDomains: 'example.com',
+          authorize: (request) async {
+        asked.add(request);
+        return false;
+      });
+      final snap = await plugin.snapshot();
+      expect(snap.isError, isFalse, reason: snap.content);
+      expect(asked, isEmpty, reason: 'about:blank is benign');
+      // And a real navigation still works normally afterwards.
+      final moved = await plugin.navigate(url: 'https://example.com/');
+      expect(moved.isError, isFalse);
+    });
+
+    test('a non-http/https in-page navigation blocks without prompting',
+        () async {
+      var wentToFile = false;
+      final fake = FakeDevTools();
+      fake.handler = (method, params) async {
+        if (method == 'Page.getNavigationHistory') {
+          return {
+            'currentIndex': 0,
+            'entries': [
+              {
+                'id': 1,
+                'url':
+                    wentToFile ? 'file:///etc/shadow' : 'https://example.com/',
+                'title': 'Page',
+              },
+            ],
+          };
+        }
+        if (method == 'Accessibility.getFullAXTree') {
+          return tree([
+            axNode(2, backendDOMNodeId: 2002, role: 'button', name: 'Go'),
+          ]);
+        }
+        if (method == 'DOM.getBoxModel') {
+          return {
+            'model': {
+              'content': [0, 0, 10, 0, 10, 10, 0, 10],
+            },
+          };
+        }
+        if (method == 'Input.dispatchMouseEvent') {
+          wentToFile = true;
+          fake.emit('Page.loadEventFired');
+          return {};
+        }
+        return {};
+      };
+      final asked = <BrowserPermission>[];
+      final plugin = await pluginOn(fake, allowedDomains: 'example.com',
+          authorize: (request) async {
+        asked.add(request);
+        return true;
+      });
+      await plugin.snapshot();
+      final click = await plugin.act(ref: 'b1', action: 'click');
+      expect(click.isError, isFalse);
+      // file:// is outside anything the allowlist could approve: blocked
+      // outright, never asked.
+      final snap = await plugin.snapshot();
+      expect(snap.isError, isTrue);
+      expect(snap.content, contains('blocked'));
+      expect(snap.content, contains('file:///etc/shadow'));
+      expect(asked, isEmpty);
     });
   });
 

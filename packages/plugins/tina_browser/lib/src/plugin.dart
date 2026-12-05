@@ -200,8 +200,24 @@ final class BrowserPlugin extends AgentPlugin {
   /// The post-navigation check: after the page lands somewhere on its own,
   /// allowlisted (or human-approved) hosts pass; anything else asks once
   /// per URL, and a refusal blocks the session's browser tools.
+  /// about:blank — the browser's start page — is benign and never asks;
+  /// any non-http/https scheme (file://, blob:, chrome://…) is outside
+  /// what the allowlist can ever cover, so it blocks without asking.
   Future<void> _onPageNavigation(String url) async {
-    final host = Uri.tryParse(url)?.host ?? '';
+    final parsed = Uri.tryParse(url);
+    final scheme = parsed?.scheme ?? '';
+    if (scheme != 'http' && scheme != 'https') {
+      if (scheme == 'about') {
+        // Chrome opens on about:blank; the first snapshot (and any
+        // early load event) would otherwise prompt for the empty host.
+        return;
+      }
+      _lastViolationUrl = url;
+      _blockReason = 'the page navigated itself to $url, which is outside '
+          'the http/https schemes the browser tools may visit';
+      return;
+    }
+    final host = parsed?.host ?? '';
     if (_policyNow.allowlisted(host) || _approvedHosts.contains(host)) {
       _blockReason = null;
       return;
