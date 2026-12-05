@@ -1,0 +1,9 @@
+# `browser-smoke` (test/browser_smoke_test.dart) drives a REAL headless
+# Chrome; skipped by default so plain `dart test` never needs a browser.
+# The test also skips itself when no browser binary is on PATH:
+#
+#     dart test --tags browser-smoke --run-skipped
+#
+tags:
+  browser-smoke:
+    skip: "browser smoke test: needs a Chrome/Chromium binary on PATH; run with --tags browser-smoke --run-skipped"

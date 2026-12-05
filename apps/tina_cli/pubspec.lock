@@ -490,6 +490,13 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
+  tina_browser:
+    dependency: "direct main"
+    description:
+      path: "../../packages/plugins/tina_browser"
+      relative: true
+    source: path
+    version: "0.1.0"
   tina_channel:
     dependency: "direct main"
     description:

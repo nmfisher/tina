@@ -41,6 +41,7 @@ import 'package:tina_settings/tina_settings.dart';
 import 'package:tina_step_limit/tina_step_limit.dart';
 import 'package:tina_plans/tina_plans.dart';
 import 'package:tina_tasks/tina_tasks.dart';
+import 'package:tina_browser/tina_browser.dart';
 import 'package:tina_web_search/tina_web_search.dart';
 
 /// Result count for the web_search tool. A setting, not a constant: heavy
@@ -53,6 +54,47 @@ final webSearchSetting = SettingDefinition<int>(
   kind: SettingKind.integer,
   minimum: 1,
   maximum: 20,
+  applyAt: ApplyAt.nextRequest,
+);
+
+/// Headless browsing: the plugin launches Chrome without a window unless
+/// the user wants to watch it drive pages.
+final browserHeadlessSetting = SettingDefinition<bool>(
+  id: 'tina/browser/headless',
+  label: 'Run the browser headless',
+  description:
+      'Launch the browser automation browser without a window. '
+      'Turn off to watch the agent drive pages in a visible Chrome.',
+  defaultValue: true,
+  kind: SettingKind.toggle,
+  applyAt: ApplyAt.nextRequest,
+);
+
+/// Navigation domains that never prompt, one pattern per token:
+/// `example.com` covers its subdomains, `*.corp.net` covers subdomains
+/// only, `*` covers everything. Anything else goes through the session's
+/// approval flow per navigation.
+final browserAllowedDomainsSetting = SettingDefinition<String>(
+  id: 'tina/browser/allowed_domains',
+  label: 'Browser allowlisted domains',
+  description:
+      'Domains the browser may open without asking, separated '
+      'by commas or spaces. example.com covers subdomains; *.corp.net '
+      'covers subdomains only. Other domains ask per navigation.',
+  defaultValue: '',
+  kind: SettingKind.text,
+  applyAt: ApplyAt.nextRequest,
+);
+
+/// A browser binary outside PATH (an unupdatable Chrome, a Chromium build).
+final browserBinaryPathSetting = SettingDefinition<String>(
+  id: 'tina/browser/binary_path',
+  label: 'Browser binary path',
+  description:
+      'Full path to the Chrome or Chromium binary the browser '
+      'tools launch. Empty uses the first browser found on PATH.',
+  defaultValue: '',
+  kind: SettingKind.text,
   applyAt: ApplyAt.nextRequest,
 );
 
@@ -87,8 +129,9 @@ const _workingContext = PluginCapability<ContextPlugin>('tina/working-context');
 /// plugin itself is the value): the pane plugin receives it so the
 /// pane can appear when the user approves a chat (opt-in start) —
 /// mid-session, without a restart.
-const _sessionChat =
-    PluginCapability<SessionChatLifecycle>('tina/session-chat');
+const _sessionChat = PluginCapability<SessionChatLifecycle>(
+  'tina/session-chat',
+);
 
 /// The model for permission-side judgments, shared by BOTH consumers:
 /// the permission classifier and the command-pattern suggester. The
@@ -177,8 +220,9 @@ PluginRegistry<SessionPluginContext> firstPartyPlugins() => PluginRegistry(
         // pair per invocation, closed after. The wasm engine wires
         // this plugin without the seam, so /memory stays native-only.
         openMemoryStores: () => openDefaultMemoryStores(
-            c.workingDirectory,
-            environment: Platform.environment),
+          c.workingDirectory,
+          environment: Platform.environment,
+        ),
         readCacheStats: c.memoryCacheStats,
       ),
       settings: [defaultModelSetting, reasoningSetting],
@@ -431,15 +475,15 @@ PluginRegistry<SessionPluginContext> firstPartyPlugins() => PluginRegistry(
             // without one (no ModePolicySource payload) mounts
             // persistence without the session-history surface.
             : c.capability<ModePolicySource>() == null
-                ? null
-                : SessionHistoryTools(
-                    workspace: c.workingDirectory,
-                    store: c.sessionStorePath!,
-                    policy: c.capability<ModePolicySource>()!.modePolicy,
-                    catalog: HistoryCatalog(
-                      '${File(c.configPath).parent.path}/session-stores',
-                    ),
-                  ),
+            ? null
+            : SessionHistoryTools(
+                workspace: c.workingDirectory,
+                store: c.sessionStorePath!,
+                policy: c.capability<ModePolicySource>()!.modePolicy,
+                catalog: HistoryCatalog(
+                  '${File(c.configPath).parent.path}/session-stores',
+                ),
+              ),
       ),
       description:
           'Saves conversations in SQLite, resumes sessions, and provides workspace-first history search with recent sessions first.',
@@ -463,8 +507,7 @@ PluginRegistry<SessionPluginContext> firstPartyPlugins() => PluginRegistry(
         // Identity is decided at the assembly root: an explicit
         // TINA_AGENT_NAME wins verbatim; otherwise the plugin draws a
         // per-session shortcode, collision-checked against the chat.
-        agentName:
-            agentNameFromEnvironment(Platform.environment),
+        agentName: agentNameFromEnvironment(Platform.environment),
         role: 'main',
         // The watcher never filters the human: it must know the name
         // the person at this terminal posts under.
@@ -476,29 +519,34 @@ PluginRegistry<SessionPluginContext> firstPartyPlugins() => PluginRegistry(
         // confirmation showing what would be created. Declined (or
         // cancelled, or timed out) creates nothing.
         approveStart:
-            ({required String channel, String? purpose, required String members}) async {
-          final decision = await approvals.request(
-            operation: 'start group channel',
-            target: channel,
-            reason: 'Create this session\'s group chat $channel?'
-                '${purpose == null ? '' : ' Purpose: $purpose.'}'
-                ' Members: $members. Messages persist with the session '
-                'in this workspace and the channel pane opens for you.',
-            kind: ApprovalKind.confirmation,
-            details: {
-              'channel': channel,
-              if (purpose != null) 'purpose': purpose,
-              'members': members,
+            ({
+              required String channel,
+              String? purpose,
+              required String members,
+            }) async {
+              final decision = await approvals.request(
+                operation: 'start group channel',
+                target: channel,
+                reason:
+                    'Create this session\'s group chat $channel?'
+                    '${purpose == null ? '' : ' Purpose: $purpose.'}'
+                    ' Members: $members. Messages persist with the session '
+                    'in this workspace and the channel pane opens for you.',
+                kind: ApprovalKind.confirmation,
+                details: {
+                  'channel': channel,
+                  if (purpose != null) 'purpose': purpose,
+                  'members': members,
+                },
+              );
+              return switch (decision) {
+                ApprovalDecision.allow ||
+                ApprovalDecision.allowAlways ||
+                ApprovalDecision.allowWorkspace ||
+                ApprovalDecision.allowGlobal => true,
+                _ => false,
+              };
             },
-          );
-          return switch (decision) {
-            ApprovalDecision.allow ||
-            ApprovalDecision.allowAlways ||
-            ApprovalDecision.allowWorkspace ||
-            ApprovalDecision.allowGlobal => true,
-            _ => false,
-          };
-        },
       ),
       description:
           'The session\'s opt-in group chat: the main agent proposes one '
@@ -516,8 +564,7 @@ PluginRegistry<SessionPluginContext> firstPartyPlugins() => PluginRegistry(
           // and opens ~/.tina/memory/<origin>.db plus the global
           // tier — never a workspace path, so every checkout shares
           // one memory.
-          openStores: () =>
-              openDefaultMemoryStores(c.workingDirectory),
+          openStores: () => openDefaultMemoryStores(c.workingDirectory),
         );
         // The answer cache rides the session's process runner: serve
         // before a certified read-only search runs, capture after it
@@ -530,21 +577,20 @@ PluginRegistry<SessionPluginContext> firstPartyPlugins() => PluginRegistry(
         if (runner != null) {
           runner.readOnlySearchResolver =
               (String program, List<String> arguments) {
-            final cache = plugin.answerCache;
-            if (cache == null) return null;
-            final served = cache.serve(_query(program, arguments));
-            return served == null ? null : cache.injectionBlock(served);
-          };
+                final cache = plugin.answerCache;
+                if (cache == null) return null;
+                final served = cache.serve(_query(program, arguments));
+                return served == null ? null : cache.injectionBlock(served);
+              };
           runner.onReadOnlySearchCompleted =
-              (String program, List<String> arguments,
-                  List<String> files) {
-                plugin.answerCache?.capture(
-                    _query(program, arguments), files);
+              (String program, List<String> arguments, List<String> files) {
+                plugin.answerCache?.capture(_query(program, arguments), files);
               };
         } else {
           c.terminal.writeln(
-              'memory: no process runner in this composition — the '
-              'answer cache stays disabled');
+            'memory: no process runner in this composition — the '
+            'answer cache stays disabled',
+          );
         }
         return plugin;
       },
@@ -657,10 +703,10 @@ PluginRegistry<SessionPluginContext> firstPartyPlugins() => PluginRegistry(
         onMirrorReady: c.capability<ToolsPluginSurface>() == null
             ? null
             : (file) => c
-                .capability<ToolsPluginSurface>()!
-                .sandbox
-                .grants
-                .rememberExact(file.resolveSymbolicLinksSync()),
+                  .capability<ToolsPluginSurface>()!
+                  .sandbox
+                  .grants
+                  .rememberExact(file.resolveSymbolicLinksSync()),
       ),
       description:
           'Experimental: lets the agent edit its working conversation through a temporary file. Preserves the original log and pauses automatic and manual compaction while loaded. Changes require restart.',
@@ -807,6 +853,59 @@ PluginRegistry<SessionPluginContext> firstPartyPlugins() => PluginRegistry(
           'Lets the agent search the web with the web_search tool. Requires BRAVE_SEARCH_API_KEY; each search asks permission through the current approval mode.',
       live: true,
     ),
+    PluginDefinition.dependingOn<SessionPluginContext, ModePolicySource>(
+      'tina/browser',
+      dependency: modePolicySource,
+      settings: [
+        browserHeadlessSetting,
+        browserAllowedDomainsSetting,
+        browserBinaryPathSetting,
+      ],
+      create: (c, source) {
+        final binaryPath =
+            c.settings?.read(browserBinaryPathSetting).value ?? '';
+        return BrowserPlugin(
+          launcher: launchChrome,
+          headless: c.settings?.read(browserHeadlessSetting).value ?? true,
+          binaryPath: binaryPath.trim().isEmpty ? null : binaryPath.trim(),
+          domainPolicy: DomainPolicy.fromSetting(
+            c.settings?.read(browserAllowedDomainsSetting).value ?? '',
+          ),
+          // Navigation outside the allowlist, and typing into a field that
+          // looks like a credential or payment input, ride the session's
+          // mode policy — the same channel as every other external access.
+          authorize: (permission) async {
+            final decision = await source.modePolicy.request(
+              operation: switch (permission.kind) {
+                'sensitive-input' => 'sensitive browser input',
+                _ => 'browser navigation',
+              },
+              target: permission.target,
+              reason: permission.reason,
+              context: {
+                'permission_scope': 'network',
+                'authorization_identity': 'browser/${permission.kind}',
+                'required_permissions': ['network'],
+              },
+            );
+            return switch (decision) {
+              ApprovalDecision.allow ||
+              ApprovalDecision.allowAlways ||
+              ApprovalDecision.allowWorkspace ||
+              ApprovalDecision.allowGlobal => true,
+              _ => false,
+            };
+          },
+        );
+      },
+      description:
+          'Lets the agent drive a headless browser with the browser_ tools: '
+          'navigate, read an accessibility outline, act by element ref, '
+          'screenshot, and run multi-step flows. Domains outside the '
+          'allowlist and password/payment fields ask through the current '
+          'approval mode. Needs a Chrome or Chromium binary.',
+      live: true,
+    ),
   ],
 );
 
@@ -848,10 +947,8 @@ final class _StoreHistory implements SubagentHistorySource {
   }
 }
 
-
 /// The answer cache's query string for a process-runner search: the
 /// program name plus its arguments — the terms the cache matches over
 /// (content words; stop words dropped inside the cache).
 String _query(String program, List<String> arguments) =>
     '$program ${arguments.join(' ')}';
-

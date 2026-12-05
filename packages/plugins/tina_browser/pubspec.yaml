@@ -1,0 +1,19 @@
+name: tina_browser
+description: >-
+  A plugin that mounts browser automation tools (`browser_navigate`,
+  `browser_snapshot`, `browser_act`, `browser_screenshot`, `browser_flow`,
+  `browser_close`): headless Chrome over a hand-rolled CDP transport on
+  dart:io, an accessibility-tree outline with stable element refs instead of
+  raw DOM, and an approval callback wired to the session's approval flow.
+  No JavaScript evaluation reaches the page.
+publish_to: none
+version: 0.1.0
+environment:
+  sdk: ^3.6.0
+dependencies:
+  tina_core:
+    path: ../../tina_core
+  tina_engine_2:
+    path: ../../tina_engine_2
+dev_dependencies:
+  test: ^1.25.0
