@@ -531,7 +531,8 @@ void main() {
     test('an unlabeled password input is caught through its DOM attributes',
         () async {
       // The accessibility tree carries no name for this field — only the
-      // DOM knows <input type="password">.
+      // DOM knows <input type="password">. One describeNode call carries
+      // the attributes itself (nodeId 0 — the tree was never pushed).
       final fake = FakeDevTools(handler: (method, params) async {
         if (method == 'DOM.getBoxModel') {
           return {
@@ -542,11 +543,17 @@ void main() {
         }
         if (method == 'DOM.describeNode') {
           return {
-            'node': {'nodeId': 42, 'nodeName': 'INPUT'},
+            'node': {
+              'nodeId': 0,
+              'nodeName': 'INPUT',
+              'attributes': [
+                'type',
+                'password',
+                'autocomplete',
+                'current-password'
+              ],
+            },
           };
-        }
-        if (method == 'DOM.getAttributes') {
-          return ['type', 'password', 'autocomplete', 'current-password'];
         }
         return {};
       });
@@ -567,6 +574,8 @@ void main() {
       expect(asked, hasLength(1));
       expect(asked.single.kind, 'sensitive-input');
       expect(asked.single.host, 'example.com');
+      // describeNode carries the attributes itself; no second round-trip.
+      expect(fake.called('DOM.getAttributes'), isFalse);
     });
 
     test('a plain unlabeled input is not flagged by the DOM backstop',
@@ -581,11 +590,12 @@ void main() {
         }
         if (method == 'DOM.describeNode') {
           return {
-            'node': {'nodeId': 42, 'nodeName': 'INPUT'},
+            'node': {
+              'nodeId': 0,
+              'nodeName': 'INPUT',
+              'attributes': ['type', 'text'],
+            },
           };
-        }
-        if (method == 'DOM.getAttributes') {
-          return ['type', 'text'];
         }
         return {};
       });

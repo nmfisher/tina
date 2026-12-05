@@ -395,13 +395,17 @@ final class BrowserController {
   /// The element's HTML attributes (`type`, `autocomplete`, …) through
   /// the DOM agent — the unlabeled-password backstop an accessibility
   /// name alone cannot see. No JavaScript ever evaluates.
+  ///
+  /// One DOM.describeNode call, reading the Node's own `attributes` list:
+  /// DOM.getAttributes would need a second round-trip AND a node that was
+  /// pushed into the DOM agent's tree — describeNode answers
+  /// `nodeId: 0` (and still carries the attributes) when the tree was
+  /// never pushed, which is the normal state for a freshly discovered
+  /// backend node.
   Future<Map<String, String>> domAttributes(int backendNodeId) async {
     final described = jsonMap(await _connection
         .call('DOM.describeNode', {'backendNodeId': backendNodeId}));
-    final nodeId = fieldInt(fieldMap(described, 'node'), 'nodeId');
-    if (nodeId <= 0) return const {};
-    final attributes = jsonList(
-        await _connection.call('DOM.getAttributes', {'nodeId': nodeId}));
+    final attributes = jsonList(fieldMap(described, 'node')?['attributes']);
     final out = <String, String>{};
     final list = attributes ?? const [];
     for (var i = 0; i + 1 < list.length; i += 2) {
