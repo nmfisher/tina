@@ -41,6 +41,7 @@ import 'package:tina_settings/tina_settings.dart';
 import 'package:tina_step_limit/tina_step_limit.dart';
 import 'package:tina_plans/tina_plans.dart';
 import 'package:tina_tasks/tina_tasks.dart';
+import 'package:tina_browser/tina_browser.dart';
 import 'package:tina_web_search/tina_web_search.dart';
 
 /// Result count for the web_search tool. A setting, not a constant: heavy
@@ -53,6 +54,49 @@ final webSearchSetting = SettingDefinition<int>(
   kind: SettingKind.integer,
   minimum: 1,
   maximum: 20,
+  applyAt: ApplyAt.nextRequest,
+);
+/// Headless browsing: the plugin launches Chrome without a window unless
+/// the user wants to watch it drive pages.
+final browserHeadlessSetting = SettingDefinition<bool>(
+  id: 'tina/browser/headless',
+  label: 'Run the browser headless',
+  description:
+      'Launch the automation browser without a window. '
+      'Turn off to watch the agent drive pages in a visible Chrome. '
+      'Applies when the browser next launches; browser_close relaunches '
+      'it on the next tool call.',
+  defaultValue: true,
+  kind: SettingKind.toggle,
+  applyAt: ApplyAt.nextRequest,
+);
+
+/// Navigation domains that never prompt, one pattern per token:
+/// `example.com` covers its subdomains, `*.corp.net` covers subdomains
+/// only, `*` covers everything. Anything else goes through the session's
+/// approval flow per navigation.
+final browserAllowedDomainsSetting = SettingDefinition<String>(
+  id: 'tina/browser/allowed_domains',
+  label: 'Browser allowlisted domains',
+  description:
+      'Domains the browser may open without asking, separated '
+      'by commas or spaces. example.com covers subdomains; *.corp.net '
+      'covers subdomains only. Other domains ask per navigation.',
+  defaultValue: '',
+  kind: SettingKind.text,
+  applyAt: ApplyAt.nextRequest,
+);
+
+/// A browser binary outside PATH (an unupdatable Chrome, a Chromium build).
+final browserBinaryPathSetting = SettingDefinition<String>(
+  id: 'tina/browser/binary_path',
+  label: 'Browser binary path',
+  description:
+      'Full path to the Chrome or Chromium binary the browser '
+      'tools launch. Empty uses the first browser found on PATH. '
+      'Applies when the browser next launches.',
+  defaultValue: '',
+  kind: SettingKind.text,
   applyAt: ApplyAt.nextRequest,
 );
 
@@ -805,6 +849,83 @@ PluginRegistry<SessionPluginContext> firstPartyPlugins() => PluginRegistry(
       },
       description:
           'Lets the agent search the web with the web_search tool. Requires BRAVE_SEARCH_API_KEY; each search asks permission through the current approval mode.',
+      live: true,
+    ),
+    PluginDefinition.dependingOn<SessionPluginContext, ModePolicySource>(
+      'tina/browser',
+      dependency: modePolicySource,
+      settings: [
+        browserHeadlessSetting,
+        browserAllowedDomainsSetting,
+        browserBinaryPathSetting,
+      ],
+      create: (c, source) {
+        // ApplyAt.nextRequest settings are read fresh per turn, never
+        // frozen at plugin creation.
+        String readBinaryPath() {
+          final path = c.settings?.read(browserBinaryPathSetting).value ?? '';
+          final trimmed = path.trim();
+          return trimmed;
+        }
+
+        return BrowserPlugin(
+          launcher: launchChrome,
+          // No browser binary, no browser tools: the probe runs per turn
+          // against the current binary-path setting.
+          presence: () => resolveBrowserBinary(readBinaryPath()) != null,
+          headlessFrom: () =>
+              c.settings?.read(browserHeadlessSetting).value ?? true,
+          binaryPathFrom: () {
+            final path = readBinaryPath();
+            return path.isEmpty ? null : path;
+          },
+          policyFrom: () => DomainPolicy.fromSetting(
+            c.settings?.read(browserAllowedDomainsSetting).value ?? '',
+          ),
+          // Navigation outside the allowlist, and typing into a field that
+          // looks like a credential or payment input, ride the session's
+          // mode policy — the same channel as every other external access.
+          // Sensitive input is humanOnly: no auto-mode classifier may ever
+          // wave it through. The host is part of the approval identity
+          // (like web search), so a Remember… answer for one host never
+          // answers for another.
+          authorize: (permission) async {
+            final decision = await source.modePolicy.request(
+              operation: switch (permission.kind) {
+                'sensitive-input' => 'sensitive browser input',
+                _ => 'browser navigation',
+              },
+              target: permission.target,
+              reason: permission.reason,
+              humanOnly: permission.kind == 'sensitive-input',
+              context: {
+                'permission_scope': 'network',
+                'authorization_identity': permission.host.isEmpty
+                    ? 'browser/${permission.kind}'
+                    : switch (permission.kind) {
+                        'navigation' => '${permission.host}/browser_navigate',
+                        'sensitive-input' => '${permission.host}/browser_act',
+                        _ => 'browser/${permission.kind}',
+                      },
+                'required_permissions': ['network'],
+              },
+            );
+            return switch (decision) {
+              ApprovalDecision.allow ||
+              ApprovalDecision.allowAlways ||
+              ApprovalDecision.allowWorkspace ||
+              ApprovalDecision.allowGlobal => true,
+              _ => false,
+            };
+          },
+        );
+      },
+      description:
+          'Lets the agent drive a headless browser with the browser_ tools: '
+          'navigate, read an accessibility outline, act by element ref, '
+          'screenshot, and run multi-step flows. Domains outside the '
+          'allowlist and password/payment fields ask through the current '
+          'approval mode. Needs a Chrome or Chromium binary.',
       live: true,
     ),
   ],

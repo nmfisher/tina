@@ -54,7 +54,8 @@
     "tina_channel_tui",
     "tina_io",
     "tina_plugin_registry",
-    "tina_wasm"
+    "tina_wasm",
+    "tina_browser"
   ],
   "vendoredPackages": [
     "dart_notcurses"
@@ -129,6 +130,10 @@
       "tool"
     ],
     "tina_subagents": [
+      "lib",
+      "test"
+    ],
+    "tina_browser": [
       "lib",
       "test"
     ],
@@ -383,6 +388,7 @@
     "tina_host": "packages/tina_host",
     "tina_sqlite": "packages/tina_sqlite",
     "tina_subagents": "packages/plugins/tina_subagents",
+    "tina_browser": "packages/plugins/tina_browser",
     "tina_web_search": "packages/plugins/tina_web_search",
     "tina_file_resources": "packages/plugins/tina_file_resources",
     "tina_tui": "packages/tina_tui",
@@ -522,6 +528,10 @@
       "tina_approvals",
       "tina_tools"
     ],
+    "tina_browser": [
+      "tina_core",
+      "tina_engine_2"
+    ],
     "tina_web_search": [
       "tina_core",
       "tina_engine_2",
@@ -576,6 +586,7 @@
       "tina_system_instruction",
       "tina_tasks",
       "tina_tasks_tui",
+      "tina_browser",
       "tina_channel",
       "tina_channel_tui",
       "tina_token_rate_tui",
