@@ -1,0 +1,458 @@
+//! The trusted compile service: a Dart plugin source directory in, a
+//! tina.embedder-abi-stamped component out, driven entirely by subprocesses
+//! the HOST controls.
+//!
+//! Security shape (the hole this closes): the dev path (`tool/
+//! build_plugin.sh`, `wasm_tools compile`) executes the plugin package's
+//! build/link hooks through hooks_runner — an agent-authored plugin could
+//! run arbitrary unsandboxed Dart on the build machine. This service never
+//! runs hooks. The pipeline treats plugin input strictly as data:
+//!
+//! 1. the guest package is copied into a fixed scratch directory (dart2wasm
+//!    embeds the entry point's absolute path; a fixed path keeps rebuilds
+//!    byte-reproducible);
+//! 2. `dart pub get --offline` (the resolver executes no plugin code) with
+//!    path overrides pinning wasm_components/wasm_tools to the configured
+//!    wasm.dart checkout;
+//! 3. a fresh native-assets manifest maps the precompiled bindgen library
+//!    for `witgen` (#106's workaround — the checkout's own manifest can
+//!    point into a cleaned dartdev temp dir);
+//! 4. `wasm_tools witgen` runs the precompiled bindgen over the plugin's
+//!    WIT (data in, bindings out);
+//! 5. dart2wasm is invoked DIRECTLY (`dartaotruntime` +
+//!    `dart2wasm_product.snapshot`, the exact flag set `wasm_tools
+//!    compile` uses, the intermediate module named `app.dart2.wasm` so the
+//!    `sourceMappingURL` custom section matches the hook path);
+//! 6. `wasm_tools componentize` assembles + stamps the component without
+//!    hooks (wasm.dart 0c5aecd).
+//!
+//! macOS is implemented but untested here (no Mac in the container): the
+//! bindgen library resolution covers darwin arm64/x64 with `.dylib`.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+use sha2::{Digest, Sha256};
+
+/// How long one subprocess may run before the service kills it.
+const DEFAULT_STEP_TIMEOUT: Duration = Duration::from_secs(300);
+
+/// Fixed paths the service needs. Everything is host configuration, never
+/// plugin input.
+#[derive(Clone, Debug)]
+pub struct CompileServiceConfig {
+    /// The pinned Dart SDK (3.14.0) with `bin/dart`, `bin/dartaotruntime`
+    /// and `bin/snapshots/dart2wasm_product.snapshot`.
+    pub dart_sdk: PathBuf,
+    /// The wasm.dart checkout providing `pkg/wasm_tools` (the CLI entry and
+    /// the precompiled bindgen library) and `pkg/wasm_components`.
+    pub wasm_home: PathBuf,
+    /// Scratch root. One build at a time per root: the scratch directory is
+    /// wiped at the start of each build and its fixed path leaks into the
+    /// artifact (byte-reproducibility).
+    pub work_root: PathBuf,
+    /// Subprocess budget. Defaults to [DEFAULT_STEP_TIMEOUT]; tests shrink
+    /// it to prove the kill path.
+    pub step_timeout: Duration,
+}
+
+impl Default for CompileServiceConfig {
+    fn default() -> Self {
+        Self {
+            dart_sdk: PathBuf::new(),
+            wasm_home: PathBuf::new(),
+            work_root: PathBuf::new(),
+            step_timeout: DEFAULT_STEP_TIMEOUT,
+        }
+    }
+}
+
+impl CompileServiceConfig {
+    pub fn wasm_tools_entry(&self) -> PathBuf {
+        self.wasm_home
+            .join("pkg/wasm_tools/bin/wasm_tools.dart")
+    }
+
+    pub fn runtime_helpers(&self) -> PathBuf {
+        self.wasm_home
+            .join("pkg/wasm_tools/assets/runtime_helpers.wasm")
+    }
+}
+
+/// One successful build.
+#[derive(Debug)]
+pub struct CompileOutcome {
+    /// The stamped component the service wrote.
+    pub artifact: PathBuf,
+    /// sha256 of the artifact bytes (hex, lowercase).
+    pub sha256: String,
+    /// Wall-clock time of the whole pipeline.
+    pub duration: Duration,
+    /// Human-readable per-step timings, in order.
+    pub steps: Vec<String>,
+}
+
+/// Why a build failed; carries the subprocess output for the tool result.
+#[derive(Debug)]
+pub struct CompileFailure {
+    pub step: &'static str,
+    pub detail: String,
+}
+
+impl std::fmt::Display for CompileFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "compile step {} failed: {}", self.step, self.detail)
+    }
+}
+
+/// The trusted pipeline. `compile` copies the guest source, so the source
+/// directory is never mutated and its own `hook/` directory is never
+/// invoked by any step.
+pub struct CompileService {
+    config: CompileServiceConfig,
+}
+
+impl CompileService {
+    pub fn new(config: CompileServiceConfig) -> Self {
+        Self { config }
+    }
+
+    pub fn config(&self) -> &CompileServiceConfig {
+        &self.config
+    }
+
+    /// Compiles [source_dir] (a plugin package: `pubspec.yaml`,
+    /// `bin/<entry>`, `wit/plugin.wit`) into [output]. The entry point is
+    /// relative to the source dir (`bin/greet.dart` by convention).
+    pub fn compile(
+        &self,
+        source_dir: &Path,
+        entry: &str,
+        output: &Path,
+    ) -> Result<CompileOutcome, CompileFailure> {
+        let started = Instant::now();
+        let mut steps = Vec::new();
+        let work = self
+            .config
+            .work_root
+            .join("package");
+        let timeout = self.config.step_timeout;
+        let mut run = |name: &'static str,
+                   mut command: Command|
+         -> Result<String, CompileFailure> {
+            let step_started = Instant::now();
+            let output = run_with_timeout(&mut command, timeout).map_err(|error| {
+                CompileFailure {
+                    step: name,
+                    detail: error,
+                }
+            })?;
+            if !output.status.success() {
+                return Err(CompileFailure {
+                    step: name,
+                    detail: format!(
+                        "exit {:?}\nstdout: {}\nstderr: {}",
+                        output.status.code(),
+                        String::from_utf8_lossy(&output.stdout),
+                        String::from_utf8_lossy(&output.stderr)
+                    ),
+                });
+            }
+            let line = format!(
+                "{name}: {} ms",
+                step_started.elapsed().as_millis()
+            );
+            steps.push(line.clone());
+            Ok(line)
+        };
+
+        // 1. Fixed scratch: copy the guest package. The guest's hook/ dir
+        //    comes along as inert files; no step ever executes it.
+        if work.exists() {
+            std::fs::remove_dir_all(&work)
+                .map_err(|e| CompileFailure { step: "stage", detail: e.to_string() })?;
+        }
+        copy_dir(source_dir, &work)
+            .map_err(|e| CompileFailure { step: "stage", detail: e.to_string() })?;
+        std::fs::create_dir_all(work.join("lib/src/generated"))
+            .map_err(|e| CompileFailure { step: "stage", detail: e.to_string() })?;
+        std::fs::write(
+            work.join("pubspec_overrides.yaml"),
+            format!(
+                "# Written by the host compile service: pin the tool packages to \
+                 the configured wasm.dart checkout.\ndependency_overrides:\n  \
+                 wasm_components:\n    path: {}\n  wasm_tools:\n    path: {}\n",
+                self.config.wasm_home.join("pkg/wasm_components").display(),
+                self.config.wasm_home.join("pkg/wasm_tools").display(),
+            ),
+        )
+        .map_err(|e| CompileFailure { step: "stage", detail: e.to_string() })?;
+
+        // 2. Resolver only: pub get executes no plugin code.
+        run("pub-get", self.dart_command(vec![
+            "pub".into(), "get".into(), "--offline".into(),
+        ], &work))?;
+
+        // 3. Fresh native-assets manifest for the precompiled bindgen.
+        let bindgen = bindgen_asset(&self.config.wasm_home)
+            .ok_or_else(|| CompileFailure {
+                step: "native-assets",
+                detail: format!(
+                    "no precompiled bindgen library under {}",
+                    self.config.wasm_home.join(
+                        "pkg/wasm_tools/lib/src/wit_gen/precompiled"
+                    ).display()
+                ),
+            })?;
+        std::fs::create_dir_all(work.join(".dart_tool"))
+            .map_err(|e| CompileFailure { step: "native-assets", detail: e.to_string() })?;
+        std::fs::write(
+            work.join(".dart_tool/native_assets.yaml"),
+            native_assets_manifest(&bindgen),
+        )
+        .map_err(|e| CompileFailure { step: "native-assets", detail: e.to_string() })?;
+
+        // 4. Bindgen: WIT (data) -> bindings + linker ABI JSON.
+        run("witgen", self.dart_command(vec![
+            "--packages".into(),
+            work.join(".dart_tool/package_config.json").to_string_lossy().into_owned(),
+            "run".into(),
+            self.config.wasm_tools_entry().to_string_lossy().into_owned(),
+            "witgen".into(),
+            "--input".into(),
+            work.join("wit/plugin.wit").to_string_lossy().into_owned(),
+            "--output".into(),
+            work.join("generated").to_string_lossy().into_owned(),
+            "--world".into(),
+            "plugin-component".into(),
+        ], &work))?;
+        for file in std::fs::read_dir(work.join("generated"))
+            .map_err(|e| CompileFailure { step: "witgen", detail: e.to_string() })?
+        {
+            let path = file.map_err(|e| CompileFailure { step: "witgen", detail: e.to_string() })?.path();
+            if path.extension().is_some_and(|ext| ext == "dart") {
+                let target = work.join("lib/src/generated").join(
+                    path.file_name().expect("witgen output has a file name"),
+                );
+                std::fs::copy(&path, &target)
+                    .map_err(|e| CompileFailure { step: "witgen", detail: e.to_string() })?;
+            }
+        }
+
+        // 5. dart2wasm, directly. The intermediate module is named
+        //    app.dart2.wasm: dart2wasm embeds `sourceMappingURL` from the
+        //    output file name, and matching the hook path's name keeps the
+        //    artifacts byte-identical. The baseUri define is the file URI of
+        //    the entry point's directory (the embedder reads it as Uri.base).
+        let build_dir = self.config.work_root.join("build");
+        std::fs::create_dir_all(&build_dir)
+            .map_err(|e| CompileFailure { step: "dart2wasm", detail: e.to_string() })?;
+        let core_module = build_dir.join("app.dart2.wasm");
+        // The entry point's directory as a file URI (compiler.dart passes
+        // `Uri.directory(dirname(input))`, which carries the trailing
+        // slash).
+        let entry_path = work.join(entry);
+        let bin_dir = entry_path
+            .parent()
+            .map(|dir| dir.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let bin_dir_uri = format!("file://{bin_dir}/");
+        run("dart2wasm", {
+            let mut command = Command::new(self.config.dart_sdk.join("bin/dartaotruntime"));
+            command
+                .arg(self.config.dart_sdk.join(
+                    "bin/snapshots/dart2wasm_product.snapshot",
+                ))
+                .arg("--libraries-spec")
+                .arg(self.config.dart_sdk.join("lib/libraries.json"))
+                .arg("--packages")
+                .arg(work.join(".dart_tool/package_config.json"))
+                .arg("--standalone")
+                .arg("--enable-experimental-wasm-interop")
+                .arg("--no-minify")
+                .arg("--no-strip-wasm")
+                .arg("-O0")
+                .arg(format!("-Ddart.wasm.baseUri={bin_dir_uri}"))
+                .arg(format!("-Ddart.wasm.isWindows={}", cfg!(windows)))
+                .arg(work.join(entry))
+                .arg(&core_module)
+                .arg("--recorded-uses")
+                .arg(build_dir.join("recorded_uses.json"))
+                .current_dir(&work);
+            command
+        })?;
+
+        // 6. Hook-free componentize + stamp.
+        let abi_json = single_abi_json(&work.join("generated"))
+            .ok_or_else(|| CompileFailure {
+                step: "componentize",
+                detail: "witgen produced no ABI json".into(),
+            })?;
+        run("componentize", self.dart_command(vec![
+            "--packages".into(),
+            work.join(".dart_tool/package_config.json").to_string_lossy().into_owned(),
+            "run".into(),
+            self.config.wasm_tools_entry().to_string_lossy().into_owned(),
+            "componentize".into(),
+            "--module".into(),
+            core_module.to_string_lossy().into_owned(),
+            "--abi".into(),
+            abi_json.to_string_lossy().into_owned(),
+            "--runtime-helpers".into(),
+            self.config.runtime_helpers().to_string_lossy().into_owned(),
+            "--output".into(),
+            output.to_string_lossy().into_owned(),
+        ], &work))?;
+
+        let bytes = std::fs::read(output).map_err(|e| CompileFailure {
+            step: "verify",
+            detail: format!("reading the built component: {e}"),
+        })?;
+        if bytes.is_empty() {
+            return Err(CompileFailure { step: "verify", detail: "the built component is empty".into() });
+        }
+        let sha256 = hex(&Sha256::digest(&bytes));
+        Ok(CompileOutcome {
+            artifact: output.to_path_buf(),
+            sha256,
+            duration: started.elapsed(),
+            steps,
+        })
+    }
+
+    fn dart_command(&self, args: Vec<String>, current_dir: &Path) -> Command {
+        let mut command = Command::new(self.config.dart_sdk.join("bin/dart"));
+        command.args(args).current_dir(current_dir);
+        // The pinned SDK leads PATH so any tooling that shells out to
+        // `dart` finds the same one.
+        if let Some(path) = std::env::var_os("PATH") {
+            let mut paths = std::env::split_paths(&path).collect::<Vec<_>>();
+            paths.insert(0, self.config.dart_sdk.join("bin"));
+            command.env("PATH", std::env::join_paths(paths).expect("PATH join"));
+        }
+        command
+    }
+}
+
+/// Runs [command], killing it after [timeout]. Empty output on success is
+/// fine; any spawn/wait failure becomes a CompileFailure string.
+fn run_with_timeout(
+    command: &mut Command,
+    timeout: Duration,
+) -> Result<std::process::Output, String> {
+    use std::io::Read;
+    let mut child = command
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("spawning {:?}: {e}", command.get_program()))?;
+    let started = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                let mut stdout = Vec::new();
+                let mut stderr = Vec::new();
+                if let Some(mut pipe) = child.stdout.take() {
+                    let _ = pipe.read_to_end(&mut stdout);
+                }
+                if let Some(mut pipe) = child.stderr.take() {
+                    let _ = pipe.read_to_end(&mut stderr);
+                }
+                return Ok(std::process::Output { status, stdout, stderr });
+            }
+            Ok(None) if started.elapsed() >= timeout => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!(
+                    "timed out after {timeout:?} running {:?} {:?}",
+                    command.get_program(),
+                    command.get_args().collect::<Vec<_>>()
+                ));
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(50)),
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+}
+
+fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let target = to.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            std::fs::create_dir_all(&target)?;
+            copy_dir(&entry.path(), &target)?;
+        } else {
+            std::fs::copy(entry.path(), &target)?;
+        }
+    }
+    Ok(())
+}
+
+/// The single ABI json witgen wrote into [generated].
+fn single_abi_json(generated: &Path) -> Option<PathBuf> {
+    let mut found = None;
+    for entry in std::fs::read_dir(generated).ok()? {
+        let path = entry.ok()?.path();
+        if path.extension().is_some_and(|ext| ext == "json") {
+            if found.is_some() {
+                return None; // ambiguous: refuse rather than guess
+            }
+            found = Some(path);
+        }
+    }
+    found
+}
+
+/// The bindgen library FILE NAME for a platform, or None for platforms the
+/// precompiled set does not cover. Pure so tests can pin the darwin mapping
+/// without a Mac.
+pub fn bindgen_asset_name(os: &str, arch: &str) -> Option<String> {
+    let (os_key, arch_key, ext) = match (os, arch) {
+        ("linux", "x86_64") => ("linux", "x64", "so"),
+        ("linux", "aarch64") => ("linux", "arm64", "so"),
+        ("macos", "aarch64") => ("darwin", "arm64", "dylib"),
+        ("macos", "x86_64") => ("darwin", "x64", "dylib"),
+        _ => return None,
+    };
+    Some(format!("libwit_bindgen_dart.{os_key}_{arch_key}.{ext}"))
+}
+
+/// The precompiled bindgen library for THIS host: darwin arm64/x64 with
+/// `.dylib`, linux with `.so`. Implemented for both; only linux is tested
+/// in this container.
+pub fn bindgen_asset(wasm_home: &Path) -> Option<PathBuf> {
+    let precompiled = wasm_home
+        .join("pkg/wasm_tools/lib/src/wit_gen/precompiled");
+    let name = bindgen_asset_name(std::env::consts::OS, std::env::consts::ARCH)?;
+    let candidate = precompiled.join(name);
+    candidate.exists().then_some(candidate)
+}
+
+/// The native-assets manifest `witgen` needs in JIT mode: the asset id it
+/// resolves, mapped to the absolute library path.
+pub fn native_assets_manifest(bindgen: &Path) -> String {
+    let platform_key = format!("{}_{}", std::env::consts::OS, match std::env::consts::ARCH {
+        "x86_64" => "x64",
+        "aarch64" => "arm64",
+        other => other,
+    });
+    format!(
+        "# Native assets mapping for host OS in JIT mode.\n# Written by the \
+         host compile service: the precompiled bindgen library.\n{{\n  \
+         \"format-version\": [\n    1,\n    0,\n    0\n  ],\n  \
+         \"native-assets\": {{\n    \"{platform_key}\": {{\n      \
+         \"package:wasm_tools/src/wit_gen/native.dart\": [\n        \
+         \"absolute\",\n        \"{}\"\n      ]\n    }}\n  }}\n}}\n",
+        bindgen.display()
+    )
+}
+
+fn hex(digest: &[u8]) -> String {
+    let mut out = String::with_capacity(digest.len() * 2);
+    for byte in digest {
+        out.push_str(&format!("{byte:02x}"));
+    }
+    out
+}

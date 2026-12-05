@@ -1,4 +1,15 @@
 #!/usr/bin/env bash
+# DEV-ONLY compile chain (human-driven local builds).
+#
+# This script runs the plugin package's build/link hooks (hooks_runner
+# executes the guest's hook/*.dart), so it must NEVER be driven by the
+# agent or the host on untrusted plugin sources: the trusted path is the
+# host compile service (host/src/compile_service.rs), which runs the same
+# pipeline (witgen -> dart2wasm -> wasm_tools componentize -> stamp-abi)
+# as subprocesses with plugin input treated strictly as data — plugin
+# hook code never executes. `wasm_tools componentize` (wasm.dart
+# 0c5aecd) is the hook-free assembler both paths share.
+#
 # The wasm authoring vertical slice compile chain: a Dart guest package in,
 # a tina.embedder-abi-stamped component out.
 #
