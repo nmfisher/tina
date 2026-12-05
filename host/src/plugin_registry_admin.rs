@@ -1,0 +1,389 @@
+//! The dynamic multi-plugin registry behind `tina:plugin-admin/registry`.
+//!
+//! Each loaded plugin gets its own [TinaPluginRuntime](crate::tina_plugin)
+//! in `watching_artifact` mode (the artifact file is re-read on every
+//! open), so `reload` is: close the live lease, re-open — a fresh
+//! component instance whose generation advanced by exactly one (#104's
+//! dispose lifecycle per entry: the guest's `release-plugin` export runs
+//! on every close, counters per runtime).
+//!
+//! Grants are the canonical capability strings of the plugin-registry
+//! design (docs/plugin-registry-design.md §2); the running host accepts
+//! exactly `session.read-context` and everything else is denied before
+//! any mount. Local-trust consent is hash-keyed and persisted
+//! (§9), so the engine-side build flow can keep asking once per artifact
+//! hash across sessions.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use crate::compile_service::{CompileService, CompileServiceConfig};
+use crate::plugin_loader::{PluginCallFrame, PluginLimits};
+use crate::tina_plugin::{TinaPluginError, TinaPluginRuntime};
+
+/// The only grant the running host accepts today (design §2/§4, §7).
+pub const ACCEPTED_GRANT: &str = "session.read-context";
+
+/// Registry capacity: each entry owns an engine + boundary; a bound keeps
+/// a runaway loader from exhausting the machine.
+const MAX_ENTRIES: usize = 8;
+
+#[derive(Clone)]
+struct Entry {
+    runtime: Arc<TinaPluginRuntime>,
+    lease: String,
+    plugin_id: String,
+    artifact: PathBuf,
+    sha256: String,
+    origin: String,
+    grants: Vec<String>,
+}
+
+/// Why a registry operation failed; maps onto the WIT error variants.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RegistryError {
+    Denied,
+    Unavailable,
+    Failed,
+}
+
+impl From<TinaPluginError> for RegistryError {
+    fn from(error: TinaPluginError) -> Self {
+        match error {
+            TinaPluginError::Denied => RegistryError::Denied,
+            TinaPluginError::Unavailable => RegistryError::Unavailable,
+            TinaPluginError::Busy | TinaPluginError::Failed => RegistryError::Failed,
+        }
+    }
+}
+
+impl std::fmt::Display for RegistryError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            RegistryError::Denied => write!(f, "denied"),
+            RegistryError::Unavailable => write!(f, "unavailable"),
+            RegistryError::Failed => write!(f, "failed"),
+        }
+    }
+}
+
+/// One entry of [MultiPluginRegistry::list].
+#[derive(Clone, Debug)]
+pub struct PluginEntry {
+    pub id: String,
+    pub plugin_id: String,
+    pub generation: u64,
+    pub open: bool,
+    pub origin: String,
+    pub artifact_hash: String,
+}
+
+/// One trusted compile through [CompileService].
+pub struct RegistryCompileOutcome {
+    pub artifact: PathBuf,
+    pub sha256: String,
+}
+
+/// The local-trust consent book: hash-keyed, durable, shared with the
+/// engine-side flow. The file format is the same JSON shape
+/// `LocalPluginConsent` writes (`{consented: [hash...]}`), so the front
+/// end and the host agree on one book.
+pub struct ConsentStore {
+    file: PathBuf,
+    inner: Mutex<Vec<String>>,
+}
+
+impl ConsentStore {
+    pub fn open(file: PathBuf) -> Self {
+        let stored = std::fs::read(&file)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+            .and_then(|value| {
+                value.get("consented").and_then(|list| list.as_array()).map(|list| {
+                    list.iter()
+                        .filter_map(|item| item.as_str().map(str::to_owned))
+                        .collect::<Vec<_>>()
+                })
+            })
+            .unwrap_or_default();
+        Self {
+            file,
+            inner: Mutex::new(stored),
+        }
+    }
+
+    pub fn consented(&self, hash: &str) -> bool {
+        self.inner.lock().map(|book| book.iter().any(|h| h == hash)).unwrap_or(false)
+    }
+
+    pub fn remember(&self, hash: &str) {
+        let Ok(mut book) = self.inner.lock() else {
+            return;
+        };
+        if book.iter().any(|h| h == hash) {
+            return;
+        }
+        book.push(hash.to_owned());
+        book.sort();
+        if let Some(parent) = self.file.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let document = serde_json::json!({ "consented": book.clone() });
+        let _ = std::fs::write(&self.file, document.to_string());
+    }
+}
+
+pub struct MultiPluginRegistry {
+    entries: Mutex<BTreeMap<String, Entry>>,
+    consent: ConsentStore,
+    compile: Mutex<Option<CompileService>>,
+}
+
+impl MultiPluginRegistry {
+    /// The compile service mounts when the launch configuration names the
+    /// toolchain; without it `compile` answers `unavailable` and every
+    /// other function still works for pre-built artifacts.
+    pub fn new(
+        consent_file: PathBuf,
+        compile: Option<CompileServiceConfig>,
+    ) -> Self {
+        Self {
+            entries: Mutex::new(BTreeMap::new()),
+            consent: ConsentStore::open(consent_file),
+            compile: Mutex::new(compile.map(CompileService::new)),
+        }
+    }
+
+    pub fn consented(&self, hash: &str) -> bool {
+        self.consent.consented(hash)
+    }
+
+    pub fn remember_consent(&self, hash: &str) {
+        self.consent.remember(hash);
+    }
+
+    /// The trusted compile: runs the hook-free pipeline as host-controlled
+    /// subprocesses. Blocking; call under `spawn_blocking`.
+    pub fn compile(&self, source_dir: &Path) -> Result<RegistryCompileOutcome, RegistryError> {
+        let compile = self.compile.lock().map_err(|_| RegistryError::Failed)?;
+        let Some(compile) = compile.as_ref() else {
+            return Err(RegistryError::Unavailable);
+        };
+        // The output lands next to the source under a host-owned build
+        // root: deterministic, and the engine only ever receives the path
+        // back.
+        let work = compile.config().work_root.join("out");
+        std::fs::create_dir_all(&work).map_err(|_| RegistryError::Failed)?;
+        let source_name = source_dir
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "plugin".into());
+        let output = work.join(format!("{source_name}.component.wasm"));
+        let outcome = compile
+            .compile(source_dir, "bin/greet.dart", &output)
+            .map_err(|failure| {
+                eprintln!("tina-wasm-host: plugin compile failed: {failure}");
+                RegistryError::Failed
+            })?;
+        Ok(RegistryCompileOutcome {
+            artifact: outcome.artifact,
+            sha256: outcome.sha256,
+        })
+    }
+
+    /// Mounts [artifact] under [id]. The artifact is re-read from disk on
+    /// every open/reload, so a rebuilt file is picked up without a new
+    /// `load`.
+    pub fn load(
+        &self,
+        id: &str,
+        artifact: &Path,
+        grants: &[String],
+        origin: &str,
+    ) -> Result<PluginEntry, RegistryError> {
+        for grant in grants {
+            if grant != ACCEPTED_GRANT {
+                eprintln!("tina-wasm-host: plugin load: unsupported grant {grant}");
+                return Err(RegistryError::Denied);
+            }
+        }
+        let read_context = grants.iter().any(|grant| grant == ACCEPTED_GRANT);
+        let bytes = std::fs::read(artifact)
+            .map_err(|error| {
+                eprintln!("tina-wasm-host: plugin load: reading {artifact:?}: {error}");
+                RegistryError::Failed
+            })?;
+        crate::plugin_loader::verify_embedder_abi(&bytes)
+            .map_err(|error| {
+                eprintln!("tina-wasm-host: plugin load: {error}");
+                RegistryError::Failed
+            })?;
+        let sha256 = {
+            use sha2::{Digest, Sha256};
+            let digest = Sha256::digest(&bytes);
+            digest.iter().map(|byte| format!("{byte:02x}")).collect::<String>()
+        };
+        {
+            let entries = self.entries.lock().map_err(|_| RegistryError::Failed)?;
+            if entries.len() >= MAX_ENTRIES {
+                return Err(RegistryError::Failed);
+            }
+            if entries.contains_key(id) {
+                eprintln!("tina-wasm-host: plugin load: id {id} is already loaded");
+                return Err(RegistryError::Failed);
+            }
+        }
+        let runtime = Arc::new(TinaPluginRuntime::watching_artifact(
+            crate::tina_plugin::plugin_engine()
+                .map_err(|_| RegistryError::Failed)?,
+            artifact.to_path_buf(),
+            read_context,
+            PluginLimits::default(),
+        )
+        .map_err(|error| {
+            eprintln!("tina-wasm-host: plugin load: mounting failed: {error}");
+            RegistryError::Failed
+        })?);
+        let lease = runtime.open().map_err(|error| {
+            eprintln!("tina-wasm-host: plugin load: open failed: {error:?}");
+            RegistryError::from(error)
+        })?;
+        let (plugin_id, generation) = runtime
+            .instance_info(&lease)
+            .ok_or(RegistryError::Failed)?;
+        let entry = Entry {
+            runtime,
+            lease,
+            plugin_id,
+            artifact: artifact.to_path_buf(),
+            sha256,
+            origin: origin.to_owned(),
+            grants: grants.to_vec(),
+        };
+        let view = PluginEntry {
+            id: id.to_owned(),
+            plugin_id: entry.plugin_id.clone(),
+            generation,
+            open: true,
+            origin: entry.origin.clone(),
+            artifact_hash: entry.sha256.clone(),
+        };
+        self.entries
+            .lock()
+            .map_err(|_| RegistryError::Failed)?
+            .insert(id.to_owned(), entry);
+        Ok(view)
+    }
+
+    /// Closes the live lease (the #104 dispose lifecycle: the guest's
+    /// release-plugin export runs) and drops the entry.
+    pub fn unload(&self, id: &str) -> Result<(), RegistryError> {
+        let entry = self.remove(id)?;
+        entry
+            .runtime
+            .close(&entry.lease)
+            .map_err(RegistryError::from)
+    }
+
+    /// Fresh instance from the current artifact bytes: close, re-open, and
+    /// this plugin's generation must advance by exactly one.
+    pub fn reload(&self, id: &str) -> Result<PluginEntry, RegistryError> {
+        let old = {
+            let entries = self.entries.lock().map_err(|_| RegistryError::Failed)?;
+            entries.get(id).cloned().ok_or(RegistryError::Failed)
+        }?;
+        let (_, old_generation) = old
+            .runtime
+            .instance_info(&old.lease)
+            .ok_or(RegistryError::Failed)?;
+        old.runtime.close(&old.lease).map_err(RegistryError::from)?;
+        let lease = old.runtime.open().map_err(RegistryError::from)?;
+        let (plugin_id, generation) = old
+            .runtime
+            .instance_info(&lease)
+            .ok_or(RegistryError::Failed)?;
+        if generation != old_generation + 1 {
+            eprintln!(
+                "tina-wasm-host: plugin reload: generation of {id} did not \
+                 advance ({old_generation} -> {generation})"
+            );
+            return Err(RegistryError::Failed);
+        }
+        // The artifact file may have been rebuilt under the same path:
+        // re-hash it so the entry reports the live bytes.
+        let sha256 = {
+            let bytes = std::fs::read(&old.artifact)
+                .map_err(|_| RegistryError::Failed)?;
+            use sha2::{Digest, Sha256};
+            let digest = Sha256::digest(&bytes);
+            digest.iter().map(|byte| format!("{byte:02x}")).collect::<String>()
+        };
+        let mut entries = self.entries.lock().map_err(|_| RegistryError::Failed)?;
+        let entry = entries.get_mut(id).ok_or(RegistryError::Failed)?;
+        entry.lease = lease;
+        entry.plugin_id = plugin_id.clone();
+        entry.sha256 = sha256.clone();
+        let view = PluginEntry {
+            id: id.to_owned(),
+            plugin_id,
+            generation,
+            open: true,
+            origin: entry.origin.clone(),
+            artifact_hash: sha256,
+        };
+        Ok(view)
+    }
+
+    /// Every mounted plugin, ordered by registry id.
+    pub fn list(&self) -> Result<Vec<PluginEntry>, RegistryError> {
+        let entries = self.entries.lock().map_err(|_| RegistryError::Failed)?;
+        let mut views = Vec::new();
+        for (id, entry) in entries.iter() {
+            let (plugin_id, generation) = entry
+                .runtime
+                .instance_info(&entry.lease)
+                .ok_or(RegistryError::Failed)?;
+            views.push(PluginEntry {
+                id: id.clone(),
+                plugin_id,
+                generation,
+                open: true,
+                origin: entry.origin.clone(),
+                artifact_hash: entry.sha256.clone(),
+            });
+        }
+        Ok(views)
+    }
+
+    /// Runs the plugin's prompt hook with the given input context.
+    /// Blocking; call under `spawn_blocking`.
+    pub fn prompt(
+        &self,
+        id: &str,
+        frame: PluginCallFrame,
+    ) -> Result<String, RegistryError> {
+        let runtime = {
+            let entries = self.entries.lock().map_err(|_| RegistryError::Failed)?;
+            entries
+                .get(id)
+                .map(|entry| (entry.runtime.clone(), entry.lease.clone()))
+                .ok_or(RegistryError::Failed)?
+        };
+        let (runtime, lease) = runtime;
+        runtime.on_prompt(&lease, frame).map_err(RegistryError::from)
+    }
+
+    /// The lease a live entry carries (host debug surface).
+    pub fn lease_of(&self, id: &str) -> Option<String> {
+        self.entries
+            .lock()
+            .ok()
+            .and_then(|entries| entries.get(id).map(|entry| entry.lease.clone()))
+    }
+
+    fn remove(&self, id: &str) -> Result<Entry, RegistryError> {
+        let mut entries = self.entries.lock().map_err(|_| RegistryError::Failed)?;
+        entries.remove(id).ok_or(RegistryError::Failed)
+    }
+}

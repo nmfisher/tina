@@ -25,6 +25,7 @@ world tui-app {
   import tina:term/crash@0.1.0;
   import tina:http/client@1.1.0;
   import tina:plugin-host/session@0.1.0;
+  import tina:plugin-admin/registry@0.1.0;
   import tina:policy/policy@1.0.0;
   import tina:process/process@1.1.0;
   export wasi:cli/run@0.3.0;

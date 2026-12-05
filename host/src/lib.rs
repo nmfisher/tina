@@ -7,6 +7,7 @@ pub mod compile_profile;
 pub mod compile_service;
 pub mod component_cache;
 pub mod plugin_loader;
+pub mod plugin_registry_admin;
 pub mod policy;
 pub mod runner;
 pub mod tina_http;

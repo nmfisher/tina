@@ -36,7 +36,7 @@ use std::time::{Duration, Instant};
 use sha2::{Digest, Sha256};
 
 /// How long one subprocess may run before the service kills it.
-const DEFAULT_STEP_TIMEOUT: Duration = Duration::from_secs(300);
+pub const DEFAULT_STEP_TIMEOUT: Duration = Duration::from_secs(300);
 
 /// Fixed paths the service needs. Everything is host configuration, never
 /// plugin input.
@@ -215,8 +215,10 @@ impl CompileService {
 
         // 4. Bindgen: WIT (data) -> bindings + linker ABI JSON.
         run("witgen", self.dart_command(vec![
-            "--packages".into(),
-            work.join(".dart_tool/package_config.json").to_string_lossy().into_owned(),
+            format!(
+                "--packages={}",
+                work.join(".dart_tool/package_config.json").display()
+            ),
             "run".into(),
             self.config.wasm_tools_entry().to_string_lossy().into_owned(),
             "witgen".into(),
@@ -290,8 +292,10 @@ impl CompileService {
                 detail: "witgen produced no ABI json".into(),
             })?;
         run("componentize", self.dart_command(vec![
-            "--packages".into(),
-            work.join(".dart_tool/package_config.json").to_string_lossy().into_owned(),
+            format!(
+                "--packages={}",
+                work.join(".dart_tool/package_config.json").display()
+            ),
             "run".into(),
             self.config.wasm_tools_entry().to_string_lossy().into_owned(),
             "componentize".into(),
@@ -377,6 +381,7 @@ fn run_with_timeout(
 }
 
 fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
     for entry in std::fs::read_dir(from)? {
         let entry = entry?;
         let target = to.join(entry.file_name());
