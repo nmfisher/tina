@@ -1076,7 +1076,7 @@ pub fn build_linker(
                         admin.compile(std::path::Path::new(&source_dir))
                     })
                     .await
-                    .map_err(|_| plugin_admin_join_failure())
+                    .map_err(plugin_admin_join_failure)
                     .and_then(|joined| joined);
                     results[0] = match outcome {
                         Ok(outcome) => Val::Result(Ok(Some(Box::new(Val::Record(vec![
@@ -1119,7 +1119,7 @@ pub fn build_linker(
                             admin.compile_custom(std::path::Path::new(&source_dir))
                         })
                         .await
-                        .map_err(|_| plugin_admin_join_failure())
+                        .map_err(plugin_admin_join_failure)
                         .and_then(|joined| joined);
                         results[0] = match outcome {
                             Ok(outcome) => Val::Result(Ok(Some(Box::new(Val::Record(vec![
@@ -1175,7 +1175,7 @@ pub fn build_linker(
                             )
                         })
                         .await
-                        .map_err(|_| plugin_admin_join_failure())
+                        .map_err(plugin_admin_join_failure)
                         .and_then(|joined| joined);
                         results[0] = match outcome {
                             Ok(section) => {
@@ -1263,7 +1263,7 @@ pub fn build_linker(
                             _ => Err(crate::plugin_registry_admin::RegistryError::Failed),
                         })
                         .await
-                        .map_err(|_| plugin_admin_join_failure())
+                        .map_err(plugin_admin_join_failure)
                         .and_then(|joined| joined);
                         results[0] = match outcome {
                             Ok(()) => Val::Result(Ok(None)),
@@ -1275,28 +1275,46 @@ pub fn build_linker(
             )?;
         }
         let admin = plugin_admin.clone();
-        registry_linker.func_new("list-plugins", move |_store, _ty, params, results| {
-            wasmtime::ensure!(
-                params.is_empty() && results.len() == 1,
-                "unexpected registry.list signature"
-            );
-            let rows = admin.list().map_err(registry_error_log)?;
-            let items = rows
-                .into_iter()
-                .map(|entry| {
-                    Val::Record(vec![
-                        ("id".into(), Val::String(entry.id)),
-                        ("plugin-id".into(), Val::String(entry.plugin_id)),
-                        ("generation".into(), Val::U64(entry.generation)),
-                        ("open".into(), Val::Bool(entry.open)),
-                        ("origin".into(), Val::String(entry.origin)),
-                        ("artifact-hash".into(), Val::String(entry.artifact_hash)),
-                    ])
+        // list-plugins is ASYNC in the WIT (every heavy registry op is),
+        // so it rides func_new_concurrent like its siblings: a sync
+        // binding here failed every REBUILT engine component at
+        // instantiation with a "type mismatch with async".
+        registry_linker.func_new_concurrent(
+            "list-plugins",
+            move |_accessor, _ty, params, results| {
+                let admin = admin.clone();
+                Box::pin(async move {
+                    wasmtime::ensure!(
+                        params.is_empty() && results.len() == 1,
+                        "unexpected registry.list signature"
+                    );
+                    let rows = tokio::task::spawn_blocking(move || admin.list())
+                        .await
+                        .map_err(plugin_admin_join_failure)
+                        .and_then(|joined| joined);
+                    results[0] = match rows {
+                        Ok(rows) => {
+                            let items = rows
+                                .into_iter()
+                                .map(|entry| {
+                                    Val::Record(vec![
+                                        ("id".into(), Val::String(entry.id)),
+                                        ("plugin-id".into(), Val::String(entry.plugin_id)),
+                                        ("generation".into(), Val::U64(entry.generation)),
+                                        ("open".into(), Val::Bool(entry.open)),
+                                        ("origin".into(), Val::String(entry.origin)),
+                                        ("artifact-hash".into(), Val::String(entry.artifact_hash)),
+                                    ])
+                                })
+                                .collect::<Vec<_>>();
+                            Val::Result(Ok(Some(Box::new(Val::List(items)))))
+                        }
+                        Err(error) => registry_error_val(error),
+                    };
+                    Ok(())
                 })
-                .collect::<Vec<_>>();
-            results[0] = Val::Result(Ok(Some(Box::new(Val::List(items)))));
-            Ok(())
-        })?;
+            },
+        )?;
         let admin = plugin_admin.clone();
         registry_linker.func_new("consented", move |_store, _ty, params, results| {
             wasmtime::ensure!(
@@ -1501,13 +1519,11 @@ fn registry_error_val(error: crate::plugin_registry_admin::RegistryError) -> Val
     Val::Result(Err(Some(Box::new(Val::Variant(tag.to_owned(), payload)))))
 }
 
-fn registry_error_log(
-    error: crate::plugin_registry_admin::RegistryError,
-) -> wasmtime::Error {
-    wasmtime::Error::msg(format!("plugin registry: {error}"))
-}
-
-fn plugin_admin_join_failure() -> crate::plugin_registry_admin::RegistryError {
+/// A registry task panicked (or its join channel closed): the panic's own
+/// rendering is the only place the cause exists, so it lands in the loud
+/// log before the payload-less `failed` variant answers the engine.
+fn plugin_admin_join_failure(error: tokio::task::JoinError) -> crate::plugin_registry_admin::RegistryError {
+    eprintln!("tina-wasm-host: plugin registry task panicked: {error}");
     crate::plugin_registry_admin::RegistryError::Failed
 }
 
