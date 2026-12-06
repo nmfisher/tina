@@ -783,7 +783,15 @@ impl TinaPluginRuntime {
         }
         self.flush_pending_drains(&mut boundary);
         match result {
-            Err(_error) => Err(TinaPluginError::Failed),
+            // The trap's own rendering (epoch kill, guest exception, boundary
+            // error) is the only place the CAUSE exists — the session WIT's
+            // error variant is unit-only, so the payload-less `failed` the
+            // engine sees cannot carry it. Loud-log it here so the loss is
+            // the WIT shape's, not the log's.
+            Err(error) => {
+                self.loud(format!("plugin prompt call failed: {error}"));
+                Err(TinaPluginError::Failed)
+            }
             Ok(inner) => {
                 // A close() during the call already drained/disposed the
                 // lease: discard the result rather than return output for a
@@ -796,13 +804,25 @@ impl TinaPluginRuntime {
                     registry.state_of(lease) == Some(InstanceState::Ready)
                 };
                 if !still_ready {
+                    self.loud(format!(
+                        "plugin prompt result discarded: lease {lease} closed \
+                         mid-call"
+                    ));
                     return Err(TinaPluginError::Failed);
                 }
                 match inner {
                     Ok(section) => Ok(section),
                     Err(PluginFailure::ServiceDenied) => Err(TinaPluginError::Denied),
                     Err(PluginFailure::ServiceUnavailable) => Err(TinaPluginError::Unavailable),
-                    Err(PluginFailure::Rejected(_) | PluginFailure::Failed(_)) => {
+                    // The plugin's own rejected/failed text: preserved in the
+                    // loud log; the unit `failed` variant is what the WIT
+                    // shape can carry to the engine.
+                    Err(PluginFailure::Rejected(message)) => {
+                        self.loud(format!("plugin prompt rejected: {message}"));
+                        Err(TinaPluginError::Failed)
+                    }
+                    Err(PluginFailure::Failed(message)) => {
+                        self.loud(format!("plugin prompt failed: {message}"));
                         Err(TinaPluginError::Failed)
                     }
                 }
