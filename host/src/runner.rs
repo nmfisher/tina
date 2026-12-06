@@ -705,14 +705,13 @@ pub(crate) fn prepare(
                     wasm_home: wasm_home.clone(),
                     work_root: work_root.join("build"),
                     step_timeout: crate::compile_service::DEFAULT_STEP_TIMEOUT,
-                    // Pre-generated bindings ride with the host checkout
-                    // (toolchain/bindings/plugin-component); when the
-                    // engine compiles against the world snapshot they pin,
-                    // witgen leaves the runtime path.
-                    bindings_dir: Some(
-                        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                            .join("toolchain/bindings/plugin-component"),
-                    ),
+                    // The pinned standard-world bindings are EMBEDDED in
+                    // this binary (compile_service's EMBEDDED_BINDINGS):
+                    // bindings_dir stays None so the service materializes
+                    // them into the work root. A CARGO_MANIFEST_DIR path
+                    // here would bake the build checkout into shipped
+                    // binaries — and user machines have no checkout.
+                    bindings_dir: None,
                     allow_custom_wit: flags.plugin_compile_allow_custom_wit,
                     // Plugin sources must live inside a preopen: the
                     // capability policy's read roots are the honest set.
