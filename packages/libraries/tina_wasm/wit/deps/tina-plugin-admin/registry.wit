@@ -64,11 +64,11 @@ interface registry {
   compile-custom: async func(source-dir: string) -> result<compile-outcome, error>;
 
   /// Mounts [artifact] under [id]. [grants] are the canonical capability
-  /// strings (plugin-registry design §2); the running host accepts
-  /// 'session.read-context' plus the §2 vocabulary — 'network',
-  /// 'filesystem:mode=…,paths=…', 'session-store:access=…'. Unknown
-  /// grants are denied (fail closed). A plugin declaring no grants gets
-  /// nothing beyond prompt/context.
+  /// strings (plugin-registry design §2): 'session.read-context' for
+  /// context reads, 'network' for mediated HTTP, 'filesystem:mode=…',
+  /// 'session-store:access=<redacted-read|read>'. Unknown grants are
+  /// denied (fail closed). DEFAULT: a plugin declaring no grants gets
+  /// nothing beyond prompt/context — the default is deny, by design.
   load: async func(id: string, artifact: string, grants: list<string>) -> result<_, error>;
 
   /// Drops the plugin's live lease and its registry entry.

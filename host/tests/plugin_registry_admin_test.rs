@@ -365,3 +365,72 @@ fn registry_respects_plugin_limits() {
     let limits = PluginLimits::default();
     assert!(limits.call_deadline >= Duration::from_secs(1));
 }
+
+/// Group 2: the grant vocabulary beyond session.read-context. Unknown
+/// grants fail closed (denied); the designed §2 vocabulary mounts.
+#[test]
+fn grant_vocabulary_network_filesystem_session_store() {
+    let root = scratch("grants");
+    let artifact = root.join("greet.component.wasm");
+    std::fs::write(&artifact, fixture_component()).expect("fixture artifact");
+    let registry = registry(&root);
+
+    // The designed §2 vocabulary mounts.
+    for grants in [
+        vec!["network".to_string()],
+        vec!["filesystem:mode=ro".to_string()],
+        vec!["filesystem:mode=rw,paths=workspace".to_string()],
+        vec!["session-store:access=redacted-read".to_string()],
+        vec![
+            "session.read-context".to_string(),
+            "network".to_string(),
+            "session-store:access=read".to_string(),
+        ],
+    ] {
+        let id = format!("greet-{}", grants.join("+").replace([':', '=', ','], "-"));
+        registry
+            .load(&id, &artifact, &grants, "local")
+            .unwrap_or_else(|error| {
+                panic!("grants {grants:?} must mount: {error:?}")
+            });
+    }
+
+    // Unknown grants fail closed — a typoed grant must not silently mount
+    // as grant-less.
+    for bad in [
+        "netwrok",
+        "filesystem:",
+        "session-store:access=write",
+        "network:*",
+    ] {
+        assert!(
+            matches!(
+                registry.load(
+                    &format!("bad-{bad}"),
+                    &artifact,
+                    &[bad.to_string()],
+                    "local"
+                ),
+                Err(tina_wasm_host::plugin_registry_admin::RegistryError::Denied)
+            ),
+            "unknown grant {bad} must be denied"
+        );
+    }
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// The consent predicate the engine's flow calls before asking the human:
+/// unknown ids fail closed without a prompt; known sets pass.
+#[test]
+fn grants_are_known_predicate_mirrors_admission() {
+    let root = scratch("known-grants");
+    let registry = registry(&root);
+    assert!(registry.grants_are_known(&["network".into()]));
+    assert!(registry
+        .grants_are_known(&["filesystem:mode=ro,paths=workspace".into()]));
+    assert!(registry
+        .grants_are_known(&["session-store:access=redacted-read".into()]));
+    assert!(!registry.grants_are_known(&["netwrok".into()]));
+    assert!(!registry.grants_are_known(&["network:*".into()]));
+    std::fs::remove_dir_all(&root).ok();
+}

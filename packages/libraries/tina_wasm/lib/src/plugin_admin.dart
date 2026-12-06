@@ -289,6 +289,9 @@ final class WasmPluginAdminPlugin extends AgentPlugin {
                 artifact: compiled.artifact,
                 // A local build never widens grants: mount with none. The
                 // capability gate stays exactly as for any other plugin.
+                // (Per-grant consent rides the registry design's install
+                // manifest flow — the §2 vocabulary is enforced host-side
+                // at load; the mount ask carries the real requested set.)
                 grants: const [],
               );
         if (outcome.failure case final failure?) {

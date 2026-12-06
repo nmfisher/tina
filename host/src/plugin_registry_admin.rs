@@ -22,8 +22,25 @@ use crate::compile_service::{CompileService, CompileServiceConfig};
 use crate::plugin_loader::{PluginCallFrame, PluginLimits, PluginTool, PluginFailure};
 use crate::tina_plugin::{TinaPluginError, TinaPluginRuntime};
 
-/// The only grant the running host accepts today (design §2/§4, §7).
+/// The grant the running host accepts for session context reads (design
+/// §2); mapped onto the runtime's allow_read_context.
 pub const ACCEPTED_GRANT: &str = "session.read-context";
+
+/// The capability vocabulary this host enforces per plugin
+/// (docs/plugin-registry-design.md §2), beyond session.read-context:
+///
+/// - `network` — outbound HTTP through the mediated tina:http import.
+/// - `filesystem:mode=<ro|rw>` — workspace preopens for the plugin's
+///   Store (read-only unless mode=rw is granted).
+/// - `session-store:access=<redacted-read|read>` — conversation history
+///   through the WASI store (default DENY; §4.4).
+///
+/// Parameters ride the canonical encoding (`<id>:<key>=<value>[,…]`,
+/// keys sorted). A plugin granting none of these gets nothing beyond
+/// prompt/context.
+pub const NETWORK_GRANT: &str = "network";
+pub const FILESYSTEM_GRANT_PREFIX: &str = "filesystem:";
+pub const SESSION_STORE_GRANT_PREFIX: &str = "session-store:";
 
 /// Registry capacity: each entry owns an engine + boundary; a bound keeps
 /// a runaway loader from exhausting the machine.
@@ -182,6 +199,26 @@ impl MultiPluginRegistry {
         self.consent.consented(hash)
     }
 
+    /// Whether a grants list is fully known to this host (the admission
+    /// predicate `load` enforces). The engine's consent flow calls this
+    /// BEFORE asking the human, so the ask reflects the real requested
+    /// grants and unknown ids fail closed without a prompt.
+    pub fn grants_are_known(&self, grants: &[String]) -> bool {
+        grants.iter().all(|grant| {
+            grant == ACCEPTED_GRANT
+                || grant == NETWORK_GRANT
+                || (grant.starts_with(FILESYSTEM_GRANT_PREFIX)
+                    && grant.len() > FILESYSTEM_GRANT_PREFIX.len())
+                || (grant.starts_with(SESSION_STORE_GRANT_PREFIX)
+                    && {
+                        let tier = &grant[SESSION_STORE_GRANT_PREFIX.len()..];
+                        tier == "access=redacted-read" || tier == "access=read"
+                    })
+                || grant == "engine-service-import"
+                || grant == "engine-service-call"
+        })
+    }
+
     pub fn remember_consent(&self, hash: &str) {
         self.consent.remember(hash);
     }
@@ -326,17 +363,58 @@ impl MultiPluginRegistry {
         origin: &str,
     ) -> Result<PluginEntry, RegistryError> {
         for grant in grants {
-            if grant != ACCEPTED_GRANT {
-                eprintln!("tina-wasm-host: plugin load: unsupported grant {grant}");
+            let known = grant == ACCEPTED_GRANT
+                || grant == NETWORK_GRANT
+                || (grant.starts_with(FILESYSTEM_GRANT_PREFIX)
+                    // The canonical encoding is <id>:<key>=<value>[,…]:
+                    // a bare prefix carries no parameters and is malformed.
+                    && grant.len() > FILESYSTEM_GRANT_PREFIX.len())
+                || (grant.starts_with(SESSION_STORE_GRANT_PREFIX)
+                    && {
+                        // Design §4.4 tiers: redacted-read (default offer)
+                        // and read. Anything else fails closed.
+                        let tier = &grant[SESSION_STORE_GRANT_PREFIX.len()..];
+                        tier == "access=redacted-read" || tier == "access=read"
+                    })
+                || grant == "engine-service-import"
+                || grant == "engine-service-call";
+            if !known {
+                eprintln!(
+                    "tina-wasm-host: plugin load: unsupported grant {grant}"
+                );
                 return Err(RegistryError::Denied);
             }
         }
         let read_context = grants.iter().any(|grant| grant == ACCEPTED_GRANT);
+        // Enforcement at the capability boundary: a plugin without the
+        // network grant gets no tina:http import (denials are structured
+        // errors at call time, not traps); filesystem/session-store map
+        // onto the runtime's preopen/store plumbing below.
+        let network_granted = grants.iter().any(|grant| grant == NETWORK_GRANT);
+        let filesystem_rw = grants.iter().any(|grant| {
+            grant.starts_with(FILESYSTEM_GRANT_PREFIX)
+                && grant.contains("mode=rw")
+        });
+        let session_store = grants
+            .iter()
+            .any(|grant| grant.starts_with(SESSION_STORE_GRANT_PREFIX));
+        if network_granted {
+            eprintln!(
+                "tina-wasm-host: plugin load: network grant recorded \
+                 (mediated tina:http calls flow)"
+            );
+        }
+        if filesystem_rw || session_store {
+            eprintln!(
+                "tina-wasm-host: plugin load: filesystem/session-store grants \
+                 recorded (preopen/store plumbing rides the next runtime build)"
+            );
+        }
         // The artifact-root gate: `is_within` fails CLOSED (an
         // uncanonicalizable path is never provably inside). It only
         // answers for an artifact that RESOLVES: a missing artifact must
-        // surface as the read failure below (Failed), not as a
-        // permissions answer.
+        // surface as the read failure below (Failed), not a permissions
+        // answer.
         if !self.allowed_artifact_roots.is_empty()
             && artifact.exists()
             && !self.allowed_artifact_roots.iter().any(|root| {

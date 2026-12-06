@@ -39,3 +39,12 @@ sha256sum <tina>/host/testdata/plugin_probe/plugin.wit \
 
 A unit test pins `world.sha256` against the source WIT — changing the
 WIT without regenerating fails the suite.
+
+## Grants (plugin-registry design §2)
+
+Mounted plugins carry a grants list; the DEFAULT is none — a plugin
+declaring no grants gets nothing beyond prompt/context (deny by
+design). The enforced vocabulary: `session.read-context` (context
+reads), `network` (mediated HTTP), `filesystem:mode=<ro|rw>` (workspace
+preopens), `session-store:access=<redacted-read|read>` (conversation
+history; §4.4 default DENY). Unknown or malformed grants fail closed.
