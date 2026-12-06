@@ -257,6 +257,11 @@ pub struct GuestFlags {
     /// The durable local-consent book (`--plugin-consent-file=path`);
     /// defaults to ~/.tina/plugins/local-consent.json.
     pub plugin_consent_file: Option<std::path::PathBuf>,
+
+    /// An AOT wasm_tools bundle for componentize
+    /// (`--plugin-compile-componentize-bin=path`); absent falls back to
+    /// the JIT `dart run` form.
+    pub plugin_compile_componentize_bin: Option<std::path::PathBuf>,
 }
 
 /// Parses the shared session flags. `--engine=` and positional paths are
@@ -320,6 +325,12 @@ pub fn parse_flags(args: impl Iterator<Item = String>) -> Result<GuestFlags> {
             flags.plugin_compile_wasm_home = Some(path.into());
         } else if arg == "--plugin-compile-allow-custom-wit" {
             flags.plugin_compile_allow_custom_wit = true;
+        } else if let Some(path) = arg.strip_prefix("--plugin-compile-componentize-bin=") {
+            wasmtime::ensure!(
+                flags.plugin_compile_componentize_bin.is_none(),
+                "--plugin-compile-componentize-bin given more than once"
+            );
+            flags.plugin_compile_componentize_bin = Some(path.into());
         } else if let Some(path) = arg.strip_prefix("--plugin-consent-file=") {
             wasmtime::ensure!(
                 flags.plugin_consent_file.is_none(),
@@ -713,6 +724,9 @@ pub(crate) fn prepare(
                     // binaries — and user machines have no checkout.
                     bindings_dir: None,
                     allow_custom_wit: flags.plugin_compile_allow_custom_wit,
+                    // AOT wasm_tools bundle (--plugin-compile-componentize-bin):
+                    // componentize drops from ~18s to ~25ms when present.
+                    componentize_bin: flags.plugin_compile_componentize_bin.clone(),
                     // Plugin sources must live inside a preopen: the
                     // capability policy's read roots are the honest set.
                     allowed_source_roots: policy

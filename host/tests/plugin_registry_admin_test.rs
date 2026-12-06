@@ -221,6 +221,8 @@ fn compile_through_the_registry_end_to_end_when_the_toolchain_is_present() {
             ),
             allow_custom_wit: false,
             allowed_source_roots: Vec::new(),
+            componentize_bin: std::env::var_os("TINA_COMPONENTIZE_AOT_BIN")
+                .map(PathBuf::from),
         }),
     );
 
@@ -321,6 +323,8 @@ fn tool_provision_declare_execute_and_unload_removes() {
             ),
             allow_custom_wit: false,
             allowed_source_roots: Vec::new(),
+            componentize_bin: std::env::var_os("TINA_COMPONENTIZE_AOT_BIN")
+                .map(PathBuf::from),
         }),
     );
 
