@@ -297,6 +297,13 @@ impl PluginRegistry {
         self.entries.get(lease).map(|entry| entry.state)
     }
 
+    /// The live instance handle for [lease] (read-only; no state checks —
+    /// callers gate on `state_of` themselves).
+    #[cfg(test)]
+    fn handle_of(&self, lease: &str) -> Option<PluginId> {
+        self.entries.get(lease).map(|entry| entry.handle)
+    }
+
     fn info_of(&self, lease: &str) -> Option<(String, u64)> {
         self.entries
             .get(lease)
@@ -541,6 +548,27 @@ impl TinaPluginRuntime {
 
     /// Debug/status surface: the plugin id and generation a live lease
     /// resolves to (`None` once the lease is disposed).
+    /// Whether the engine-service store gate is OPEN for [lease]'s
+    /// instance — the `PluginPolicy.allow_engine_service_call` the runtime
+    /// was built with. Debug/verification surface for the grants wiring
+    /// (the registry's `engine-service-call` grant must thread into this
+    /// gate); the gate itself is enforced in the engine-service binding.
+    #[cfg(test)]
+    pub(crate) fn allows_engine_service_call(&self, lease: &str) -> Option<bool> {
+        let handle = {
+            let registry = match self.registry.lock() {
+                Ok(registry) => registry,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            registry.handle_of(lease)?
+        };
+        let boundary = match self.boundary.lock() {
+            Ok(boundary) => boundary,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        boundary.allow_call_of(handle).ok()
+    }
+
     pub fn instance_info(&self, lease: &str) -> Option<(String, u64)> {
         match self.registry.lock() {
             Ok(registry) => registry.info_of(lease),
@@ -562,7 +590,7 @@ impl TinaPluginRuntime {
             .dispatch_begin(lease)
             .map_err(|violation| {
                 wasmtime::Error::msg(format!(
-                    "plugin prompt: {}",
+                    "plugin list-tools: {}",
                     violation.message.unwrap_or_default()
                 ))
             })?;

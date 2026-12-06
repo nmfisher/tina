@@ -895,6 +895,18 @@ impl PluginBoundary {
         self.limits.call_deadline = deadline;
     }
 
+    /// Whether the engine-service store gate is OPEN for [handle] (the
+    /// `PluginPolicy.allow_engine_service_call` the runtime was built
+    /// with). Debug/verification surface: the gate itself lives in the
+    /// engine-service binding, this only reports it.
+    #[cfg(test)]
+    pub(crate) fn allow_call_of(&self, handle: PluginId) -> Result<bool> {
+        let plugin = self.plugins.get(&handle.slot).ok_or_else(|| {
+            wasmtime::Error::msg("plugin handle is not active")
+        })?;
+        Ok(plugin.store.data().allow_call)
+    }
+
     fn active_mut(&mut self, handle: PluginId) -> Result<&mut ActivePlugin> {
         wasmtime::ensure!(
             handle.loader == self.loader_id,

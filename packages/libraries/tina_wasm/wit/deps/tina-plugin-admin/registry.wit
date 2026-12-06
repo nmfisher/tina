@@ -41,8 +41,8 @@ interface registry {
   /// One tool a mounted plugin provides, exactly the JSON shapes the
   /// engine's ToolSchema carries (description + JSON-Schema parameters).
   record plugin-tool {
-    /// The tool name as the plugin declares it (the host namespaces it
-    /// per plugin id on the loop surface).
+    /// The tool's NAMESPACED loop name (`<registry-id>__<tool-name>`);
+    /// the loop surface knows tools by this name only.
     name: string,
     /// Human-readable description sent to the model.
     description: string,
@@ -64,11 +64,16 @@ interface registry {
   compile-custom: async func(source-dir: string) -> result<compile-outcome, error>;
 
   /// Mounts [artifact] under [id]. [grants] are the canonical capability
-  /// strings (plugin-registry design §2): 'session.read-context' for
-  /// context reads, 'network' for mediated HTTP, 'filesystem:mode=…',
-  /// 'session-store:access=<redacted-read|read>'. Unknown grants are
-  /// denied (fail closed). DEFAULT: a plugin declaring no grants gets
-  /// nothing beyond prompt/context — the default is deny, by design.
+  /// strings (plugin-registry design §2) under an enforce-or-fail-closed
+  /// contract: 'session.read-context' (context reads) and
+  /// 'engine-service-call' (the engine-service call gate) are ENFORCED
+  /// here; 'engine-service-import' is DECLARED (the world mandates the
+  /// import, admission pins its shape, and it carries no callable
+  /// authority). The 'network', 'filesystem:…' and 'session-store:…'
+  /// surfaces have no enforcement plumbing in this host build: they are
+  /// REFUSED (`denied`) rather than accepted-but-ignored, and unknown or
+  /// malformed strings fail closed the same way. DEFAULT: a plugin
+  /// declaring no grants gets nothing beyond prompt/context.
   load: async func(id: string, artifact: string, grants: list<string>) -> result<_, error>;
 
   /// Drops the plugin's live lease and its registry entry.
@@ -83,7 +88,10 @@ interface registry {
   list-plugins: async func() -> result<list<plugin-entry>, error>;
 
   /// Every tool the mounted plugins declare, namespaced
-  /// `<plugin-id>__<tool-name>` per entry.
+  /// `<registry-id>__<tool-name>` per entry. The `__` separator is
+  /// reserved for the host: registry ids carrying it are refused at
+  /// load, so the first `__` always splits id from tool name even when
+  /// a tool name itself contains `__`.
   list-tools: async func() -> result<list<plugin-tool>, error>;
 
   /// Executes a plugin-provided tool by its NAMESPACED loop name.

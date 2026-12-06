@@ -15,8 +15,13 @@ const Set<String> hostAcceptedGrants = {
   'engine-service-call',
 };
 
-/// The consent surfaces from the design (section 4): recorded but not yet
-/// enforced by the running host.
+/// The consent surfaces from the design (section 4). The host enforces
+/// none of them in the current build: shaped grants naming these
+/// surfaces are REFUSED at load (`denied`, fail closed) rather than
+/// accepted-but-ignored, so a manifest requiring them cannot mount until
+/// the host's network/filesystem/session-store mediation ships. The
+/// consent copy keeps describing the designed surface; the host keeps
+/// the deny.
 const Set<String> consentSurfaceIds = {'session-store', 'filesystem', 'network'};
 
 /// Every capability id the publisher may emit and the installer accepts.
