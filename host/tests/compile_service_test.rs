@@ -217,6 +217,7 @@ fn service_with_timeout(root: &Path, timeout: std::time::Duration) -> CompileSer
         bindings_dir: Some(bindings_dir),
         allow_custom_wit: false,
         allowed_source_roots: Vec::new(),
+        componentize_bin: None,
     })
 }
 
@@ -567,6 +568,7 @@ fn a_custom_wit_world_runs_witgen_only_with_the_flag() {
         bindings_dir: Some(root.join("toolchain/bindings/plugin-component")),
         allow_custom_wit: true,
         allowed_source_roots: Vec::new(),
+        componentize_bin: None,
     });
     let output = root.join("out/custom.component.wasm");
     std::fs::create_dir_all(output.parent().expect("out parent")).expect("out dir");
