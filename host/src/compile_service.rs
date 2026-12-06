@@ -166,6 +166,17 @@ pub struct CompileServiceConfig {
     /// Subprocess budget. Defaults to [DEFAULT_STEP_TIMEOUT]; tests shrink
     /// it to prove the kill path.
     pub step_timeout: Duration,
+
+    /// The pre-generated bindings for the standard plugin world
+    /// (`plugin-component`). When set and the plugin's WIT matches the
+    /// pinned snapshot, witgen leaves the runtime path entirely: the
+    /// checked-in bindings + ABI json are staged instead.
+    pub bindings_dir: Option<PathBuf>,
+
+    /// The consented rare path: non-standard WIT worlds run witgen.
+    /// Gated at launch (the runner flag) plus a humanOnly ask in the
+    /// engine's build flow; without this flag a custom world fails.
+    pub allow_custom_wit: bool,
 }
 
 impl Default for CompileServiceConfig {
@@ -175,6 +186,8 @@ impl Default for CompileServiceConfig {
             wasm_home: PathBuf::new(),
             work_root: PathBuf::new(),
             step_timeout: DEFAULT_STEP_TIMEOUT,
+            bindings_dir: None,
+            allow_custom_wit: false,
         }
     }
 }
@@ -236,11 +249,43 @@ impl CompileService {
     /// Compiles [source_dir] (a plugin package: `pubspec.yaml`,
     /// `bin/<entry>`, `wit/plugin.wit`) into [output]. The entry point is
     /// relative to the source dir (`bin/greet.dart` by convention).
+    /// Standard worlds (pinned bindings) never run witgen; other worlds
+    /// need [Self::compile_custom].
     pub fn compile(
         &self,
         source_dir: &Path,
         entry: &str,
         output: &Path,
+    ) -> Result<CompileOutcome, CompileFailure> {
+        self.compile_inner(source_dir, entry, output, false)
+    }
+
+    /// The consented rare path: runs witgen even when the world is
+    /// non-standard. Gated on the launch flag; the registry refuses
+    /// before reaching here when the flag is off.
+    pub fn compile_custom(
+        &self,
+        source_dir: &Path,
+        entry: &str,
+        output: &Path,
+    ) -> Result<CompileOutcome, CompileFailure> {
+        if !self.config.allow_custom_wit {
+            return Err(CompileFailure {
+                step: "witgen",
+                detail: "custom-world compilation is disabled at launch \
+                    (--plugin-compile-allow-custom-wit)"
+                    .into(),
+            });
+        }
+        self.compile_inner(source_dir, entry, output, true)
+    }
+
+    pub fn compile_inner(
+        &self,
+        source_dir: &Path,
+        entry: &str,
+        output: &Path,
+        force_witgen: bool,
     ) -> Result<CompileOutcome, CompileFailure> {
         let started = Instant::now();
         let mut steps = Vec::new();
@@ -305,53 +350,150 @@ impl CompileService {
             "pub".into(), "get".into(), "--offline".into(),
         ], &work))?;
 
-        // 3. Fresh native-assets manifest for the precompiled bindgen.
-        let bindgen = bindgen_asset(&self.config.wasm_home)
-            .ok_or_else(|| CompileFailure {
-                step: "native-assets",
-                detail: format!(
-                    "no precompiled bindgen library under {}",
-                    self.config.wasm_home.join(
-                        "pkg/wasm_tools/lib/src/wit_gen/precompiled"
-                    ).display()
-                ),
-            })?;
-        std::fs::create_dir_all(work.join(".dart_tool"))
-            .map_err(|e| CompileFailure { step: "native-assets", detail: e.to_string() })?;
-        std::fs::write(
-            work.join(".dart_tool/native_assets.yaml"),
-            native_assets_manifest(&bindgen),
-        )
-        .map_err(|e| CompileFailure { step: "native-assets", detail: e.to_string() })?;
-
-        // 4. Bindgen: WIT (data) -> bindings + linker ABI JSON.
-        run("witgen", self.dart_command(vec![
-            format!(
-                "--packages={}",
-                work.join(".dart_tool/package_config.json").display()
-            ),
-            "run".into(),
-            self.config.wasm_tools_entry().to_string_lossy().into_owned(),
-            "witgen".into(),
-            "--input".into(),
-            work.join("wit/plugin.wit").to_string_lossy().into_owned(),
-            "--output".into(),
-            work.join("generated").to_string_lossy().into_owned(),
-            "--world".into(),
-            "plugin-component".into(),
-        ], &work))?;
-        for file in std::fs::read_dir(work.join("generated"))
-            .map_err(|e| CompileFailure { step: "witgen", detail: e.to_string() })?
-        {
-            let path = file.map_err(|e| CompileFailure { step: "witgen", detail: e.to_string() })?.path();
-            if path.extension().is_some_and(|ext| ext == "dart") {
-                let target = work.join("lib/src/generated").join(
-                    path.file_name().expect("witgen output has a file name"),
+        // 3-4. Bindings. Standard world (the pinned snapshot): stage the
+        // pre-generated bindings — witgen and its native bindgen asset
+        // leave the runtime path entirely. Anything else is a custom
+        // world: refused here, served by `compile-custom` (consent-gated).
+        let source_wit = work.join("wit/plugin.wit");
+        let pinned_wit = std::fs::read(&source_wit).map_err(|e| CompileFailure {
+            step: "stage",
+            detail: format!("reading wit/plugin.wit: {e}"),
+        })?;
+        let bindings = if force_witgen {
+            None
+        } else {
+            self.config.bindings_dir.as_ref().and_then(|dir| {
+                let pin = std::fs::read(dir.join("world.sha256")).ok()?;
+                let pin = String::from_utf8(pin).ok()?;
+                let pin = pin.trim().to_owned();
+                let digest = Sha256::digest(&pinned_wit);
+                let hash: String =
+                    digest.iter().map(|byte| format!("{byte:02x}")).collect();
+                (pin == hash).then_some(dir.clone())
+            })
+        };
+        let abi_json = match bindings {
+            Some(dir) => {
+                let generated = dir.join("generated");
+                for file in std::fs::read_dir(&generated)
+                    .map_err(|e| CompileFailure {
+                        step: "stage-bindings",
+                        detail: e.to_string(),
+                    })?
+                {
+                    let path = file
+                        .map_err(|e| CompileFailure {
+                            step: "stage-bindings",
+                            detail: e.to_string(),
+                        })?
+                        .path();
+                    if path.extension().is_some_and(|ext| ext == "dart") {
+                        let target = work.join("lib/src/generated").join(
+                            path.file_name().expect("binding has a file name"),
+                        );
+                        std::fs::copy(&path, &target).map_err(|e| {
+                            CompileFailure {
+                                step: "stage-bindings",
+                                detail: e.to_string(),
+                            }
+                        })?;
+                    }
+                }
+                eprintln!(
+                    "tina-wasm-host: plugin compile: standard world, \
+                     pre-generated bindings"
                 );
-                std::fs::copy(&path, &target)
-                    .map_err(|e| CompileFailure { step: "witgen", detail: e.to_string() })?;
+                dir.join("generated/tina_plugin_probe_plugin_component.json")
             }
-        }
+            None => {
+                if !self.config.allow_custom_wit {
+                    return Err(CompileFailure {
+                        step: "witgen",
+                        detail: "the plugin's WIT world does not match the \
+                                 pinned standard world; custom worlds need the \
+                                 compile-custom path (launch the host with \
+                                 --plugin-compile-allow-custom-wit)"
+                            .into(),
+                    });
+                }
+                eprintln!(
+                    "tina-wasm-host: plugin compile: CUSTOM world, running \
+                     witgen (consented rare path)"
+                );
+                // Fresh native-assets manifest for the precompiled bindgen.
+                let bindgen = bindgen_asset(&self.config.wasm_home)
+                    .ok_or_else(|| CompileFailure {
+                        step: "native-assets",
+                        detail: format!(
+                            "no precompiled bindgen library under {}",
+                            self.config.wasm_home.join(
+                                "pkg/wasm_tools/lib/src/wit_gen/precompiled"
+                            ).display()
+                        ),
+                    })?;
+                std::fs::create_dir_all(work.join(".dart_tool"))
+                    .map_err(|e| CompileFailure {
+                        step: "native-assets",
+                        detail: e.to_string(),
+                    })?;
+                std::fs::write(
+                    work.join(".dart_tool/native_assets.yaml"),
+                    native_assets_manifest(&bindgen),
+                )
+                .map_err(|e| CompileFailure {
+                    step: "native-assets",
+                    detail: e.to_string(),
+                })?;
+
+                // Bindgen: WIT (data) -> bindings + linker ABI JSON.
+                run("witgen", self.dart_command(vec![
+                    format!(
+                        "--packages={}",
+                        work.join(".dart_tool/package_config.json").display()
+                    ),
+                    "run".into(),
+                    self.config.wasm_tools_entry().to_string_lossy().into_owned(),
+                    "witgen".into(),
+                    "--input".into(),
+                    source_wit.to_string_lossy().into_owned(),
+                    "--output".into(),
+                    work.join("generated").to_string_lossy().into_owned(),
+                    "--world".into(),
+                    "plugin-component".into(),
+                ], &work))?;
+                for file in std::fs::read_dir(work.join("generated"))
+                    .map_err(|e| CompileFailure {
+                        step: "witgen",
+                        detail: e.to_string(),
+                    })?
+                {
+                    let path = file
+                        .map_err(|e| CompileFailure {
+                            step: "witgen",
+                            detail: e.to_string(),
+                        })?
+                        .path();
+                    if path.extension().is_some_and(|ext| ext == "dart") {
+                        let target = work.join("lib/src/generated").join(
+                            path.file_name()
+                                .expect("witgen output has a file name"),
+                        );
+                        std::fs::copy(&path, &target).map_err(|e| {
+                            CompileFailure {
+                                step: "witgen",
+                                detail: e.to_string(),
+                            }
+                        })?;
+                    }
+                }
+                single_abi_json(&work.join("generated")).ok_or_else(|| {
+                    CompileFailure {
+                        step: "componentize",
+                        detail: "witgen produced no ABI json".into(),
+                    }
+                })?
+            }
+        };
 
         // 5. dart2wasm, directly. The intermediate module is named
         //    app.dart2.wasm: dart2wasm embeds `sourceMappingURL` from the
@@ -396,12 +538,8 @@ impl CompileService {
             command
         })?;
 
-        // 6. Hook-free componentize + stamp.
-        let abi_json = single_abi_json(&work.join("generated"))
-            .ok_or_else(|| CompileFailure {
-                step: "componentize",
-                detail: "witgen produced no ABI json".into(),
-            })?;
+        // 6. Hook-free componentize (standard: pre-generated ABI json; custom:
+        // witgen's) + the Rust stamp.
         run("componentize", self.dart_command(vec![
             format!(
                 "--packages={}",

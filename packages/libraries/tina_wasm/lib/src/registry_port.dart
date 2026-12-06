@@ -67,6 +67,11 @@ final class RegistryOutcome {
 /// import; tests fake it at exactly this seam.
 abstract interface class PluginRegistryPort {
   Future<RegistryCompile> compile(String sourceDir);
+
+  /// The consented rare path for non-standard WIT worlds: the caller has
+  /// asked the human (humanOnly) before invoking this; the host still
+  /// refuses unless it launched with the custom-world flag.
+  Future<RegistryCompile> compileCustom(String sourceDir);
   Future<RegistryOutcome> load({
     required String id,
     required String artifact,
@@ -86,6 +91,7 @@ final class PluginBuildViaRegistryException implements Exception {
   final String label;
 
   @override
-  String toString() => 'the host compile service refused the build '
+  String toString() =>
+      'the host compile service refused the build '
       '($label)';
 }

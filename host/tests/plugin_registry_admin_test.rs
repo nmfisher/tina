@@ -211,6 +211,13 @@ fn compile_through_the_registry_end_to_end_when_the_toolchain_is_present() {
             wasm_home,
             work_root: root.join("work"),
             step_timeout: Duration::from_secs(300),
+            // The committed bindings pin the slice fixture's world: this
+            // e2e rides the STANDARD path (witgen stays out of the run).
+            bindings_dir: Some(
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("toolchain/bindings/plugin-component"),
+            ),
+            allow_custom_wit: false,
         }),
     );
 

@@ -166,6 +166,54 @@ impl MultiPluginRegistry {
     /// The trusted compile: runs the hook-free pipeline as host-controlled
     /// subprocesses. Blocking; call under `spawn_blocking`.
     pub fn compile(&self, source_dir: &Path) -> Result<RegistryCompileOutcome, RegistryError> {
+        self.compile_inner(source_dir, false).map(|outcome| RegistryCompileOutcome {
+            artifact: outcome.0,
+            sha256: outcome.1,
+        })
+    }
+
+    /// The consented rare path for NON-standard WIT worlds: runs witgen.
+    /// Refused (`unavailable`) unless the host launched with
+    /// `--plugin-compile-allow-custom-wit`; the engine additionally asks
+    /// humanOnly before calling this.
+    pub fn compile_custom(&self, source_dir: &Path) -> Result<RegistryCompileOutcome, RegistryError> {
+        let compile = self.compile.lock().map_err(|_| RegistryError::Failed)?;
+        let Some(compile) = compile.as_ref() else {
+            return Err(RegistryError::Unavailable);
+        };
+        if !compile.config().allow_custom_wit {
+            return Err(RegistryError::Unavailable);
+        }
+        let outcome = compile
+            .compile_custom(source_dir, "bin/greet.dart", &{
+                let work = compile.config().work_root.join("out");
+                std::fs::create_dir_all(&work).map_err(|_| RegistryError::Failed)?;
+                let source_name = source_dir
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| "plugin".into());
+                work.join(format!("{source_name}.component.wasm"))
+            })
+            .map_err(|failure| {
+                eprintln!("tina-wasm-host: plugin compile-custom failed: {failure}");
+                RegistryError::Failed
+            })?;
+        eprintln!(
+            "tina-wasm-host: plugin compile-custom ok in {:?} ({})",
+            outcome.duration,
+            outcome.steps.join("; ")
+        );
+        Ok(RegistryCompileOutcome {
+            artifact: outcome.artifact,
+            sha256: outcome.sha256,
+        })
+    }
+
+    fn compile_inner(
+        &self,
+        source_dir: &Path,
+        force_witgen: bool,
+    ) -> Result<(PathBuf, String), RegistryError> {
         let compile = self.compile.lock().map_err(|_| RegistryError::Failed)?;
         let Some(compile) = compile.as_ref() else {
             return Err(RegistryError::Unavailable);
@@ -181,15 +229,17 @@ impl MultiPluginRegistry {
             .unwrap_or_else(|| "plugin".into());
         let output = work.join(format!("{source_name}.component.wasm"));
         let outcome = compile
-            .compile(source_dir, "bin/greet.dart", &output)
+            .compile_inner(source_dir, "bin/greet.dart", &output, force_witgen)
             .map_err(|failure| {
                 eprintln!("tina-wasm-host: plugin compile failed: {failure}");
                 RegistryError::Failed
             })?;
-        Ok(RegistryCompileOutcome {
-            artifact: outcome.artifact,
-            sha256: outcome.sha256,
-        })
+        eprintln!(
+            "tina-wasm-host: plugin compile ok in {:?} ({})",
+            outcome.duration,
+            outcome.steps.join("; ")
+        );
+        Ok((outcome.artifact, outcome.sha256))
     }
 
     /// Mounts [artifact] under [id]. The artifact is re-read from disk on

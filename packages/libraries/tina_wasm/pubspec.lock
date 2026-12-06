@@ -500,7 +500,7 @@ packages:
       path: "../../../apps/tina_cli"
       relative: true
     source: path
-    version: "0.10.19"
+    version: "0.10.22"
   tina_activity:
     dependency: "direct main"
     description:
@@ -526,6 +526,13 @@ packages:
     dependency: transitive
     description:
       path: "../../plugins/tina_approvals_tui"
+      relative: true
+    source: path
+    version: "0.1.0"
+  tina_browser:
+    dependency: transitive
+    description:
+      path: "../../plugins/tina_browser"
       relative: true
     source: path
     version: "0.1.0"

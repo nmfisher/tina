@@ -315,7 +315,7 @@
       "definition": {
         "Instance": {
           "interface": 2,
-          "function_name": "load"
+          "function_name": "compile-custom"
         }
       },
       "lower_options": {
@@ -331,13 +331,13 @@
       "definition": {
         "Instance": {
           "interface": 2,
-          "function_name": "unload"
+          "function_name": "load"
         }
       },
       "lower_options": {
         "uses_memory": true,
         "uses_strings": true,
-        "uses_realloc": false,
+        "uses_realloc": true,
         "is_async": false,
         "uses_callback": false
       }
@@ -347,7 +347,7 @@
       "definition": {
         "Instance": {
           "interface": 2,
-          "function_name": "reload"
+          "function_name": "unload"
         }
       },
       "lower_options": {
@@ -363,6 +363,22 @@
       "definition": {
         "Instance": {
           "interface": 2,
+          "function_name": "reload"
+        }
+      },
+      "lower_options": {
+        "uses_memory": true,
+        "uses_strings": true,
+        "uses_realloc": false,
+        "is_async": false,
+        "uses_callback": false
+      }
+    },
+    {
+      "import_name": "_import24",
+      "definition": {
+        "Instance": {
+          "interface": 2,
           "function_name": "list-plugins"
         }
       },
@@ -375,7 +391,7 @@
       }
     },
     {
-      "import_name": "_import24",
+      "import_name": "_import25",
       "definition": {
         "Instance": {
           "interface": 2,
@@ -391,7 +407,7 @@
       }
     },
     {
-      "import_name": "_import25",
+      "import_name": "_import26",
       "definition": {
         "Instance": {
           "interface": 2,
@@ -407,7 +423,7 @@
       }
     },
     {
-      "import_name": "_import26",
+      "import_name": "_import27",
       "definition": {
         "Instance": {
           "interface": 5,
@@ -423,7 +439,7 @@
       }
     },
     {
-      "import_name": "_import27",
+      "import_name": "_import28",
       "definition": {
         "Instance": {
           "interface": 5,
@@ -514,7 +530,7 @@
       }
     },
     {
-      "import_name": "_import33",
+      "import_name": "_import34",
       "definition": {
         "Instance": {
           "interface": 32,
@@ -530,7 +546,7 @@
       }
     },
     {
-      "import_name": "_import34",
+      "import_name": "_import35",
       "definition": {
         "Instance": {
           "interface": 32,
@@ -546,7 +562,7 @@
       }
     },
     {
-      "import_name": "_import35",
+      "import_name": "_import36",
       "definition": {
         "Instance": {
           "interface": 32,
@@ -562,7 +578,7 @@
       }
     },
     {
-      "import_name": "_import36",
+      "import_name": "_import37",
       "definition": {
         "Instance": {
           "interface": 32,
@@ -578,7 +594,7 @@
       }
     },
     {
-      "import_name": "_import37",
+      "import_name": "_import38",
       "definition": {
         "Instance": {
           "interface": 17,
@@ -594,7 +610,7 @@
       }
     },
     {
-      "import_name": "_import38",
+      "import_name": "_import39",
       "definition": {
         "Instance": {
           "interface": 17,
@@ -610,7 +626,7 @@
       }
     },
     {
-      "import_name": "_import39",
+      "import_name": "_import40",
       "definition": {
         "Instance": {
           "interface": 17,
@@ -626,7 +642,7 @@
       }
     },
     {
-      "import_name": "_import40",
+      "import_name": "_import41",
       "definition": {
         "Instance": {
           "interface": 18,
@@ -642,7 +658,7 @@
       }
     },
     {
-      "import_name": "_import41",
+      "import_name": "_import42",
       "definition": {
         "Instance": {
           "interface": 18,
@@ -808,7 +824,7 @@
       }
     },
     {
-      "import_name": "_import52",
+      "import_name": "_import53",
       "definition": {
         "Instance": {
           "interface": 21,
@@ -899,7 +915,7 @@
       }
     },
     {
-      "import_name": "_import58",
+      "import_name": "_import59",
       "definition": {
         "Instance": {
           "interface": 22,
@@ -990,7 +1006,7 @@
       }
     },
     {
-      "import_name": "_import64",
+      "import_name": "_import65",
       "definition": {
         "Instance": {
           "interface": 23,
@@ -1021,7 +1037,7 @@
       }
     },
     {
-      "import_name": "_import65",
+      "import_name": "_import66",
       "definition": {
         "Instance": {
           "interface": 26,
@@ -1052,7 +1068,7 @@
       }
     },
     {
-      "import_name": "_import67",
+      "import_name": "_import68",
       "definition": {
         "Instance": {
           "interface": 27,
@@ -1083,7 +1099,7 @@
       }
     },
     {
-      "import_name": "_import69",
+      "import_name": "_import70",
       "definition": {
         "Instance": {
           "interface": 28,
@@ -1099,27 +1115,11 @@
       }
     },
     {
-      "import_name": "_import71",
-      "definition": {
-        "Instance": {
-          "interface": 7,
-          "function_name": "now"
-        }
-      },
-      "lower_options": {
-        "uses_memory": false,
-        "uses_strings": false,
-        "uses_realloc": false,
-        "is_async": false,
-        "uses_callback": false
-      }
-    },
-    {
       "import_name": "_import72",
       "definition": {
         "Instance": {
           "interface": 7,
-          "function_name": "get-resolution"
+          "function_name": "now"
         }
       },
       "lower_options": {
@@ -1135,6 +1135,22 @@
       "definition": {
         "Instance": {
           "interface": 7,
+          "function_name": "get-resolution"
+        }
+      },
+      "lower_options": {
+        "uses_memory": false,
+        "uses_strings": false,
+        "uses_realloc": false,
+        "is_async": false,
+        "uses_callback": false
+      }
+    },
+    {
+      "import_name": "_import74",
+      "definition": {
+        "Instance": {
+          "interface": 7,
           "function_name": "wait-until"
         }
       },
@@ -1147,7 +1163,7 @@
       }
     },
     {
-      "import_name": "_import74",
+      "import_name": "_import75",
       "definition": {
         "Instance": {
           "interface": 7,
@@ -1163,7 +1179,7 @@
       }
     },
     {
-      "import_name": "_import75",
+      "import_name": "_import76",
       "definition": {
         "Instance": {
           "interface": 8,
@@ -1179,7 +1195,7 @@
       }
     },
     {
-      "import_name": "_import76",
+      "import_name": "_import77",
       "definition": {
         "Instance": {
           "interface": 8,
@@ -1420,7 +1436,7 @@
       }
     },
     {
-      "import_name": "_import92",
+      "import_name": "_import93",
       "definition": {
         "Instance": {
           "interface": 10,
@@ -1436,7 +1452,7 @@
       }
     },
     {
-      "import_name": "_import93",
+      "import_name": "_import94",
       "definition": {
         "Instance": {
           "interface": 10,
@@ -1452,7 +1468,7 @@
       }
     },
     {
-      "import_name": "_import94",
+      "import_name": "_import95",
       "definition": {
         "Instance": {
           "interface": 10,
@@ -1468,7 +1484,7 @@
       }
     },
     {
-      "import_name": "_import95",
+      "import_name": "_import96",
       "definition": {
         "Instance": {
           "interface": 10,
@@ -1484,7 +1500,7 @@
       }
     },
     {
-      "import_name": "_import96",
+      "import_name": "_import97",
       "definition": {
         "Instance": {
           "interface": 10,
@@ -1500,7 +1516,7 @@
       }
     },
     {
-      "import_name": "_import97",
+      "import_name": "_import98",
       "definition": {
         "Instance": {
           "interface": 10,
@@ -1516,7 +1532,7 @@
       }
     },
     {
-      "import_name": "_import98",
+      "import_name": "_import99",
       "definition": {
         "Instance": {
           "interface": 10,
@@ -1532,7 +1548,7 @@
       }
     },
     {
-      "import_name": "_import99",
+      "import_name": "_import100",
       "definition": {
         "Instance": {
           "interface": 10,
@@ -1548,7 +1564,7 @@
       }
     },
     {
-      "import_name": "_import100",
+      "import_name": "_import101",
       "definition": {
         "Instance": {
           "interface": 10,
@@ -1564,7 +1580,7 @@
       }
     },
     {
-      "import_name": "_import101",
+      "import_name": "_import102",
       "definition": {
         "Instance": {
           "interface": 10,
@@ -1580,7 +1596,7 @@
       }
     },
     {
-      "import_name": "_import102",
+      "import_name": "_import103",
       "definition": {
         "Instance": {
           "interface": 10,
@@ -1596,7 +1612,7 @@
       }
     },
     {
-      "import_name": "_import103",
+      "import_name": "_import104",
       "definition": {
         "Instance": {
           "interface": 10,
@@ -1612,7 +1628,7 @@
       }
     },
     {
-      "import_name": "_import104",
+      "import_name": "_import105",
       "definition": {
         "Instance": {
           "interface": 10,
@@ -1628,7 +1644,7 @@
       }
     },
     {
-      "import_name": "_import105",
+      "import_name": "_import106",
       "definition": {
         "Instance": {
           "interface": 10,
@@ -1644,7 +1660,7 @@
       }
     },
     {
-      "import_name": "_import106",
+      "import_name": "_import107",
       "definition": {
         "Instance": {
           "interface": 10,
@@ -1660,7 +1676,7 @@
       }
     },
     {
-      "import_name": "_import107",
+      "import_name": "_import108",
       "definition": {
         "Instance": {
           "interface": 10,
@@ -1691,7 +1707,7 @@
       }
     },
     {
-      "import_name": "_import108",
+      "import_name": "_import109",
       "definition": {
         "Instance": {
           "interface": 10,
@@ -1707,7 +1723,7 @@
       }
     },
     {
-      "import_name": "_import110",
+      "import_name": "_import111",
       "definition": {
         "Instance": {
           "interface": 10,
@@ -1723,7 +1739,7 @@
       }
     },
     {
-      "import_name": "_import111",
+      "import_name": "_import112",
       "definition": {
         "Instance": {
           "interface": 10,
@@ -1739,7 +1755,7 @@
       }
     },
     {
-      "import_name": "_import112",
+      "import_name": "_import113",
       "definition": {
         "Instance": {
           "interface": 10,
@@ -1755,7 +1771,7 @@
       }
     },
     {
-      "import_name": "_import113",
+      "import_name": "_import114",
       "definition": {
         "Instance": {
           "interface": 10,
@@ -1771,7 +1787,7 @@
       }
     },
     {
-      "import_name": "_import114",
+      "import_name": "_import115",
       "definition": {
         "Instance": {
           "interface": 10,
@@ -1787,7 +1803,7 @@
       }
     },
     {
-      "import_name": "_import115",
+      "import_name": "_import116",
       "definition": {
         "Instance": {
           "interface": 10,
@@ -1803,7 +1819,7 @@
       }
     },
     {
-      "import_name": "_import116",
+      "import_name": "_import117",
       "definition": {
         "Instance": {
           "interface": 10,
@@ -1819,7 +1835,7 @@
       }
     },
     {
-      "import_name": "_import117",
+      "import_name": "_import118",
       "definition": {
         "Instance": {
           "interface": 10,
@@ -1850,7 +1866,7 @@
       }
     },
     {
-      "import_name": "_import118",
+      "import_name": "_import119",
       "definition": {
         "Instance": {
           "interface": 11,
@@ -2106,7 +2122,7 @@
       }
     },
     {
-      "import_name": "_import136",
+      "import_name": "_import137",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2122,7 +2138,7 @@
       }
     },
     {
-      "import_name": "_import137",
+      "import_name": "_import138",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2138,7 +2154,7 @@
       }
     },
     {
-      "import_name": "_import138",
+      "import_name": "_import139",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2154,7 +2170,7 @@
       }
     },
     {
-      "import_name": "_import139",
+      "import_name": "_import140",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2170,7 +2186,7 @@
       }
     },
     {
-      "import_name": "_import140",
+      "import_name": "_import141",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2186,7 +2202,7 @@
       }
     },
     {
-      "import_name": "_import141",
+      "import_name": "_import142",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2202,7 +2218,7 @@
       }
     },
     {
-      "import_name": "_import142",
+      "import_name": "_import143",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2218,7 +2234,7 @@
       }
     },
     {
-      "import_name": "_import143",
+      "import_name": "_import144",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2234,7 +2250,7 @@
       }
     },
     {
-      "import_name": "_import144",
+      "import_name": "_import145",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2250,7 +2266,7 @@
       }
     },
     {
-      "import_name": "_import145",
+      "import_name": "_import146",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2266,7 +2282,7 @@
       }
     },
     {
-      "import_name": "_import146",
+      "import_name": "_import147",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2282,7 +2298,7 @@
       }
     },
     {
-      "import_name": "_import147",
+      "import_name": "_import148",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2298,7 +2314,7 @@
       }
     },
     {
-      "import_name": "_import148",
+      "import_name": "_import149",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2314,7 +2330,7 @@
       }
     },
     {
-      "import_name": "_import149",
+      "import_name": "_import150",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2330,7 +2346,7 @@
       }
     },
     {
-      "import_name": "_import150",
+      "import_name": "_import151",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2346,7 +2362,7 @@
       }
     },
     {
-      "import_name": "_import151",
+      "import_name": "_import152",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2362,7 +2378,7 @@
       }
     },
     {
-      "import_name": "_import152",
+      "import_name": "_import153",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2378,7 +2394,7 @@
       }
     },
     {
-      "import_name": "_import153",
+      "import_name": "_import154",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2394,7 +2410,7 @@
       }
     },
     {
-      "import_name": "_import154",
+      "import_name": "_import155",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2410,7 +2426,7 @@
       }
     },
     {
-      "import_name": "_import155",
+      "import_name": "_import156",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2426,7 +2442,7 @@
       }
     },
     {
-      "import_name": "_import156",
+      "import_name": "_import157",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2442,7 +2458,7 @@
       }
     },
     {
-      "import_name": "_import157",
+      "import_name": "_import158",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2458,7 +2474,7 @@
       }
     },
     {
-      "import_name": "_import158",
+      "import_name": "_import159",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2474,7 +2490,7 @@
       }
     },
     {
-      "import_name": "_import159",
+      "import_name": "_import160",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2490,7 +2506,7 @@
       }
     },
     {
-      "import_name": "_import160",
+      "import_name": "_import161",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2521,7 +2537,7 @@
       }
     },
     {
-      "import_name": "_import161",
+      "import_name": "_import162",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2537,7 +2553,7 @@
       }
     },
     {
-      "import_name": "_import163",
+      "import_name": "_import164",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2553,7 +2569,7 @@
       }
     },
     {
-      "import_name": "_import164",
+      "import_name": "_import165",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2569,7 +2585,7 @@
       }
     },
     {
-      "import_name": "_import165",
+      "import_name": "_import166",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2585,7 +2601,7 @@
       }
     },
     {
-      "import_name": "_import166",
+      "import_name": "_import167",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2601,7 +2617,7 @@
       }
     },
     {
-      "import_name": "_import167",
+      "import_name": "_import168",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2617,7 +2633,7 @@
       }
     },
     {
-      "import_name": "_import168",
+      "import_name": "_import169",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2633,7 +2649,7 @@
       }
     },
     {
-      "import_name": "_import169",
+      "import_name": "_import170",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2649,7 +2665,7 @@
       }
     },
     {
-      "import_name": "_import170",
+      "import_name": "_import171",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2665,7 +2681,7 @@
       }
     },
     {
-      "import_name": "_import171",
+      "import_name": "_import172",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2681,7 +2697,7 @@
       }
     },
     {
-      "import_name": "_import172",
+      "import_name": "_import173",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2697,7 +2713,7 @@
       }
     },
     {
-      "import_name": "_import173",
+      "import_name": "_import174",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2713,7 +2729,7 @@
       }
     },
     {
-      "import_name": "_import174",
+      "import_name": "_import175",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2729,7 +2745,7 @@
       }
     },
     {
-      "import_name": "_import175",
+      "import_name": "_import176",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2745,7 +2761,7 @@
       }
     },
     {
-      "import_name": "_import176",
+      "import_name": "_import177",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2761,7 +2777,7 @@
       }
     },
     {
-      "import_name": "_import177",
+      "import_name": "_import178",
       "definition": {
         "Instance": {
           "interface": 13,
@@ -2777,7 +2793,7 @@
       }
     },
     {
-      "import_name": "_import178",
+      "import_name": "_import179",
       "definition": {
         "Instance": {
           "interface": 14,
@@ -2793,7 +2809,7 @@
       }
     },
     {
-      "import_name": "_import179",
+      "import_name": "_import180",
       "definition": {
         "Instance": {
           "interface": 14,
@@ -2809,7 +2825,7 @@
       }
     },
     {
-      "import_name": "_import180",
+      "import_name": "_import181",
       "definition": {
         "Instance": {
           "interface": 15,
@@ -2825,7 +2841,7 @@
       }
     },
     {
-      "import_name": "_import181",
+      "import_name": "_import182",
       "definition": {
         "Instance": {
           "interface": 15,
@@ -2841,7 +2857,7 @@
       }
     },
     {
-      "import_name": "_import182",
+      "import_name": "_import183",
       "definition": {
         "Instance": {
           "interface": 16,
@@ -3947,7 +3963,21 @@
             ],
             "result": 22,
             "docs": {
-              "contents": "Compiles a plugin source directory through the trusted service."
+              "contents": "Compiles a plugin source directory through the trusted service.\nStandard worlds (the pinned bindings snapshot) never run witgen;\na non-standard world answers `denied` — the caller may then ask\n(humanOnly) and use `compile-custom`."
+            }
+          },
+          "compile-custom": {
+            "name": "compile-custom",
+            "kind": "freestanding",
+            "params": [
+              {
+                "name": "source-dir",
+                "type": "string"
+              }
+            ],
+            "result": 22,
+            "docs": {
+              "contents": "The consented rare path: compiles a NON-standard WIT world by\nrunning witgen. Refused (`unavailable`) unless the host launched\nwith --plugin-compile-allow-custom-wit; the caller must ask the\nhuman first (humanOnly) — the launch flag plus the ask are the\ndouble gate."
             }
           },
           "load": {

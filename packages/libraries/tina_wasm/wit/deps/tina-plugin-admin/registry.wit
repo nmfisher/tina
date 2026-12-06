@@ -39,7 +39,17 @@ interface registry {
   }
 
   /// Compiles a plugin source directory through the trusted service.
+  /// Standard worlds (the pinned bindings snapshot) never run witgen;
+  /// a non-standard world answers `denied` — the caller may then ask
+  /// (humanOnly) and use `compile-custom`.
   compile: func(source-dir: string) -> result<compile-outcome, error>;
+
+  /// The consented rare path: compiles a NON-standard WIT world by
+  /// running witgen. Refused (`unavailable`) unless the host launched
+  /// with --plugin-compile-allow-custom-wit; the caller must ask the
+  /// human first (humanOnly) — the launch flag plus the ask are the
+  /// double gate.
+  compile-custom: func(source-dir: string) -> result<compile-outcome, error>;
 
   /// Mounts [artifact] under [id]. [grants] are the canonical capability
   /// strings (plugin-registry design §2); the running host accepts exactly

@@ -30,7 +30,8 @@ import 'package:tina_plugin_registry/build_flow.dart'
         LocalConsentBook,
         LocalPluginBuild,
         PluginBuildException,
-        PluginBuildFlow;
+        PluginBuildFlow,
+        PluginCustomWorldRequired;
 
 import 'plugin_manager.dart';
 import 'prompt_bridge_types.dart';
@@ -41,11 +42,7 @@ import 'registry_port.dart';
 /// environment (the launcher passes the active plugin's origin, hash
 /// and build timestamp); null keeps status as it was.
 final class PluginArtifactOrigin {
-  const PluginArtifactOrigin({
-    required this.origin,
-    this.hash,
-    this.builtAt,
-  });
+  const PluginArtifactOrigin({required this.origin, this.hash, this.builtAt});
 
   /// 'local' (built with plugins build) or 'registry'.
   final String origin;
@@ -62,8 +59,8 @@ final class WasmPluginAdminPlugin extends AgentPlugin {
     this.consent,
     this.consentPrompt,
     this.registry,
-  })  : _manager = manager,
-        _terminal = terminal;
+  }) : _manager = manager,
+       _terminal = terminal;
 
   static const pluginId = 'tina/wasm-plugin-admin';
 
@@ -127,9 +124,48 @@ final class WasmPluginAdminPlugin extends AgentPlugin {
     if (registry != null && consentPrompt != null) {
       return _flow = PluginBuildFlow(
         buildArtifact: (sourcePath) async {
-          final build =
-              await _buildViaRegistry(registry, sourcePath);
+          final build = await _buildViaRegistry(registry, sourcePath);
           _lastMountedId = build.name;
+          return build;
+        },
+        customCompile: (sourcePath) async {
+          // A non-standard WIT world: witgen is the rare path, gated by
+          // the human's explicit answer here and the host's launch flag.
+          final approved = await consentPrompt(_customWorldBuild(sourcePath));
+          if (!approved) {
+            throw PluginBuildException(
+              'custom-world compile declined: witgen would run on a WIT '
+              'world outside the pinned standard world',
+            );
+          }
+          final RegistryCompile compiled;
+          try {
+            compiled = await registry.compileCustom(sourcePath);
+          } on PluginBuildViaRegistryException catch (error) {
+            throw PluginBuildException(error.toString());
+          }
+          final hash = compiled.sha256;
+          final name = _registryIdFor(sourcePath);
+          final build = LocalPluginBuild(
+            name: name,
+            version: 'local-${hash.substring(0, 12)}',
+            hash: hash,
+            componentPath: compiled.artifact,
+            builtAt: DateTime.now().toUtc(),
+            install: () async {
+              final outcome = await registry.load(
+                id: name,
+                artifact: compiled.artifact,
+                grants: const [],
+              );
+              if (outcome.failure case final failure?) {
+                throw PluginBuildException(
+                  'the host registry refused the mount ($failure)',
+                );
+              }
+            },
+          );
+          _lastMountedId = name;
           return build;
         },
         consent: _PortConsentBook(registry),
@@ -141,14 +177,11 @@ final class WasmPluginAdminPlugin extends AgentPlugin {
           final outcome = await registry.reload(id: id);
           _lastReload = switch (outcome.failure) {
             null => PromptBridgeResult<String>.ok(id),
-            final failure => PromptBridgeResult<String>.error(
-                switch (failure) {
-                  RegistryFailure.denied => PromptBridgeFailure.denied,
-                  RegistryFailure.unavailable =>
-                    PromptBridgeFailure.unavailable,
-                  RegistryFailure.failed => PromptBridgeFailure.failed,
-                },
-              ),
+            final failure => PromptBridgeResult<String>.error(switch (failure) {
+              RegistryFailure.denied => PromptBridgeFailure.denied,
+              RegistryFailure.unavailable => PromptBridgeFailure.unavailable,
+              RegistryFailure.failed => PromptBridgeFailure.failed,
+            }),
           };
         },
       );
@@ -184,6 +217,13 @@ final class WasmPluginAdminPlugin extends AgentPlugin {
     try {
       compiled = await registry.compile(sourcePath);
     } on PluginBuildViaRegistryException catch (error) {
+      if (error.label == RegistryFailure.denied.label) {
+        // The standard path refuses non-standard worlds; the flow may
+        // offer the consented custom-world compile.
+        throw PluginCustomWorldRequired(
+          'the source targets a non-standard WIT world',
+        );
+      }
       throw PluginBuildException(error.toString());
     }
     final hash = compiled.sha256;
@@ -203,17 +243,31 @@ final class WasmPluginAdminPlugin extends AgentPlugin {
         );
         if (outcome.failure case final failure?) {
           throw PluginBuildException(
-              'the host registry refused the mount ($failure)');
+            'the host registry refused the mount ($failure)',
+          );
         }
       },
     );
   }
 
+  /// The consent ask for the custom-world rare path: witgen runs on a
+  /// WIT world outside the pinned snapshot.
+  LocalPluginBuild _customWorldBuild(String sourcePath) => LocalPluginBuild(
+    name: _registryIdFor(sourcePath),
+    version: 'custom-wit',
+    hash: 'custom-world',
+    componentPath: sourcePath,
+    builtAt: DateTime.now().toUtc(),
+  );
+
   /// The registry id for a source dir: its basename, sanitized.
   String _registryIdFor(String sourcePath) {
     final trimmed = sourcePath.trim().replaceAll(RegExp(r'[/\\]+$'), '');
     final base = trimmed.split(RegExp(r'[/\\]')).last;
-    final sanitized = base.toLowerCase().replaceAll(RegExp(r'[^a-z0-9_-]+'), '-');
+    final sanitized = base.toLowerCase().replaceAll(
+      RegExp(r'[^a-z0-9_-]+'),
+      '-',
+    );
     return sanitized.isEmpty ? 'local-plugin' : sanitized;
   }
 
@@ -222,47 +276,45 @@ final class WasmPluginAdminPlugin extends AgentPlugin {
 
   @override
   List<ToolSchema> get tools => [
-        ToolSchema(
-          name: pluginBuildTool,
-          description: 'Build a plugin from its Dart source directory with '
-              'the local toolchain and install it into the plugin cache '
-              '(origin local). Consent is asked once per artifact hash; '
-              'when a plugin is attached the fresh artifact is reloaded '
-              'automatically. Not a general code-execution path: compiled '
-              'artifacts pass the unchanged capability/policy gate.',
-          inputSchema: const {
-            'type': 'object',
-            'properties': {
-              'source_dir': {
-                'type': 'string',
-                'description': 'path of the plugin source directory '
-                    '(the one containing bin/<name>.dart or bin/main.dart)',
-              },
-            },
-            'required': ['source_dir'],
+    ToolSchema(
+      name: pluginBuildTool,
+      description:
+          'Build a plugin from its Dart source directory with '
+          'the local toolchain and install it into the plugin cache '
+          '(origin local). Consent is asked once per artifact hash; '
+          'when a plugin is attached the fresh artifact is reloaded '
+          'automatically. Not a general code-execution path: compiled '
+          'artifacts pass the unchanged capability/policy gate.',
+      inputSchema: const {
+        'type': 'object',
+        'properties': {
+          'source_dir': {
+            'type': 'string',
+            'description':
+                'path of the plugin source directory '
+                '(the one containing bin/<name>.dart or bin/main.dart)',
           },
-        ),
-        ToolSchema(
-          name: pluginReloadTool,
-          description: 'Reload the attached plugin artifact: drop the live '
-              'lease and attach a fresh plugin instance. In-instance state '
-              'not written through the artifact\'s persistence is lost.',
-          inputSchema: const {
-            'type': 'object',
-            'properties': <String, Object>{},
-          },
-        ),
-        ToolSchema(
-          name: pluginStatusTool,
-          description: 'Report the attached plugin: plugin id, origin '
-              '(local or registry), artifact hash, build timestamp, lease '
-              'and lifecycle counters.',
-          inputSchema: const {
-            'type': 'object',
-            'properties': <String, Object>{},
-          },
-        ),
-      ];
+        },
+        'required': ['source_dir'],
+      },
+    ),
+    ToolSchema(
+      name: pluginReloadTool,
+      description:
+          'Reload the attached plugin artifact: drop the live '
+          'lease and attach a fresh plugin instance. In-instance state '
+          'not written through the artifact\'s persistence is lost.',
+      inputSchema: const {'type': 'object', 'properties': <String, Object>{}},
+    ),
+    ToolSchema(
+      name: pluginStatusTool,
+      description:
+          'Report the attached plugin: plugin id, origin '
+          '(local or registry), artifact hash, build timestamp, lease '
+          'and lifecycle counters.',
+      inputSchema: const {'type': 'object', 'properties': <String, Object>{}},
+    ),
+  ];
 
   /// The one capability section (commit 25): the tools exist, when to
   /// use them, consent once per artifact hash, the fresh-instance state
@@ -289,13 +341,16 @@ capability/policy gate like any other plugin.
   void mountOn(AgentLoop loop) {
     loop.registerContextExecutor(pluginBuildTool, _runBuild);
     loop.registerContextExecutor(
-        pluginReloadTool, (_, _) async => _runReload());
-    loop.registerContextExecutor(
-        pluginStatusTool, (_, _) => _runStatus());
+      pluginReloadTool,
+      (_, _) async => _runReload(),
+    );
+    loop.registerContextExecutor(pluginStatusTool, (_, _) => _runStatus());
   }
 
   Future<ToolResult> _runBuild(
-      Map<String, Object?> input, ToolExecutionContext context) async {
+    Map<String, Object?> input,
+    ToolExecutionContext context,
+  ) async {
     final source = input['source_dir'];
     if (source is! String || source.trim().isEmpty) {
       return ToolResult(
@@ -317,8 +372,10 @@ capability/policy gate like any other plugin.
     }
     final report = await flow.run(source.trim());
     if (report.failure != null) {
-      return ToolResult('plugin build failed: ${report.failure}',
-          isError: true);
+      return ToolResult(
+        'plugin build failed: ${report.failure}',
+        isError: true,
+      );
     }
     if (report.consentDeclined) {
       return ToolResult(
@@ -330,12 +387,14 @@ capability/policy gate like any other plugin.
     final build = report.build!;
     final lines = [
       'built ${build.name} ${build.version} (origin local, hash '
-      '${build.hash.substring(0, 12)}…, built '
-      '${build.builtAt.toUtc().toIso8601String()})',
+          '${build.hash.substring(0, 12)}…, built '
+          '${build.builtAt.toUtc().toIso8601String()})',
     ];
     if (!report.attached) {
-      lines.add('plugin not attached: the artifact is installed and mounts '
-          'on the next session (or /plugins reload when one is)');
+      lines.add(
+        'plugin not attached: the artifact is installed and mounts '
+        'on the next session (or /plugins reload when one is)',
+      );
     } else if (report.reloaded) {
       final registry = this.registry;
       if (registry != null) {
@@ -350,8 +409,8 @@ capability/policy gate like any other plugin.
           entry == null
               ? 'reload failed: the entry $id is not in the registry'
               : 'reloaded: fresh instance live in the host registry '
-                  '(plugin ${entry.pluginId}, generation '
-                  '${entry.generation})',
+                    '(plugin ${entry.pluginId}, generation '
+                    '${entry.generation})',
         );
       } else {
         final reload = _lastReload;
@@ -371,18 +430,23 @@ capability/policy gate like any other plugin.
 
   ToolResult _runReload() {
     if (!_manager.isOpen) {
-      return ToolResult('no wasm plugin attached; nothing to reload',
-          isError: true);
+      return ToolResult(
+        'no wasm plugin attached; nothing to reload',
+        isError: true,
+      );
     }
     return switch (_manager.reload()) {
       PromptBridgeOk(value: final lease) => ToolResult(
-          'plugin ${_manager.status().pluginId} reloaded: fresh store '
-          'attached (lease $lease, lifecycle='
-          '${_manager.status().lifecycle}, opens='
-          '${_manager.status().opens}, closes=${_manager.status().closes}, '
-          'reloads=${_manager.status().reloads})'),
-      PromptBridgeError(failure: final failure) =>
-        ToolResult('plugin reload failed: ${failure.name}', isError: true),
+        'plugin ${_manager.status().pluginId} reloaded: fresh store '
+        'attached (lease $lease, lifecycle='
+        '${_manager.status().lifecycle}, opens='
+        '${_manager.status().opens}, closes=${_manager.status().closes}, '
+        'reloads=${_manager.status().reloads})',
+      ),
+      PromptBridgeError(failure: final failure) => ToolResult(
+        'plugin reload failed: ${failure.name}',
+        isError: true,
+      ),
     };
   }
 
@@ -390,10 +454,10 @@ capability/policy gate like any other plugin.
     final status = _manager.status();
     final lines = [
       'plugin ${status.pluginId}: '
-      '${status.open ? 'open' : 'closed'} (lease ${_manager.lease ?? '-'})',
+          '${status.open ? 'open' : 'closed'} (lease ${_manager.lease ?? '-'})',
       'lifecycle=${status.lifecycle} opens=${status.opens} '
-      'closes=${status.closes} reloads=${status.reloads} '
-      'lastFailure=${status.lastFailure?.name ?? 'none'}',
+          'closes=${status.closes} reloads=${status.reloads} '
+          'lastFailure=${status.lastFailure?.name ?? 'none'}',
     ];
     final artifact = this.artifact;
     if (artifact != null) {
@@ -429,10 +493,12 @@ capability/policy gate like any other plugin.
   List<Command> get commands => [
     Command(
       name: 'plugins',
-      description: 'wasm plugin status; "reload" reattaches the plugin artifact',
-      complete: (prefix) async => const ['build', 'reload']
-          .where((word) => word.startsWith(prefix))
-          .toList(),
+      description:
+          'wasm plugin status; "reload" reattaches the plugin artifact',
+      complete: (prefix) async => const [
+        'build',
+        'reload',
+      ].where((word) => word.startsWith(prefix)).toList(),
       handler: (argument) async {
         switch (argument.trim().toLowerCase()) {
           case '' || 'status':
@@ -500,10 +566,8 @@ final class _PortConsentBook implements LocalConsentBook {
   final PluginRegistryPort _registry;
 
   @override
-  bool needsConsent(String hash) =>
-      !_registry.consented(artifactHash: hash);
+  bool needsConsent(String hash) => !_registry.consented(artifactHash: hash);
 
   @override
-  void remember(String hash) =>
-      _registry.rememberConsent(artifactHash: hash);
+  void remember(String hash) => _registry.rememberConsent(artifactHash: hash);
 }

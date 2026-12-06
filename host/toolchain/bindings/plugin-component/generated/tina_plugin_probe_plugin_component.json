@@ -1,0 +1,551 @@
+{
+  "imports": [
+    {
+      "import_name": "_import0",
+      "definition": {
+        "Instance": {
+          "interface": 2,
+          "function_name": "call"
+        }
+      },
+      "lower_options": {
+        "uses_memory": true,
+        "uses_strings": true,
+        "uses_realloc": true,
+        "is_async": false,
+        "uses_callback": false
+      }
+    },
+    {
+      "import_name": "_drop$6",
+      "definition": {
+        "ResourceDrop": {
+          "resource_type": 6
+        }
+      },
+      "lower_options": {
+        "uses_memory": false,
+        "uses_strings": false,
+        "uses_realloc": false,
+        "is_async": false,
+        "uses_callback": false
+      }
+    }
+  ],
+  "exports": [
+    {
+      "implements": 3,
+      "functions": {
+        "describe": {
+          "exported_name": "component_1",
+          "options": {
+            "uses_memory": true,
+            "uses_strings": true,
+            "uses_realloc": false,
+            "is_async": false,
+            "uses_callback": false,
+            "post_return": "component_1_postreturn"
+          },
+          "parameters": [],
+          "result": 8
+        },
+        "release-plugin": {
+          "exported_name": "component_2",
+          "options": {
+            "uses_memory": false,
+            "uses_strings": false,
+            "uses_realloc": false,
+            "is_async": false,
+            "uses_callback": false
+          },
+          "parameters": [],
+          "result": null
+        },
+        "run": {
+          "exported_name": "component_0",
+          "options": {
+            "uses_memory": true,
+            "uses_strings": true,
+            "uses_realloc": true,
+            "is_async": false,
+            "uses_callback": false,
+            "post_return": "component_0_postreturn"
+          },
+          "parameters": [
+            {
+              "name": "service",
+              "type": 10
+            },
+            {
+              "name": "input",
+              "type": "string"
+            }
+          ],
+          "result": 11
+        }
+      }
+    }
+  ],
+  "world": {
+    "worlds": [
+      {
+        "name": "engine",
+        "imports": {},
+        "exports": {
+          "interface-0": {
+            "interface": {
+              "id": 0
+            }
+          },
+          "interface-1": {
+            "interface": {
+              "id": 1
+            }
+          },
+          "interface-2": {
+            "interface": {
+              "id": 2
+            }
+          }
+        },
+        "package": 0,
+        "docs": {
+          "contents": "In the acyclic baseline the runner owns the call order. This world is\ndeliberately separate from the experimental reentrant composition."
+        }
+      },
+      {
+        "name": "plugin-component",
+        "imports": {
+          "interface-0": {
+            "interface": {
+              "id": 0
+            }
+          },
+          "interface-2": {
+            "interface": {
+              "id": 2
+            }
+          }
+        },
+        "exports": {
+          "interface-3": {
+            "interface": {
+              "id": 3
+            }
+          }
+        },
+        "package": 0,
+        "docs": {
+          "contents": "Compile a separate plugin component against the same engine-service WIT."
+        }
+      },
+      {
+        "name": "token-source",
+        "imports": {},
+        "exports": {
+          "interface-4": {
+            "interface": {
+              "id": 4
+            }
+          }
+        },
+        "package": 0
+      },
+      {
+        "name": "token-relay-component",
+        "imports": {
+          "interface-4": {
+            "interface": {
+              "id": 4
+            }
+          }
+        },
+        "exports": {
+          "interface-5": {
+            "interface": {
+              "id": 5
+            }
+          }
+        },
+        "package": 0
+      }
+    ],
+    "interfaces": [
+      {
+        "name": "service-types",
+        "types": {
+          "service": 0
+        },
+        "functions": {},
+        "docs": {
+          "contents": "Engine-owned service resource. The plugin receives a borrow for one call."
+        },
+        "package": 0
+      },
+      {
+        "name": "service-factory",
+        "types": {
+          "service": 1
+        },
+        "functions": {
+          "create": {
+            "name": "create",
+            "kind": "freestanding",
+            "params": [],
+            "result": 15
+          }
+        },
+        "docs": {
+          "contents": "Factory callable on the engine export. It is not part of the plugin's\nimport capability surface."
+        },
+        "package": 0
+      },
+      {
+        "name": "engine-service",
+        "types": {
+          "service": 2,
+          "service-error": 3
+        },
+        "functions": {
+          "call": {
+            "name": "call",
+            "kind": "freestanding",
+            "params": [
+              {
+                "name": "service",
+                "type": 4
+              },
+              {
+                "name": "request",
+                "type": "string"
+              }
+            ],
+            "result": 5
+          }
+        },
+        "package": 0
+      },
+      {
+        "name": "plugin",
+        "types": {
+          "service": 6,
+          "service-error": 7,
+          "descriptor": 8,
+          "plugin-error": 9
+        },
+        "functions": {
+          "run": {
+            "name": "run",
+            "kind": "freestanding",
+            "params": [
+              {
+                "name": "service",
+                "type": 10
+              },
+              {
+                "name": "input",
+                "type": "string"
+              }
+            ],
+            "result": 11
+          },
+          "describe": {
+            "name": "describe",
+            "kind": "freestanding",
+            "params": [],
+            "result": 8
+          },
+          "release-plugin": {
+            "name": "release-plugin",
+            "kind": "freestanding",
+            "params": [],
+            "docs": {
+              "contents": "Additive lifecycle member (v0.1.0 evolution): the host invokes this\nexactly once while draining an instance, before its Store is dropped.\nArtifacts built before this member exist unload with a host warning.\nIt takes nothing and returns nothing: teardown signalling only."
+            }
+          }
+        },
+        "docs": {
+          "contents": "Minimal lifecycle-shaped probe surface. This is not the production\nprojection of every AgentPlugin hook."
+        },
+        "package": 0
+      },
+      {
+        "name": "token-owner",
+        "types": {
+          "token": 12
+        },
+        "functions": {
+          "[constructor]token": {
+            "name": "[constructor]token",
+            "kind": {
+              "constructor": 12
+            },
+            "params": [
+              {
+                "name": "value",
+                "type": "u32"
+              }
+            ],
+            "result": 16
+          },
+          "inspect": {
+            "name": "inspect",
+            "kind": "freestanding",
+            "params": [
+              {
+                "name": "value",
+                "type": 13
+              }
+            ],
+            "result": "u32"
+          }
+        },
+        "docs": {
+          "contents": "Resource owner used by the guest-to-guest round-trip probe."
+        },
+        "package": 0
+      },
+      {
+        "name": "token-relay",
+        "types": {
+          "token": 14
+        },
+        "functions": {
+          "relay": {
+            "name": "relay",
+            "kind": "freestanding",
+            "params": [
+              {
+                "name": "value",
+                "type": 17
+              }
+            ],
+            "result": 17
+          }
+        },
+        "docs": {
+          "contents": "A separately compiled component imports the owner's resource type and\nreturns the same owned handle, exercising ownership transfer through the\nrunner's shared Store."
+        },
+        "package": 0
+      }
+    ],
+    "types": [
+      {
+        "name": "service",
+        "kind": "resource",
+        "owner": {
+          "interface": 0
+        }
+      },
+      {
+        "name": "service",
+        "kind": {
+          "type": 0
+        },
+        "owner": {
+          "interface": 1
+        }
+      },
+      {
+        "name": "service",
+        "kind": {
+          "type": 0
+        },
+        "owner": {
+          "interface": 2
+        }
+      },
+      {
+        "name": "service-error",
+        "kind": {
+          "variant": {
+            "cases": [
+              {
+                "name": "denied",
+                "type": null
+              },
+              {
+                "name": "unavailable",
+                "type": null
+              }
+            ]
+          }
+        },
+        "owner": {
+          "interface": 2
+        }
+      },
+      {
+        "name": null,
+        "kind": {
+          "handle": {
+            "borrow": 2
+          }
+        },
+        "owner": null
+      },
+      {
+        "name": null,
+        "kind": {
+          "result": {
+            "ok": "string",
+            "err": 3
+          }
+        },
+        "owner": null
+      },
+      {
+        "name": "service",
+        "kind": {
+          "type": 2
+        },
+        "owner": {
+          "interface": 3
+        }
+      },
+      {
+        "name": "service-error",
+        "kind": {
+          "type": 3
+        },
+        "owner": {
+          "interface": 3
+        }
+      },
+      {
+        "name": "descriptor",
+        "kind": {
+          "record": {
+            "fields": [
+              {
+                "name": "id",
+                "type": "string"
+              },
+              {
+                "name": "description",
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "owner": {
+          "interface": 3
+        }
+      },
+      {
+        "name": "plugin-error",
+        "kind": {
+          "variant": {
+            "cases": [
+              {
+                "name": "rejected",
+                "type": "string"
+              },
+              {
+                "name": "failed",
+                "type": "string"
+              },
+              {
+                "name": "service",
+                "type": 7
+              }
+            ]
+          }
+        },
+        "owner": {
+          "interface": 3
+        }
+      },
+      {
+        "name": null,
+        "kind": {
+          "handle": {
+            "borrow": 6
+          }
+        },
+        "owner": null
+      },
+      {
+        "name": null,
+        "kind": {
+          "result": {
+            "ok": "string",
+            "err": 9
+          }
+        },
+        "owner": null
+      },
+      {
+        "name": "token",
+        "kind": "resource",
+        "owner": {
+          "interface": 4
+        }
+      },
+      {
+        "name": null,
+        "kind": {
+          "handle": {
+            "borrow": 12
+          }
+        },
+        "owner": null
+      },
+      {
+        "name": "token",
+        "kind": {
+          "type": 12
+        },
+        "owner": {
+          "interface": 5
+        }
+      },
+      {
+        "name": null,
+        "kind": {
+          "handle": {
+            "own": 1
+          }
+        },
+        "owner": null
+      },
+      {
+        "name": null,
+        "kind": {
+          "handle": {
+            "own": 12
+          }
+        },
+        "owner": null
+      },
+      {
+        "name": null,
+        "kind": {
+          "handle": {
+            "own": 14
+          }
+        },
+        "owner": null
+      }
+    ],
+    "packages": [
+      {
+        "name": "tina:plugin-probe@0.1.0",
+        "interfaces": {
+          "service-types": 0,
+          "service-factory": 1,
+          "engine-service": 2,
+          "plugin": 3,
+          "token-owner": 4,
+          "token-relay": 5
+        },
+        "worlds": {
+          "engine": 0,
+          "plugin-component": 1,
+          "token-source": 2,
+          "token-relay-component": 3
+        }
+      }
+    ]
+  }
+}

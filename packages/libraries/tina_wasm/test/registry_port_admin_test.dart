@@ -22,8 +22,7 @@ import 'package:tina_wasm/src/registry_port.dart';
 
 final class _RecordingBridge implements PromptPluginHostBridge {
   @override
-  PromptBridgeResult<String> open() =>
-      PromptBridgeResult<String>.ok('lease-1');
+  PromptBridgeResult<String> open() => PromptBridgeResult<String>.ok('lease-1');
 
   @override
   Future<PromptBridgeResult<String>> onPrompt({
@@ -59,10 +58,15 @@ final class _FakeRegistryPort implements PluginRegistryPort {
   final consentedHashes = <String>{};
   var generationsById = <String, int>{};
   String? failCompileWith;
+  var failCompileAsCustomWorld = false;
+  var customCompiles = <String>[];
 
   @override
   Future<RegistryCompile> compile(String sourceDir) async {
     compiles.add(sourceDir);
+    if (failCompileAsCustomWorld) {
+      throw const PluginBuildViaRegistryException('denied');
+    }
     final failure = failCompileWith;
     if (failure != null) {
       throw PluginBuildViaRegistryException(failure);
@@ -71,6 +75,16 @@ final class _FakeRegistryPort implements PluginRegistryPort {
       artifact: '/host/builds/plugin.component.wasm',
       sha256:
           'ae459aacabcd6e3aaee06f0398c97be7e2e6f07e7188ef48867530f7f367fd92',
+    );
+  }
+
+  @override
+  Future<RegistryCompile> compileCustom(String sourceDir) async {
+    customCompiles.add(sourceDir);
+    return RegistryCompile(
+      artifact: '/host/builds/custom.component.wasm',
+      sha256:
+          '1eaeb1525905e86a8f3ec1f2db8d38929c192ab9a1406b41a0ea5818ea808c66',
     );
   }
 
@@ -100,16 +114,16 @@ final class _FakeRegistryPort implements PluginRegistryPort {
 
   @override
   Future<List<RegistryEntryStatus>> listPlugins() async => [
-        for (final entry in generationsById.entries)
-          RegistryEntryStatus(
-            id: entry.key,
-            pluginId: 'example/greet',
-            generation: entry.value,
-            open: true,
-            origin: 'local',
-            artifactHash: 'ae459aac',
-          ),
-      ];
+    for (final entry in generationsById.entries)
+      RegistryEntryStatus(
+        id: entry.key,
+        pluginId: 'example/greet',
+        generation: entry.value,
+        open: true,
+        origin: 'local',
+        artifactHash: 'ae459aac',
+      ),
+  ];
 
   @override
   bool consented({required String artifactHash}) =>
@@ -131,8 +145,10 @@ Future<List<String>> runToolCall(
   String id = 'u1',
 }) async {
   final provider = ScriptedProvider([
-    scriptedReply('',
-        calls: [ToolUseBlock(id: 't-$id', name: tool, input: input)]),
+    scriptedReply(
+      '',
+      calls: [ToolUseBlock(id: 't-$id', name: tool, input: input)],
+    ),
     scriptedReply('done'),
   ]);
   final loop = AgentLoop(provider: provider, plugins: [admin]);
@@ -177,14 +193,15 @@ void main() {
     // The mount IS the attach in the registry composition: the flow's
     // reload re-opens the mounted entry, and the generation the registry
     // reports (load = 1, reload = 2) lands in the tool result.
-    expect(contents.single,
-        contains('reloaded: fresh instance live in the host registry'));
+    expect(
+      contents.single,
+      contains('reloaded: fresh instance live in the host registry'),
+    );
     expect(contents.single, contains('generation 2'));
     expect(port.reloads, hasLength(1));
   });
 
-  test('a second build of the same hash does not re-ask consent',
-      () async {
+  test('a second build of the same hash does not re-ask consent', () async {
     final port = _FakeRegistryPort();
     var prompts = 0;
     final admin = WasmPluginAdminPlugin(
@@ -196,10 +213,12 @@ void main() {
         return true;
       },
     );
-    await runToolCall(admin, WasmPluginAdminPlugin.pluginBuildTool,
-        {'source_dir': '/workspaces/greet-plugin'}, id: 'u1');
-    await runToolCall(admin, WasmPluginAdminPlugin.pluginBuildTool,
-        {'source_dir': '/workspaces/greet-plugin'}, id: 'u2');
+    await runToolCall(admin, WasmPluginAdminPlugin.pluginBuildTool, {
+      'source_dir': '/workspaces/greet-plugin',
+    }, id: 'u1');
+    await runToolCall(admin, WasmPluginAdminPlugin.pluginBuildTool, {
+      'source_dir': '/workspaces/greet-plugin',
+    }, id: 'u2');
     expect(prompts, 1, reason: 'consent is once per artifact hash');
     expect(port.loads, hasLength(2));
   });
@@ -212,47 +231,103 @@ void main() {
       registry: port,
       consentPrompt: (_) async => false,
     );
-    final contents = await runToolCall(admin,
-        WasmPluginAdminPlugin.pluginBuildTool,
-        {'source_dir': '/workspaces/greet-plugin'});
+    final contents = await runToolCall(
+      admin,
+      WasmPluginAdminPlugin.pluginBuildTool,
+      {'source_dir': '/workspaces/greet-plugin'},
+    );
     expect(contents.single, contains('consent declined'));
     expect(port.loads, isEmpty);
     expect(port.reloads, isEmpty);
   });
 
-  test('a host-refused compile surfaces the variant, not a stack trace',
-      () async {
-    final port = _FakeRegistryPort()..failCompileWith = 'unavailable';
-    final admin = WasmPluginAdminPlugin(
-      manager: PluginManager(bridge: _RecordingBridge()),
-      terminal: _CaptureTerminal(),
-      registry: port,
-      consentPrompt: (_) async => true,
-    );
-    final contents = await runToolCall(admin,
+  test(
+    'a host-refused compile surfaces the variant, not a stack trace',
+    () async {
+      final port = _FakeRegistryPort()..failCompileWith = 'unavailable';
+      final admin = WasmPluginAdminPlugin(
+        manager: PluginManager(bridge: _RecordingBridge()),
+        terminal: _CaptureTerminal(),
+        registry: port,
+        consentPrompt: (_) async => true,
+      );
+      final contents = await runToolCall(
+        admin,
         WasmPluginAdminPlugin.pluginBuildTool,
-        {'source_dir': '/workspaces/greet-plugin'});
-    expect(contents.single, contains('unavailable'));
-    expect(port.loads, isEmpty);
-  });
+        {'source_dir': '/workspaces/greet-plugin'},
+      );
+      expect(contents.single, contains('unavailable'));
+      expect(port.loads, isEmpty);
+    },
+  );
 
-  test('plugin_status reports the host registry entries with generations',
-      () async {
-    final port = _FakeRegistryPort()..generationsById = {'greet-plugin': 2};
+  test(
+    'plugin_status reports the host registry entries with generations',
+    () async {
+      final port = _FakeRegistryPort()..generationsById = {'greet-plugin': 2};
+      final admin = WasmPluginAdminPlugin(
+        manager: PluginManager(bridge: _RecordingBridge()),
+        terminal: _CaptureTerminal(),
+        registry: port,
+        consentPrompt: (_) async => true,
+      );
+      final contents = await runToolCall(
+        admin,
+        WasmPluginAdminPlugin.pluginStatusTool,
+        {},
+      );
+      expect(contents.single, contains('registry[greet-plugin]'));
+      expect(contents.single, contains('example/greet'));
+      expect(contents.single, contains('generation 2'));
+    },
+  );
+
+  test('a non-standard WIT world asks once, then compiles via '
+      'compile-custom and mounts', () async {
+    final port = _FakeRegistryPort()..failCompileAsCustomWorld = true;
+    final asks = <String>[];
     final admin = WasmPluginAdminPlugin(
       manager: PluginManager(bridge: _RecordingBridge()),
       terminal: _CaptureTerminal(),
       registry: port,
-      consentPrompt: (_) async => true,
+      consentPrompt: (build) async {
+        asks.add('${build.name} ${build.version}');
+        return true;
+      },
     );
     final contents = await runToolCall(
       admin,
-      WasmPluginAdminPlugin.pluginStatusTool,
-      {},
+      WasmPluginAdminPlugin.pluginBuildTool,
+      {'source_dir': '/workspaces/custom-plugin'},
     );
-    expect(contents.single, contains('registry[greet-plugin]'));
-    expect(contents.single, contains('example/greet'));
-    expect(contents.single, contains('generation 2'));
+    // The standard path refused (custom world); TWO human asks ride the
+    // flow: the custom-world witgen ask, then the artifact-hash consent
+    // for what actually got built.
+    expect(port.compiles, ['/workspaces/custom-plugin']);
+    expect(port.customCompiles, ['/workspaces/custom-plugin']);
+    expect(asks, hasLength(2));
+    expect(asks.first, contains('custom-wit'));
+    expect(asks.last, contains('local-1eaeb1525905'));
+    expect(port.loads.single.id, 'custom-plugin');
+    expect(contents.single, contains('reloaded: fresh instance'));
+  });
+
+  test('declining the custom-world ask is a clean failure', () async {
+    final port = _FakeRegistryPort()..failCompileAsCustomWorld = true;
+    final admin = WasmPluginAdminPlugin(
+      manager: PluginManager(bridge: _RecordingBridge()),
+      terminal: _CaptureTerminal(),
+      registry: port,
+      consentPrompt: (_) async => false,
+    );
+    final contents = await runToolCall(
+      admin,
+      WasmPluginAdminPlugin.pluginBuildTool,
+      {'source_dir': '/workspaces/custom-plugin'},
+    );
+    expect(contents.single, contains('custom-world compile declined'));
+    expect(port.customCompiles, isEmpty);
+    expect(port.loads, isEmpty);
   });
 
   test('without a registry port the build tool reports the honest '
@@ -261,9 +336,11 @@ void main() {
       manager: PluginManager(bridge: _RecordingBridge()),
       terminal: _CaptureTerminal(),
     );
-    final contents = await runToolCall(admin,
-        WasmPluginAdminPlugin.pluginBuildTool,
-        {'source_dir': '/workspaces/greet-plugin'});
+    final contents = await runToolCall(
+      admin,
+      WasmPluginAdminPlugin.pluginBuildTool,
+      {'source_dir': '/workspaces/greet-plugin'},
+    );
     expect(
       contents.single,
       contains('/plugins build /workspaces/greet-plugin'),

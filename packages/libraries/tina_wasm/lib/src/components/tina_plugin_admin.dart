@@ -29,7 +29,19 @@ final class RegistryErrorFailed extends RegistryError {
 /// data — plugin-supplied hook code never executes on the build machine.
 abstract interface class Registry {
   /// Compiles a plugin source directory through the trusted service.
+  /// Standard worlds (the pinned bindings snapshot) never run witgen;
+  /// a non-standard world answers `denied` — the caller may then ask
+  /// (humanOnly) and use `compile-custom`.
   i0.Result<({String artifact, String sha256}), RegistryError> compile({
+    required String sourceDir,
+  });
+
+  /// The consented rare path: compiles a NON-standard WIT world by
+  /// running witgen. Refused (`unavailable`) unless the host launched
+  /// with --plugin-compile-allow-custom-wit; the caller must ask the
+  /// human first (humanOnly) — the launch flag plus the ask are the
+  /// double gate.
+  i0.Result<({String artifact, String sha256}), RegistryError> compileCustom({
     required String sourceDir,
   });
 

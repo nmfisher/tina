@@ -248,6 +248,11 @@ pub struct GuestFlags {
     pub plugin_compile_dart_sdk: Option<std::path::PathBuf>,
     pub plugin_compile_wasm_home: Option<std::path::PathBuf>,
     pub plugin_compile_work: Option<std::path::PathBuf>,
+
+    /// The consented rare path (`--plugin-compile-allow-custom-wit`):
+    /// non-standard WIT worlds may run witgen. Off by default; the engine
+    /// additionally asks humanOnly before calling compile-custom.
+    pub plugin_compile_allow_custom_wit: bool,
 }
 
 /// Parses the shared session flags. `--engine=` and positional paths are
@@ -309,6 +314,8 @@ pub fn parse_flags(args: impl Iterator<Item = String>) -> Result<GuestFlags> {
                 "--plugin-compile-wasm-home given more than once"
             );
             flags.plugin_compile_wasm_home = Some(path.into());
+        } else if arg == "--plugin-compile-allow-custom-wit" {
+            flags.plugin_compile_allow_custom_wit = true;
         } else if let Some(path) = arg.strip_prefix("--plugin-compile-work=") {
             wasmtime::ensure!(
                 flags.plugin_compile_work.is_none(),
@@ -680,6 +687,15 @@ pub(crate) fn prepare(
                     wasm_home: wasm_home.clone(),
                     work_root: work_root.join("build"),
                     step_timeout: crate::compile_service::DEFAULT_STEP_TIMEOUT,
+                    // Pre-generated bindings ride with the host checkout
+                    // (toolchain/bindings/plugin-component); when the
+                    // engine compiles against the world snapshot they pin,
+                    // witgen leaves the runtime path.
+                    bindings_dir: Some(
+                        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                            .join("toolchain/bindings/plugin-component"),
+                    ),
+                    allow_custom_wit: flags.plugin_compile_allow_custom_wit,
                 })
             }
             _ => None,
@@ -1053,6 +1069,52 @@ pub(crate) fn build_linker(
                 })
             },
         )?;
+        {
+            let admin = plugin_admin.clone();
+            registry_linker.func_new_concurrent(
+                "compile-custom",
+                move |_accessor, _ty, params, results| {
+                    let parsed = (|| -> Result<String> {
+                        wasmtime::ensure!(
+                            params.len() == 1 && results.len() == 1,
+                            "unexpected registry.compile-custom signature"
+                        );
+                        let Val::String(source_dir) = &params[0] else {
+                            wasmtime::bail!("source-dir is not a string");
+                        };
+                        Ok(source_dir.clone())
+                    })();
+                    let admin = admin.clone();
+                    Box::pin(async move {
+                        let outcome = tokio::task::spawn_blocking(move || {
+                            let source_dir = parsed.map_err(|error| {
+                                eprintln!(
+                                    "tina-wasm-host: registry.compile-custom: {error}"
+                                );
+                                crate::plugin_registry_admin::RegistryError::Failed
+                            })?;
+                            admin.compile_custom(std::path::Path::new(&source_dir))
+                        })
+                        .await
+                        .map_err(|_| plugin_admin_join_failure())
+                        .and_then(|joined| joined);
+                        results[0] = match outcome {
+                            Ok(outcome) => Val::Result(Ok(Some(Box::new(Val::Record(vec![
+                                (
+                                    "artifact".into(),
+                                    Val::String(
+                                        outcome.artifact.to_string_lossy().into_owned(),
+                                    ),
+                                ),
+                                ("sha256".into(), Val::String(outcome.sha256)),
+                            ]))))),
+                            Err(error) => registry_error_val(error),
+                        };
+                        Ok(())
+                    })
+                },
+            )?;
+        }
         for name in ["load", "reload", "unload"] {
             let admin = plugin_admin.clone();
             let hook_name = name.to_owned();

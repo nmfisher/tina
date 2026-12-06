@@ -22,11 +22,26 @@ final class WitPluginRegistryPort implements PluginRegistryPort {
     final result = await _registry.compile(sourceDir: sourceDir);
     return switch (result) {
       OkResult(value: final value) => RegistryCompile(
-          artifact: value.artifact,
-          sha256: value.sha256,
-        ),
+        artifact: value.artifact,
+        sha256: value.sha256,
+      ),
       ErrorResult(value: final error) => throw PluginBuildViaRegistryException(
-          registryFailureFromWit(error).label),
+        registryFailureFromWit(error).label,
+      ),
+    };
+  }
+
+  @override
+  Future<RegistryCompile> compileCustom(String sourceDir) async {
+    final result = await _registry.compileCustom(sourceDir: sourceDir);
+    return switch (result) {
+      OkResult(value: final value) => RegistryCompile(
+        artifact: value.artifact,
+        sha256: value.sha256,
+      ),
+      ErrorResult(value: final error) => throw PluginBuildViaRegistryException(
+        registryFailureFromWit(error).label,
+      ),
     };
   }
 
@@ -36,8 +51,11 @@ final class WitPluginRegistryPort implements PluginRegistryPort {
     required String artifact,
     required List<String> grants,
   }) async {
-    final result =
-        await _registry.load(id: id, artifact: artifact, grants: grants);
+    final result = await _registry.load(
+      id: id,
+      artifact: artifact,
+      grants: grants,
+    );
     return _outcome(result);
   }
 
@@ -56,16 +74,16 @@ final class WitPluginRegistryPort implements PluginRegistryPort {
     final result = await _registry.listPlugins();
     return switch (result) {
       OkResult(value: final entries) => [
-          for (final entry in entries)
-            RegistryEntryStatus(
-              id: entry.id,
-              pluginId: entry.pluginId,
-              generation: entry.generation,
-              open: entry.open,
-              origin: entry.origin,
-              artifactHash: entry.artifactHash,
-            ),
-        ],
+        for (final entry in entries)
+          RegistryEntryStatus(
+            id: entry.id,
+            pluginId: entry.pluginId,
+            generation: entry.generation,
+            open: entry.open,
+            origin: entry.origin,
+            artifactHash: entry.artifactHash,
+          ),
+      ],
       ErrorResult() => const [],
     };
   }
@@ -81,8 +99,9 @@ final class WitPluginRegistryPort implements PluginRegistryPort {
   RegistryOutcome _outcome(Result<void, wit.RegistryError> result) =>
       switch (result) {
         OkResult() => const RegistryOutcome.ok(),
-        ErrorResult(value: final error) =>
-          RegistryOutcome.failed(registryFailureFromWit(error)),
+        ErrorResult(value: final error) => RegistryOutcome.failed(
+          registryFailureFromWit(error),
+        ),
       };
 }
 

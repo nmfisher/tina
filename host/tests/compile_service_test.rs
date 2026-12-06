@@ -7,6 +7,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use sha2::{Digest, Sha256};
 use tina_wasm_host::compile_service::{
     bindgen_asset_name, native_assets_manifest, CompileService, CompileServiceConfig,
 };
@@ -180,15 +181,41 @@ fn service(root: &Path) -> CompileService {
     service_with_timeout(root, std::time::Duration::from_secs(10))
 }
 
+/// sha256 (hex) of [data], matching the service's pin computation.
+fn sha256_hex(data: &[u8]) -> String {
+    let digest = Sha256::digest(data);
+    digest.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// The fake bindings fixture: generated/ with the bindings, and a
+/// world.sha256 pin matching the fake plugin's wit/plugin.wit content.
+fn fake_bindings(root: &Path, wit_bytes: &[u8]) -> PathBuf {
+    let dir = root.join("toolchain/bindings/plugin-component");
+    std::fs::create_dir_all(dir.join("generated")).expect("bindings dir");
+    std::fs::write(dir.join("generated/plugin_bindings.dart"), "// bindings")
+        .expect("bindings dart");
+    std::fs::write(dir.join("generated/plugin_abi.json"), "{}").expect("bindings json");
+    std::fs::write(dir.join("tina_plugin_probe_plugin_component.json"), "{}")
+        .expect("abi json");
+    std::fs::write(dir.join("world.sha256"), format!("{}\n", sha256_hex(wit_bytes)))
+        .expect("pin");
+    dir
+}
+
 fn service_with_timeout(root: &Path, timeout: std::time::Duration) -> CompileService {
     let wasm_home = root.join("wasm.dart");
     std::fs::create_dir_all(&wasm_home).expect("wasm home");
     fake_wasm_tools(root, &wasm_home);
+    // The standard path: bindings pinned to the fake plugin's WIT bytes.
+    let wit = std::fs::read(root.join("plugin/wit/plugin.wit")).expect("fake wit");
+    let bindings_dir = fake_bindings(root, &wit);
     CompileService::new(CompileServiceConfig {
         dart_sdk: fake_sdk(root),
         wasm_home,
         work_root: root.join("work"),
         step_timeout: timeout,
+        bindings_dir: Some(bindings_dir),
+        allow_custom_wit: false,
     })
 }
 
@@ -199,8 +226,8 @@ fn read_invocations(root: &Path) -> String {
 #[test]
 fn compiles_through_the_trusted_pipeline_and_never_runs_plugin_hooks() {
     let root = scratch("trusted");
-    let service = service(&root);
     let source = plugin_source(&root);
+    let service = service(&root);
     let output = root.join("out/greet.component.wasm");
     std::fs::create_dir_all(output.parent().expect("out parent")).expect("out dir");
 
@@ -222,12 +249,14 @@ fn compiles_through_the_trusted_pipeline_and_never_runs_plugin_hooks() {
         outcome
             .steps
             .iter()
-            .any(|line| line.starts_with("witgen:")),
+            .any(|line| line.starts_with("componentize:")),
         "per-step timings recorded: {:?}",
         outcome.steps
     );
     let steps = outcome.steps.join(",");
-    for expected in ["pub-get", "witgen", "dart2wasm", "componentize", "stamp-abi:"] {
+    // No witgen step: the standard world stages the pre-generated
+    // bindings instead.
+    for expected in ["pub-get", "dart2wasm", "componentize", "stamp-abi:"] {
         assert!(
             steps.contains(expected),
             "step {expected} missing from {steps}"
@@ -245,7 +274,9 @@ fn compiles_through_the_trusted_pipeline_and_never_runs_plugin_hooks() {
         !log.contains("hook/"),
         "no invocation may reference the plugin's hook dir: {log}"
     );
-    assert!(log.contains("witgen"), "witgen ran: {log}");
+    // witgen must NOT run: the standard world stages pre-generated
+    // bindings (the standard-path pipeline has no bindgen step at all).
+    assert!(!log.contains("witgen"), "no witgen on the standard path: {log}");
     assert!(log.contains("componentize"), "componentize ran: {log}");
     assert!(
         log.contains("dartaotruntime"),
@@ -258,6 +289,7 @@ fn compiles_through_the_trusted_pipeline_and_never_runs_plugin_hooks() {
 #[test]
 fn a_hanging_subprocess_is_killed_at_the_step_budget() {
     let root = scratch("timeout");
+    let _source = plugin_source(&root);
     let service = service_with_timeout(&root, std::time::Duration::from_millis(1500));
     // Replace the fake dart with one that sleeps forever on `pub get`.
     let dart = root.join("sdk/bin/dart");
@@ -288,9 +320,9 @@ fn a_hanging_subprocess_is_killed_at_the_step_budget() {
 #[test]
 fn a_missing_subprocess_fails_that_step_with_output() {
     let root = scratch("missing");
+    let source = plugin_source(&root);
     let service = service(&root);
     std::fs::remove_file(root.join("sdk/bin/dart")).expect("removed dart");
-    let source = plugin_source(&root);
     let output = root.join("out/greet.component.wasm");
     std::fs::create_dir_all(output.parent().expect("out parent")).expect("out dir");
     let failure = service
@@ -447,8 +479,8 @@ fn the_service_pipelines_the_rust_stamp_not_a_dart_stamper() {
     // --no-stamp-abi and the produced artifact must carry the stamp (the
     // Rust writer appended it — the fake componentize never stamps).
     let root = scratch("rust-stamp");
-    let service = service(&root);
     let source = plugin_source(&root);
+    let service = service(&root);
     let output = root.join("out/greet.component.wasm");
     std::fs::create_dir_all(output.parent().expect("out parent")).expect("out dir");
 
@@ -464,6 +496,17 @@ fn the_service_pipelines_the_rust_stamp_not_a_dart_stamper() {
         !log.contains("wasm_tools stamp-abi"),
         "no Dart stamp subprocess: {log}"
     );
+    // Standard world: witgen never runs — the pre-generated bindings are
+    // staged instead.
+    assert!(
+        !log.contains("witgen"),
+        "witgen must not run for standard-world plugins: {log}"
+    );
+    let staged = std::fs::read_to_string(
+        root.join("work/package/lib/src/generated/plugin_bindings.dart"),
+    )
+    .expect("staged bindings");
+    assert_eq!(staged, "// bindings");
     let bytes = std::fs::read(&outcome.artifact).expect("artifact");
     // Minimal wasm module + the 24-byte Rust stamp:
     // [0, payload=22, name=17, "tina.embedder-abi", 1,0,0,0].
@@ -474,4 +517,83 @@ fn the_service_pipelines_the_rust_stamp_not_a_dart_stamper() {
     expected.extend_from_slice(&[1, 0, 0, 0]);
     assert_eq!(stamp, &expected, "the Rust stamp rides the artifact");
     std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn a_custom_wit_world_is_refused_without_the_launch_flag() {
+    let root = scratch("custom-refused");
+    let source = plugin_source(&root);
+    let service = service(&root); // pins the standard fake world
+    // A WIT world that does NOT match the pinned snapshot.
+    std::fs::write(
+        source.join("wit/plugin.wit"),
+        "package tina:other@0.1.0; // custom world",
+    )
+    .expect("custom wit");
+    let output = root.join("out/custom.component.wasm");
+    std::fs::create_dir_all(output.parent().expect("out parent")).expect("out dir");
+    let failure = service
+        .compile(&source, "bin/greet.dart", &output)
+        .expect_err("a custom world must refuse on the standard path");
+    assert_eq!(failure.step, "witgen");
+    assert!(
+        failure.detail.contains("compile-custom"),
+        "the refusal names the consented path: {}",
+        failure.detail
+    );
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn a_custom_wit_world_runs_witgen_only_with_the_flag() {
+    let root = scratch("custom-allowed");
+    let source = plugin_source(&root);
+    let service = service(&root); // pins the standard fake world
+    std::fs::write(
+        source.join("wit/plugin.wit"),
+        "package tina:other@0.1.0; // custom world",
+    )
+    .expect("custom wit");
+    let _ = (&service, &source);
+    let wasm_home = root.join("wasm.dart");
+    std::fs::create_dir_all(&wasm_home).expect("wasm home");
+    fake_wasm_tools(&root, &wasm_home);
+    let service = CompileService::new(CompileServiceConfig {
+        dart_sdk: fake_sdk(&root),
+        wasm_home,
+        work_root: root.join("work"),
+        step_timeout: std::time::Duration::from_secs(10),
+        bindings_dir: Some(root.join("toolchain/bindings/plugin-component")),
+        allow_custom_wit: true,
+    });
+    let output = root.join("out/custom.component.wasm");
+    std::fs::create_dir_all(output.parent().expect("out parent")).expect("out dir");
+    let outcome = service
+        .compile(&source, "bin/greet.dart", &output)
+        .expect("the consented custom path compiles");
+    let log = read_invocations(&root);
+    assert!(log.contains("witgen"), "the rare path runs witgen: {log}");
+    // The generated ABI json flows into componentize.
+    assert!(outcome.steps.iter().any(|line| line.starts_with("componentize:")));
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// The version guard: the committed pre-generated bindings must pin the
+/// CURRENT standard world — changing plugin_probe/plugin.wit without
+/// regenerating fails here.
+#[test]
+fn the_committed_bindings_pin_the_current_standard_world() {
+    let source_wit =
+        include_bytes!("../testdata/plugin_probe/plugin.wit");
+    let pin = include_str!("../toolchain/bindings/plugin-component/world.sha256");
+    assert_eq!(
+        sha256_hex(source_wit),
+        pin.trim(),
+        "the bindings snapshot is stale: regenerate host/toolchain/bindings"
+    );
+    // The bindings and ABI json exist beside the pin.
+    let manifest = include_bytes!(
+        "../toolchain/bindings/plugin-component/generated/tina_plugin_probe_plugin_component.json"
+    );
+    assert!(!manifest.is_empty());
 }
