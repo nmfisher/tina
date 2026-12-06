@@ -5,8 +5,9 @@
 /// artifact without restarting the engine.
 ///
 /// The agent surface (commit 25) contributes the same lifecycle to the
-/// loop as three tools — `plugin_build`, `plugin_reload`,
-/// `plugin_status` — plus one prompt section describing them. The build
+/// loop as five tools — `plugin_build`, `plugin_reload`, `plugin_status`
+/// and the registry-backed `plugin_load`/`plugin_unload` — plus one
+/// prompt section describing them. The build
 /// tool runs the shared commit-24 [PluginBuildFlow] (the same
 /// implementation the TUI's `/plugins build` command drives; one
 /// implementation, two surfaces) when the composition supplies its
@@ -343,6 +344,46 @@ final class WasmPluginAdminPlugin extends AgentPlugin {
           'and lifecycle counters.',
       inputSchema: const {'type': 'object', 'properties': <String, Object>{}},
     ),
+    ToolSchema(
+      name: pluginLoadTool,
+      description:
+          'Mount a built artifact in the host\'s dynamic registry: '
+          'plugin_load(id, artifact) installs no grants — the '
+          'capability gate stays exactly as for any other plugin. The '
+          'plugin\'s prompt sections ride the next turn.',
+      inputSchema: const {
+        'type': 'object',
+        'properties': {
+          'id': {
+            'type': 'string',
+            'description': 'the registry id to mount the artifact under',
+          },
+          'artifact': {
+            'type': 'string',
+            'description':
+                'path of the compiled component the host build wrote',
+          },
+        },
+        'required': ['id', 'artifact'],
+      },
+    ),
+    ToolSchema(
+      name: pluginUnloadTool,
+      description:
+          'Drop a registry entry: plugin_unload(id) runs the plugin\'s '
+          'release-plugin lifecycle and retires the entry, so its '
+          'prompt sections stop riding turns.',
+      inputSchema: const {
+        'type': 'object',
+        'properties': {
+          'id': {
+            'type': 'string',
+            'description': 'the registry id to unload',
+          },
+        },
+        'required': ['id'],
+      },
+    ),
   ];
 
   /// The one capability section (commit 25): the tools exist, when to
@@ -356,57 +397,62 @@ plugin_status(). Use them when the user asks to add or update a plugin, or
 after editing a plugin's source. plugin_build compiles plugin source and
 installs it (origin local); consent is asked once per artifact hash.
 plugin_reload attaches a fresh plugin instance — in-instance state not
-written through the artifact's persistence is lost. Building plugins is
+written through the artifact's persistence is lost. When a host registry
+is mounted, plugin_load(id, artifact) mounts a built artifact and
+plugin_unload(id) drops it (release-plugin runs). Building plugins is
 not a general code-execution path: compiled artifacts pass the unchanged
 capability/policy gate like any other plugin.
 </plugin-lifecycle>''';
 
   /// The prompt sections the last onPrompt added (test surface; the
-  /// async plugin routing lands after onPrompt returns).
+  /// registry routing completes inside onPrompt — the loop awaits it).
   final lastPromptSections = <String>[];
 
   List<String> lastPromptSectionsForTest() => lastPromptSections;
 
   @override
-  void onPrompt(TurnContext c) {
+  Future<void> onPrompt(TurnContext c) async {
     c.promptSections.add(pluginLifecycleSection);
     // Loaded plugins run on turns: every mounted registry entry gets its
     // prompt hook called (host-mediated into the plugin's own Store) and
     // the section lands in the turn. Failures degrade to a status line —
     // a broken plugin must not take the session down.
+    //
+    // Awaited, not fire-and-forget: the loop assembles the prompt only
+    // after onPrompt returns, so a fire-and-forget ride could land its
+    // sections a turn late — or never, if the future raced the turn's
+    // teardown.
     final registry = this.registry;
     if (registry == null) return;
     final sessionId = c.input.id;
     // The engine context does not carry the live model name; the host
     // frame records what it can (an empty model degrades gracefully).
     const model = '';
-    unawaited(() async {
-      try {
-        final entries = await registry.listPlugins();
-        for (final entry in entries.where((entry) => entry.open)) {
-          try {
-            final section = await registry.prompt(
-              id: entry.id,
-              sessionId: sessionId,
-              model: model,
-            );
-            if (section.isNotEmpty) {
-              final wrapped =
-                  '<plugin ${entry.pluginId} generation ${entry.generation}>\n'
-                  '$section\n</plugin ${entry.pluginId}>';
-              c.promptSections.add(wrapped);
-              lastPromptSections.add(wrapped);
-            }
-          } on PluginBuildViaRegistryException catch (error) {
-            c.promptSections.add(
-              '<plugin ${entry.pluginId} error>${error.label}</plugin>',
-            );
+    try {
+      final entries = await registry.listPlugins();
+      for (final entry in entries.where((entry) => entry.open)) {
+        try {
+          final section = await registry.prompt(
+            id: entry.id,
+            sessionId: sessionId,
+            model: model,
+          );
+          if (section.isNotEmpty) {
+            final wrapped =
+                '<plugin ${entry.pluginId} generation ${entry.generation}>\n'
+                '$section\n</plugin ${entry.pluginId}>';
+            c.promptSections.add(wrapped);
+            lastPromptSections.add(wrapped);
           }
+        } on PluginBuildViaRegistryException catch (error) {
+          c.promptSections.add(
+            '<plugin ${entry.pluginId} error>${error.label}</plugin>',
+          );
         }
-      } on Object catch (_) {
-        // Registry unreachable: turns continue without plugin sections.
       }
-    }());
+    } on Object catch (_) {
+      // Registry unreachable: turns continue without plugin sections.
+    }
   }
 
   @override

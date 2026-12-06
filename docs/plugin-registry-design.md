@@ -456,8 +456,9 @@ compiled locally — no in-binary compiler, no registry round-trip.
   builds install without reloading. No background watcher, no polling:
   explicit build-then-reload only.
 - **Agent surface (commit 25)**: the same lifecycle is contributed to
-  the loop by the wasm-plugin-admin plugin as three tools —
-  `plugin_build(source_dir)`, `plugin_reload()`, `plugin_status()` —
+  the loop by the wasm-plugin-admin plugin as five tools —
+  `plugin_build(source_dir)`, `plugin_reload()`, `plugin_status()`, and
+  the registry-backed `plugin_load(id, artifact)` / `plugin_unload(id)` —
   plus one prompt section describing them (the tools exist, consent is
   once per artifact hash, a reload is a fresh instance, and building is
   not a general code-execution path: artifacts pass the unchanged
