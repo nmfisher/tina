@@ -199,24 +199,16 @@ impl MultiPluginRegistry {
         self.consent.consented(hash)
     }
 
-    /// Whether a grants list is fully known to this host (the admission
-    /// predicate `load` enforces). The engine's consent flow calls this
-    /// BEFORE asking the human, so the ask reflects the real requested
-    /// grants and unknown ids fail closed without a prompt.
+    /// Whether a grants list is fully admissible to this host (the
+    /// predicate the engine's consent flow calls BEFORE asking the
+    /// human). True means every string is enforced or declared here; a
+    /// refused string (including the §2 surfaces without enforcement
+    /// plumbing) answers false, so the ask never promises a capability
+    /// the host would then refuse at load.
     pub fn grants_are_known(&self, grants: &[String]) -> bool {
-        grants.iter().all(|grant| {
-            grant == ACCEPTED_GRANT
-                || grant == NETWORK_GRANT
-                || (grant.starts_with(FILESYSTEM_GRANT_PREFIX)
-                    && grant.len() > FILESYSTEM_GRANT_PREFIX.len())
-                || (grant.starts_with(SESSION_STORE_GRANT_PREFIX)
-                    && {
-                        let tier = &grant[SESSION_STORE_GRANT_PREFIX.len()..];
-                        tier == "access=redacted-read" || tier == "access=read"
-                    })
-                || grant == "engine-service-import"
-                || grant == "engine-service-call"
-        })
+        grants
+            .iter()
+            .all(|grant| grant_admission(grant) != GrantAdmission::Refused)
     }
 
     pub fn remember_consent(&self, hash: &str) {
