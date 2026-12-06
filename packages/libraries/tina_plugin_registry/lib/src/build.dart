@@ -52,8 +52,7 @@ String? locateDart({Map<String, String>? environment}) {
   for (final dir in path.split(Platform.pathSeparator)) {
     if (dir.isEmpty) continue;
     for (final name in const ['dart', 'dart.exe']) {
-      final candidate = File(
-          '$dir${Platform.pathSeparator}$name');
+      final candidate = File('$dir${Platform.pathSeparator}$name');
       if (candidate.existsSync()) return candidate.path;
     }
   }
@@ -71,8 +70,7 @@ String? locateWasmHome({Map<String, String>? environment}) {
   }
   final home = env['HOME'] ?? env['USERPROFILE'];
   if (home == null || home.isEmpty) return null;
-  final candidate =
-      '$home${Platform.pathSeparator}wasm.dart';
+  final candidate = '$home${Platform.pathSeparator}wasm.dart';
   return Directory(candidate).existsSync() ? candidate : null;
 }
 
@@ -113,8 +111,7 @@ PluginCompiler trustedWasmCompiler({
           'no plugin entry point in ${source.path}: expected '
           'bin/<name>.dart (or bin/main.dart)');
     }
-    final wit = File(
-        '${source.path}${Platform.pathSeparator}wit'
+    final wit = File('${source.path}${Platform.pathSeparator}wit'
         '${Platform.pathSeparator}plugin.wit');
     if (!wit.existsSync()) {
       throw PluginBuildException(
@@ -123,10 +120,9 @@ PluginCompiler trustedWasmCompiler({
     }
     final work = Directory.systemTemp.createTempSync('tina-plugin-build-');
     try {
-      Future<ProcessResult> runTool(
-          String step, List<String> arguments) async {
-        final result = await Process.run(dart, arguments,
-            workingDirectory: work.path);
+      Future<ProcessResult> runTool(String step, List<String> arguments) async {
+        final result =
+            await Process.run(dart, arguments, workingDirectory: work.path);
         if (result.exitCode != 0) {
           throw PluginBuildException(
               'plugin compilation failed at $step (exit ${result.exitCode})',
@@ -148,8 +144,7 @@ PluginCompiler trustedWasmCompiler({
               '  wasm_tools:\n'
               '    path: $home${Platform.pathSeparator}pkg'
               '${Platform.pathSeparator}wasm_tools\n');
-      final packageConfig =
-          '${work.path}${Platform.pathSeparator}.dart_tool'
+      final packageConfig = '${work.path}${Platform.pathSeparator}.dart_tool'
           '${Platform.pathSeparator}package_config.json';
       await runTool(
         'pub get',
@@ -170,8 +165,8 @@ PluginCompiler trustedWasmCompiler({
         '--world',
         'plugin-component',
       ]);
-      final generated = Directory(
-          '${work.path}${Platform.pathSeparator}generated');
+      final generated =
+          Directory('${work.path}${Platform.pathSeparator}generated');
       final abiJson = generated
           .listSync()
           .whereType<File>()
@@ -197,8 +192,7 @@ PluginCompiler trustedWasmCompiler({
       // intermediate module is named app.dart2.wasm so the
       // sourceMappingURL section matches the host service's output.
       final binDir = File(dart).parent.path;
-      final coreModule =
-          '${work.path}${Platform.pathSeparator}app.dart2.wasm';
+      final coreModule = '${work.path}${Platform.pathSeparator}app.dart2.wasm';
       // Uri.directory already yields the trailing-slash file URI the
       // embedder reads as Uri.base.
       final binUri = Uri.directory(entry.parent.path).toString();
@@ -254,10 +248,9 @@ PluginCompiler trustedWasmCompiler({
         '--output',
         output.path,
       ]);
-      final bytes =
-          output.existsSync() && output.lengthSync() > 0
-              ? output.readAsBytesSync()
-              : null;
+      final bytes = output.existsSync() && output.lengthSync() > 0
+          ? output.readAsBytesSync()
+          : null;
       return PluginCompileOutcome(
         exitCode: 0,
         stdout: 'witgen + dart2wasm + componentize ok',
@@ -304,8 +297,8 @@ final class PluginBuildService {
     required this.cache,
     PluginCompiler? compiler,
     DateTime Function()? now,
-  }) : _compiler = compiler,
-       _now = now ?? DateTime.now;
+  })  : _compiler = compiler,
+        _now = now ?? DateTime.now;
 
   final PluginCache cache;
   final PluginCompiler? _compiler;
@@ -337,8 +330,8 @@ final class PluginBuildService {
     }
     final staging = Directory.systemTemp.createTempSync('tina-plugin-build-');
     try {
-      final output = File(
-          '${staging.path}${Platform.pathSeparator}component.wasm');
+      final output =
+          File('${staging.path}${Platform.pathSeparator}component.wasm');
       final outcome = await compiler(source, output);
       final bytes = outcome.outputBytes;
       if (outcome.exitCode != 0 || bytes == null || bytes.isEmpty) {
@@ -398,7 +391,8 @@ final class LocalPluginConsent implements LocalConsentBook {
     try {
       file.parent.createSync(recursive: true);
       file.writeAsStringSync(
-          jsonEncode({'consented': _cache!.toList()..sort()}), flush: true);
+          jsonEncode({'consented': _cache!.toList()..sort()}),
+          flush: true);
     } on Object {
       // A consent book that cannot persist re-prompts next session —
       // the safe direction; never blocks the session.
@@ -412,8 +406,7 @@ final class LocalPluginConsent implements LocalConsentBook {
       if (file.existsSync()) {
         final decoded = jsonDecode(file.readAsStringSync());
         if (decoded is Map && decoded['consented'] is List) {
-          stored.addAll(
-              (decoded['consented'] as List).whereType<String>());
+          stored.addAll((decoded['consented'] as List).whereType<String>());
         }
       }
     } on Object {
