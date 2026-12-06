@@ -159,7 +159,7 @@ PluginCompiler trustedWasmCompiler({
           '${work.path}${Platform.pathSeparator}.dart_tool'
           '${Platform.pathSeparator}native_assets.yaml');
       await nativeAssets.parent.create(recursive: true);
-      nativeAssets.writeAsStringSync(_nativeAssetsManifest());
+      nativeAssets.writeAsStringSync(_nativeAssetsManifest(wasmHome: home));
       await runTool('witgen', [
         '--packages=$packageConfig',
         'run',
@@ -202,10 +202,24 @@ PluginCompiler trustedWasmCompiler({
       // intermediate module is named app.dart2.wasm so the
       // sourceMappingURL section matches the host service's output.
       final binDir = File(dart).parent.path;
+      // libraries.json lives at the SDK ROOT (bin/'s parent): a standard
+      // SDK layout is <sdk>/bin/dart beside <sdk>/lib/libraries.json —
+      // there is no bin/lib.
+      final sdkRoot = File(binDir).parent.path;
+      // The STAGED entry compiles (the copy under work/): the package
+      // config, generated bindings and base URI are all work/-relative —
+      // aiming dart2wasm at the source dir's entry would resolve imports
+      // against a foreign package layout.
+      final stagedEntry = _entryPoint(work);
+      if (stagedEntry == null) {
+        throw PluginBuildException(
+            'the staged plugin lost its entry point: bin/<name>.dart was '
+            'not preserved into the build scratch dir');
+      }
       final coreModule = '${work.path}${Platform.pathSeparator}app.dart2.wasm';
       // Uri.directory already yields the trailing-slash file URI the
       // embedder reads as Uri.base.
-      final binUri = Uri.directory(entry.parent.path).toString();
+      final binUri = Uri.directory(stagedEntry.parent.path).toString();
       final dart2wasm = await Process.run(
         File('$binDir${Platform.pathSeparator}dartaotruntime').existsSync()
             ? '$binDir${Platform.pathSeparator}dartaotruntime'
@@ -214,7 +228,7 @@ PluginCompiler trustedWasmCompiler({
           '$binDir${Platform.pathSeparator}snapshots'
               '${Platform.pathSeparator}dart2wasm_product.snapshot',
           '--libraries-spec',
-          '$binDir${Platform.pathSeparator}lib'
+          '$sdkRoot${Platform.pathSeparator}lib'
               '${Platform.pathSeparator}libraries.json',
           '--packages',
           packageConfig,
@@ -225,7 +239,7 @@ PluginCompiler trustedWasmCompiler({
           '-O0',
           '-Ddart.wasm.baseUri=$binUri',
           '-Ddart.wasm.isWindows=${Platform.isWindows}',
-          entry.path,
+          stagedEntry.path,
           coreModule,
           '--recorded-uses',
           '${work.path}${Platform.pathSeparator}recorded_uses.json',
@@ -276,6 +290,16 @@ PluginCompiler trustedWasmCompiler({
 Future<void> _copyDir(Directory from, Directory to) async {
   await to.create(recursive: true);
   await for (final entry in from.list()) {
+    // Symlinks are refused, not followed: a guest package could point one
+    // at an arbitrary host path and launder its contents into the build
+    // inputs. Same rule as the host compile service's copy_dir (log and
+    // skip) — and necessary because Dart's list() TYPES follow links, so
+    // without this check a symlinked directory would recurse into its
+    // target and a symlinked file would copy through.
+    if (FileSystemEntity.isLinkSync(entry.path)) {
+      stderr.writeln('plugin build: refusing symlink ${entry.path}');
+      continue;
+    }
     final target = '${to.path}${Platform.pathSeparator}'
         '${entry.uri.pathSegments.where((s) => s.isNotEmpty).last}';
     if (entry is Directory) {
@@ -427,41 +451,58 @@ final class LocalPluginConsent implements LocalConsentBook {
 }
 
 
+/// The native-assets PLATFORM KEY for [abi] — the OS vocabulary the
+/// manifest and the Dart tooling key on: `macos_arm64`, never `darwin_*`
+/// (that vocabulary belongs to the precompiled .dylib FILE names, the
+/// same split the host service's `bindgen_asset_name` makes). Pure so
+/// tests can pin the mapping without a Mac.
+String nativeAssetsPlatformKey(Abi abi) {
+  switch (abi) {
+    case Abi.linuxX64:
+      return 'linux_x64';
+    case Abi.linuxArm64:
+      return 'linux_arm64';
+    case Abi.macosArm64:
+      return 'macos_arm64';
+    case Abi.macosX64:
+      return 'macos_x64';
+    default:
+      throw const PluginBuildException(
+          'no precompiled bindgen library for this platform');
+  }
+}
+
 /// The native-assets manifest mapping witgen's bindgen asset to the
-/// precompiled library for THIS host (linux .so, macOS .dylib).
-String _nativeAssetsManifest() {
-  final String platformKey;
+/// precompiled library for THIS host (linux .so, macOS .dylib). [wasmHome]
+/// is the ALREADY-RESOLVED checkout — the wasmHome/environment parameters
+/// of [trustedWasmCompiler] — never a fresh lookup against the raw
+/// process environment, which ignored the injected seam and broke
+/// TINA_WASM_DART_HOME overrides for the manifest alone.
+String _nativeAssetsManifest({required String wasmHome}) {
   final String bindgenName;
   switch (Abi.current()) {
     case Abi.linuxX64:
-      platformKey = 'linux_x64';
       bindgenName = 'libwit_bindgen_dart.linux_x64.so';
     case Abi.linuxArm64:
-      platformKey = 'linux_arm64';
       bindgenName = 'libwit_bindgen_dart.linux_arm64.so';
     case Abi.macosArm64:
-      platformKey = 'darwin_arm64';
       bindgenName = 'libwit_bindgen_dart.darwin_arm64.dylib';
     case Abi.macosX64:
-      platformKey = 'darwin_x64';
       bindgenName = 'libwit_bindgen_dart.darwin_x64.dylib';
     default:
       throw const PluginBuildException(
           'no precompiled bindgen library for this platform');
   }
-  final bindgenPath = _bindgenPath(bindgenName);
+  final bindgenPath = _bindgenPath(bindgenName, wasmHome: wasmHome);
   return '{"format-version": [1, 0, 0], "native-assets": {'
-      '"$platformKey": {"package:wasm_tools/src/wit_gen/native.dart": '
+      '"${nativeAssetsPlatformKey(Abi.current())}": '
+      '{"package:wasm_tools/src/wit_gen/native.dart": '
       '["absolute", "$bindgenPath"]}}}';
 }
 
-String _bindgenPath(String fileName) {
-  final home = locateWasmHome();
-  if (home == null) {
-    throw const PluginBuildException(
-        'no wasm.dart checkout found (set TINA_WASM_DART_HOME)');
-  }
-  return '$home${Platform.pathSeparator}pkg${Platform.pathSeparator}wasm_tools'
+String _bindgenPath(String fileName, {required String wasmHome}) {
+  return '$wasmHome${Platform.pathSeparator}pkg'
+      '${Platform.pathSeparator}wasm_tools'
       '${Platform.pathSeparator}lib${Platform.pathSeparator}src'
       '${Platform.pathSeparator}wit_gen${Platform.pathSeparator}precompiled'
       '${Platform.pathSeparator}$fileName';

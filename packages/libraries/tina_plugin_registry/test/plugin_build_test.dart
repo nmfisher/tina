@@ -5,6 +5,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:ffi' show Abi;
 import 'dart:io';
 
 import 'package:test/test.dart';
@@ -80,6 +81,39 @@ void main() {
   test('locateDart finds nothing on an empty PATH', () {
     expect(locateDart(environment: {}), isNull);
     expect(locateDart(environment: {'PATH': ''}), isNull);
+  });
+
+  test('native-assets platform keys use the macos_* vocabulary', () {
+    expect(nativeAssetsPlatformKey(Abi.linuxX64), 'linux_x64');
+    expect(nativeAssetsPlatformKey(Abi.linuxArm64), 'linux_arm64');
+    expect(nativeAssetsPlatformKey(Abi.macosArm64), 'macos_arm64',
+        reason: 'the manifest KEY is the OS vocabulary; darwin_* belongs '
+            'to the .dylib FILE names (the host service makes the same '
+            'split in bindgen_asset_name)');
+    expect(nativeAssetsPlatformKey(Abi.macosX64), 'macos_x64');
+  });
+
+  test('staging refuses a symlink instead of following it', () async {
+    // The rule mirrors the host compile service's copy_dir: log and
+    // skip, never follow — a guest link must not launder external
+    // content into the build inputs. Driven with a failing stub
+    // compiler: staging (which refuses the link) runs BEFORE the first
+    // tool call, so the deterministic pub-get failure proves staging
+    // survived the link. The copy-vs-skip distinction itself is
+    // review-pinned against copy_dir; a deeper runtime assertion needs
+    // the real toolchain.
+    Directory('${source.path}/wit').createSync();
+    File('${source.path}/wit/plugin.wit').writeAsStringSync('world x;');
+    Link('${source.path}/leaked.txt').createSync('/etc/hostname');
+    final compiler = trustedWasmCompiler(
+      dartExecutable: '/bin/false',
+      environment: {'TINA_WASM_DART_HOME': root.path},
+    );
+    await expectLater(
+      compiler(source, File('${root.path}/out.wasm')),
+      throwsA(isA<PluginBuildException>()
+          .having((e) => e.message, 'message', contains('pub get'))),
+    );
   });
 
   test('a source dir without an entry point is a clean error', () async {
