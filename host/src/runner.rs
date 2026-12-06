@@ -253,6 +253,10 @@ pub struct GuestFlags {
     /// non-standard WIT worlds may run witgen. Off by default; the engine
     /// additionally asks humanOnly before calling compile-custom.
     pub plugin_compile_allow_custom_wit: bool,
+
+    /// The durable local-consent book (`--plugin-consent-file=path`);
+    /// defaults to ~/.tina/plugins/local-consent.json.
+    pub plugin_consent_file: Option<std::path::PathBuf>,
 }
 
 /// Parses the shared session flags. `--engine=` and positional paths are
@@ -316,6 +320,12 @@ pub fn parse_flags(args: impl Iterator<Item = String>) -> Result<GuestFlags> {
             flags.plugin_compile_wasm_home = Some(path.into());
         } else if arg == "--plugin-compile-allow-custom-wit" {
             flags.plugin_compile_allow_custom_wit = true;
+        } else if let Some(path) = arg.strip_prefix("--plugin-consent-file=") {
+            wasmtime::ensure!(
+                flags.plugin_consent_file.is_none(),
+                "--plugin-consent-file given more than once"
+            );
+            flags.plugin_consent_file = Some(path.into());
         } else if let Some(path) = arg.strip_prefix("--plugin-compile-work=") {
             wasmtime::ensure!(
                 flags.plugin_compile_work.is_none(),
@@ -677,6 +687,14 @@ pub(crate) fn prepare(
             .plugin_compile_work
             .clone()
             .unwrap_or_else(|| std::env::temp_dir().join("tina-plugin-builds"));
+        // Durable consent: ~/.tina/plugins/local-consent.json (the same
+        // file the CLI's local builds write), never a temp dir — a
+        // remembered decision must survive reboots.
+        let consent_file = flags.plugin_consent_file.clone().unwrap_or_else(|| {
+            let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
+            std::path::PathBuf::from(home)
+                .join(".tina/plugins/local-consent.json")
+        });
         let compile = match (
             &flags.plugin_compile_dart_sdk,
             &flags.plugin_compile_wasm_home,
@@ -696,13 +714,19 @@ pub(crate) fn prepare(
                             .join("toolchain/bindings/plugin-component"),
                     ),
                     allow_custom_wit: flags.plugin_compile_allow_custom_wit,
+                    // Plugin sources must live inside a preopen: the
+                    // capability policy's read roots are the honest set.
+                    allowed_source_roots: policy
+                        .preopens()
+                        .iter()
+                        .map(|preopen| std::path::PathBuf::from(&preopen.host))
+                        .collect(),
                 })
             }
             _ => None,
         };
         std::sync::Arc::new(crate::plugin_registry_admin::MultiPluginRegistry::new(
-            work_root.join("consent.json"),
-            compile,
+            consent_file, compile,
         ))
     };
     boot_mark("host:plugin-admin");

@@ -32,7 +32,7 @@ abstract interface class Registry {
   /// Standard worlds (the pinned bindings snapshot) never run witgen;
   /// a non-standard world answers `denied` — the caller may then ask
   /// (humanOnly) and use `compile-custom`.
-  i0.Result<({String artifact, String sha256}), RegistryError> compile({
+  Future<i0.Result<({String artifact, String sha256}), RegistryError>> compile({
     required String sourceDir,
   });
 
@@ -41,40 +41,41 @@ abstract interface class Registry {
   /// with --plugin-compile-allow-custom-wit; the caller must ask the
   /// human first (humanOnly) — the launch flag plus the ask are the
   /// double gate.
-  i0.Result<({String artifact, String sha256}), RegistryError> compileCustom({
-    required String sourceDir,
-  });
+  Future<i0.Result<({String artifact, String sha256}), RegistryError>>
+  compileCustom({required String sourceDir});
 
   /// Mounts [artifact] under [id]. [grants] are the canonical capability
   /// strings (plugin-registry design §2); the running host accepts exactly
   /// 'session.read-context' — anything else is denied (fail closed).
-  i0.Result<void, RegistryError> load({
+  Future<i0.Result<void, RegistryError>> load({
     required String id,
     required String artifact,
     required List<String> grants,
   });
 
   /// Drops the plugin's live lease and its registry entry.
-  i0.Result<void, RegistryError> unload({required String id});
+  Future<i0.Result<void, RegistryError>> unload({required String id});
 
   /// Closes the live lease and re-reads the artifact: a fresh component
   /// instance; this plugin's generation advances by one. In-instance state
   /// not persisted through the artifact is lost.
-  i0.Result<void, RegistryError> reload({required String id});
+  Future<i0.Result<void, RegistryError>> reload({required String id});
 
   /// Every mounted plugin with its live generation.
-  i0.Result<
-    List<
-      ({
-        String id,
-        String pluginId,
-        int generation,
-        bool open,
-        String origin,
-        String artifactHash,
-      })
-    >,
-    RegistryError
+  Future<
+    i0.Result<
+      List<
+        ({
+          String id,
+          String pluginId,
+          int generation,
+          bool open,
+          String origin,
+          String artifactHash,
+        })
+      >,
+      RegistryError
+    >
   >
   listPlugins();
 

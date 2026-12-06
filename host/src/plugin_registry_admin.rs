@@ -85,9 +85,12 @@ pub struct RegistryCompileOutcome {
     pub sha256: String,
 }
 
-/// The local-trust consent book: hash-keyed, durable, shared with the
-/// engine-side flow. The file format is the same JSON shape
-/// `LocalPluginConsent` writes (`{consented: [hash...]}`), so the front
+/// The local-trust consent book: hash-keyed and durable under the CLI's
+/// plugin cache (~/.tina/plugins/local-consent.json by default, the
+/// --plugin-consent-file flag overrides) — never a temp dir, so a
+/// remembered decision survives reboots. The file format is the same
+/// JSON shape `LocalPluginConsent` writes (`{consented: [hash...]}`),
+/// so the front end and the host agree on one book.
 /// end and the host agree on one book.
 pub struct ConsentStore {
     file: PathBuf,
@@ -138,6 +141,9 @@ pub struct MultiPluginRegistry {
     entries: Mutex<BTreeMap<String, Entry>>,
     consent: ConsentStore,
     compile: Mutex<Option<CompileService>>,
+    /// The directories a mounted ARTIFACT may live in: the host build
+    /// output dir and the plugin cache. Empty disables the check (tests).
+    allowed_artifact_roots: Vec<PathBuf>,
 }
 
 impl MultiPluginRegistry {
@@ -148,11 +154,28 @@ impl MultiPluginRegistry {
         consent_file: PathBuf,
         compile: Option<CompileServiceConfig>,
     ) -> Self {
+        // The build output dir of the configured service is an allowed
+        // artifact root; the CLI plugin cache is the other one.
+        let mut allowed_artifact_roots = Vec::new();
+        if let Some(config) = &compile {
+            allowed_artifact_roots.push(config.work_root.join("out"));
+        }
+        let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
+        allowed_artifact_roots
+            .push(PathBuf::from(home).join(".tina/plugins"));
         Self {
             entries: Mutex::new(BTreeMap::new()),
             consent: ConsentStore::open(consent_file),
             compile: Mutex::new(compile.map(CompileService::new)),
+            allowed_artifact_roots,
         }
+    }
+
+    /// Overrides the allowed artifact roots (test seam; production uses
+    /// the build out dir + the plugin cache).
+    pub fn with_allowed_artifact_roots(mut self, roots: Vec<PathBuf>) -> Self {
+        self.allowed_artifact_roots = roots;
+        self
     }
 
     pub fn consented(&self, hash: &str) -> bool {
@@ -262,6 +285,18 @@ impl MultiPluginRegistry {
             }
         }
         let read_context = grants.iter().any(|grant| grant == ACCEPTED_GRANT);
+        if !self.allowed_artifact_roots.is_empty()
+            && !self.allowed_artifact_roots.iter().any(|root| {
+                crate::compile_service::is_within(artifact, root)
+            })
+        {
+            eprintln!(
+                "tina-wasm-host: plugin load: artifact {:?} is outside the \
+                 build/cache roots",
+                artifact
+            );
+            return Err(RegistryError::Denied);
+        }
         let bytes = std::fs::read(artifact)
             .map_err(|error| {
                 eprintln!("tina-wasm-host: plugin load: reading {artifact:?}: {error}");
@@ -277,15 +312,16 @@ impl MultiPluginRegistry {
             let digest = Sha256::digest(&bytes);
             digest.iter().map(|byte| format!("{byte:02x}")).collect::<String>()
         };
-        {
-            let entries = self.entries.lock().map_err(|_| RegistryError::Failed)?;
-            if entries.len() >= MAX_ENTRIES {
-                return Err(RegistryError::Failed);
-            }
-            if entries.contains_key(id) {
-                eprintln!("tina-wasm-host: plugin load: id {id} is already loaded");
-                return Err(RegistryError::Failed);
-            }
+        // The entries lock is held across the capacity/duplicate checks,
+        // the mount and the insert: two concurrent load() calls with the
+        // same id must not both pass the duplicate check (TOCTOU).
+        let mut entries = self.entries.lock().map_err(|_| RegistryError::Failed)?;
+        if entries.len() >= MAX_ENTRIES {
+            return Err(RegistryError::Failed);
+        }
+        if entries.contains_key(id) {
+            eprintln!("tina-wasm-host: plugin load: id {id} is already loaded");
+            return Err(RegistryError::Failed);
         }
         let runtime = Arc::new(TinaPluginRuntime::watching_artifact(
             crate::tina_plugin::plugin_engine()
@@ -322,10 +358,7 @@ impl MultiPluginRegistry {
             origin: entry.origin.clone(),
             artifact_hash: entry.sha256.clone(),
         };
-        self.entries
-            .lock()
-            .map_err(|_| RegistryError::Failed)?
-            .insert(id.to_owned(), entry);
+        entries.insert(id.to_owned(), entry);
         Ok(view)
     }
 
@@ -351,7 +384,17 @@ impl MultiPluginRegistry {
             .instance_info(&old.lease)
             .ok_or(RegistryError::Failed)?;
         old.runtime.close(&old.lease).map_err(RegistryError::from)?;
-        let lease = old.runtime.open().map_err(RegistryError::from)?;
+        // If the re-open fails, roll back cleanly: the entry must not
+        // linger holding a revoked lease (that would poison list()).
+        let lease = match old.runtime.open() {
+            Ok(lease) => lease,
+            Err(error) => {
+                let mut entries =
+                    self.entries.lock().map_err(|_| RegistryError::Failed)?;
+                entries.remove(id);
+                return Err(RegistryError::from(error));
+            }
+        };
         let (plugin_id, generation) = old
             .runtime
             .instance_info(&lease)
@@ -393,10 +436,13 @@ impl MultiPluginRegistry {
         let entries = self.entries.lock().map_err(|_| RegistryError::Failed)?;
         let mut views = Vec::new();
         for (id, entry) in entries.iter() {
+            // A dead lease reports closed instead of failing the whole
+            // listing (the reload rollback should prevent this; defense
+            // in depth).
             let (plugin_id, generation) = entry
                 .runtime
                 .instance_info(&entry.lease)
-                .ok_or(RegistryError::Failed)?;
+                .unwrap_or((entry.plugin_id.clone(), 0));
             views.push(PluginEntry {
                 id: id.clone(),
                 plugin_id,

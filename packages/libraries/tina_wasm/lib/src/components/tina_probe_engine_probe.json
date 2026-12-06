@@ -306,7 +306,7 @@
         "uses_memory": true,
         "uses_strings": true,
         "uses_realloc": true,
-        "is_async": false,
+        "is_async": true,
         "uses_callback": false
       }
     },
@@ -322,7 +322,7 @@
         "uses_memory": true,
         "uses_strings": true,
         "uses_realloc": true,
-        "is_async": false,
+        "is_async": true,
         "uses_callback": false
       }
     },
@@ -338,7 +338,7 @@
         "uses_memory": true,
         "uses_strings": true,
         "uses_realloc": true,
-        "is_async": false,
+        "is_async": true,
         "uses_callback": false
       }
     },
@@ -354,7 +354,7 @@
         "uses_memory": true,
         "uses_strings": true,
         "uses_realloc": false,
-        "is_async": false,
+        "is_async": true,
         "uses_callback": false
       }
     },
@@ -370,7 +370,7 @@
         "uses_memory": true,
         "uses_strings": true,
         "uses_realloc": false,
-        "is_async": false,
+        "is_async": true,
         "uses_callback": false
       }
     },
@@ -386,7 +386,7 @@
         "uses_memory": true,
         "uses_strings": true,
         "uses_realloc": true,
-        "is_async": false,
+        "is_async": true,
         "uses_callback": false
       }
     },
@@ -3954,7 +3954,7 @@
         "functions": {
           "compile": {
             "name": "compile",
-            "kind": "freestanding",
+            "kind": "async-freestanding",
             "params": [
               {
                 "name": "source-dir",
@@ -3968,7 +3968,7 @@
           },
           "compile-custom": {
             "name": "compile-custom",
-            "kind": "freestanding",
+            "kind": "async-freestanding",
             "params": [
               {
                 "name": "source-dir",
@@ -3982,7 +3982,7 @@
           },
           "load": {
             "name": "load",
-            "kind": "freestanding",
+            "kind": "async-freestanding",
             "params": [
               {
                 "name": "id",
@@ -4004,7 +4004,7 @@
           },
           "unload": {
             "name": "unload",
-            "kind": "freestanding",
+            "kind": "async-freestanding",
             "params": [
               {
                 "name": "id",
@@ -4018,7 +4018,7 @@
           },
           "reload": {
             "name": "reload",
-            "kind": "freestanding",
+            "kind": "async-freestanding",
             "params": [
               {
                 "name": "id",
@@ -4032,7 +4032,7 @@
           },
           "list-plugins": {
             "name": "list-plugins",
-            "kind": "freestanding",
+            "kind": "async-freestanding",
             "params": [],
             "result": 26,
             "docs": {

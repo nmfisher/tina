@@ -177,6 +177,10 @@ pub struct CompileServiceConfig {
     /// Gated at launch (the runner flag) plus a humanOnly ask in the
     /// engine's build flow; without this flag a custom world fails.
     pub allow_custom_wit: bool,
+
+    /// The directories a plugin SOURCE may live in (the workspace
+    /// preopens). Empty disables the check (tests).
+    pub allowed_source_roots: Vec<PathBuf>,
 }
 
 impl Default for CompileServiceConfig {
@@ -188,6 +192,7 @@ impl Default for CompileServiceConfig {
             step_timeout: DEFAULT_STEP_TIMEOUT,
             bindings_dir: None,
             allow_custom_wit: false,
+            allowed_source_roots: Vec::new(),
         }
     }
 }
@@ -333,6 +338,25 @@ impl CompileService {
     ) -> Result<CompileOutcome, CompileFailure> {
         let started = Instant::now();
         let mut steps = Vec::new();
+        // Confinement: the source dir must sit inside one of the
+        // configured roots (the workspace preopens) — an absolute
+        // /etc or ~/.ssh path is refused before anything is read.
+        if !self.config.allowed_source_roots.is_empty()
+            && !self
+                .config
+                .allowed_source_roots
+                .iter()
+                .any(|root| is_within(source_dir, root))
+        {
+            return Err(CompileFailure {
+                step: "stage",
+                detail: format!(
+                    "plugin source {:?} is outside the allowed build roots",
+                    source_dir.display()
+                ),
+                custom_world_required: false,
+            });
+        }
         let work = self
             .config
             .work_root
@@ -834,6 +858,16 @@ fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(to)?;
     for entry in std::fs::read_dir(from)? {
         let entry = entry?;
+        // Symlinks are refused, not followed: a guest package could point
+        // one at an arbitrary host path and launder its contents into the
+        // build inputs.
+        if entry.file_type()?.is_symlink() {
+            eprintln!(
+                "tina-wasm-host: compile service: refusing symlink {}",
+                entry.path().display()
+            );
+            continue;
+        }
         let target = to.join(entry.file_name());
         if entry.file_type()?.is_dir() {
             std::fs::create_dir_all(&target)?;
@@ -843,6 +877,14 @@ fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
         }
     }
     Ok(())
+}
+
+/// Whether [path] is inside [root] (canonicalized on both sides so
+/// `..` and symlinked parents cannot escape).
+pub fn is_within(path: &Path, root: &Path) -> bool {
+    let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    path.starts_with(&root)
 }
 
 /// The single ABI json witgen wrote into [generated].

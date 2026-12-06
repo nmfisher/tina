@@ -42,6 +42,8 @@ fn registry(root: &Path) -> MultiPluginRegistry {
         root.join("consent.json"),
         None, // compile mounts only with a toolchain; the ungated tests don't need it
     )
+    // The tests stage artifacts in the scratch root itself.
+    .with_allowed_artifact_roots(vec![root.to_path_buf()])
 }
 
 #[test]
@@ -218,6 +220,7 @@ fn compile_through_the_registry_end_to_end_when_the_toolchain_is_present() {
                     .join("toolchain/bindings/plugin-component"),
             ),
             allow_custom_wit: false,
+            allowed_source_roots: Vec::new(),
         }),
     );
 

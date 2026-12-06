@@ -42,30 +42,30 @@ interface registry {
   /// Standard worlds (the pinned bindings snapshot) never run witgen;
   /// a non-standard world answers `denied` — the caller may then ask
   /// (humanOnly) and use `compile-custom`.
-  compile: func(source-dir: string) -> result<compile-outcome, error>;
+  compile: async func(source-dir: string) -> result<compile-outcome, error>;
 
   /// The consented rare path: compiles a NON-standard WIT world by
   /// running witgen. Refused (`unavailable`) unless the host launched
   /// with --plugin-compile-allow-custom-wit; the caller must ask the
   /// human first (humanOnly) — the launch flag plus the ask are the
   /// double gate.
-  compile-custom: func(source-dir: string) -> result<compile-outcome, error>;
+  compile-custom: async func(source-dir: string) -> result<compile-outcome, error>;
 
   /// Mounts [artifact] under [id]. [grants] are the canonical capability
   /// strings (plugin-registry design §2); the running host accepts exactly
   /// 'session.read-context' — anything else is denied (fail closed).
-  load: func(id: string, artifact: string, grants: list<string>) -> result<_, error>;
+  load: async func(id: string, artifact: string, grants: list<string>) -> result<_, error>;
 
   /// Drops the plugin's live lease and its registry entry.
-  unload: func(id: string) -> result<_, error>;
+  unload: async func(id: string) -> result<_, error>;
 
   /// Closes the live lease and re-reads the artifact: a fresh component
   /// instance; this plugin's generation advances by one. In-instance state
   /// not persisted through the artifact is lost.
-  reload: func(id: string) -> result<_, error>;
+  reload: async func(id: string) -> result<_, error>;
 
   /// Every mounted plugin with its live generation.
-  list-plugins: func() -> result<list<plugin-entry>, error>;
+  list-plugins: async func() -> result<list<plugin-entry>, error>;
 
   /// Local-trust consent, hash-keyed (plugin-registry design §9): consent
   /// is asked once per artifact hash and remembered durably by the host.

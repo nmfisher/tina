@@ -778,25 +778,17 @@ final class _Imported$3 implements i5.Session {
 }
 
 @pragma("wasm:import", r"component._import19")
-external i2.WasmVoid _import19(i2.WasmI32 p0, i2.WasmI32 p1, i2.WasmI32 p2);
+external i2.WasmI32 _import19(i2.WasmI32 p0, i2.WasmI32 p1, i2.WasmI32 p2);
 @pragma("wasm:import", r"component._import20")
-external i2.WasmVoid _import20(i2.WasmI32 p0, i2.WasmI32 p1, i2.WasmI32 p2);
+external i2.WasmI32 _import20(i2.WasmI32 p0, i2.WasmI32 p1, i2.WasmI32 p2);
 @pragma("wasm:import", r"component._import21")
-external i2.WasmVoid _import21(
-  i2.WasmI32 p0,
-  i2.WasmI32 p1,
-  i2.WasmI32 p2,
-  i2.WasmI32 p3,
-  i2.WasmI32 p4,
-  i2.WasmI32 p5,
-  i2.WasmI32 p6,
-);
+external i2.WasmI32 _import21(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import22")
-external i2.WasmVoid _import22(i2.WasmI32 p0, i2.WasmI32 p1, i2.WasmI32 p2);
+external i2.WasmI32 _import22(i2.WasmI32 p0, i2.WasmI32 p1, i2.WasmI32 p2);
 @pragma("wasm:import", r"component._import23")
-external i2.WasmVoid _import23(i2.WasmI32 p0, i2.WasmI32 p1, i2.WasmI32 p2);
+external i2.WasmI32 _import23(i2.WasmI32 p0, i2.WasmI32 p1, i2.WasmI32 p2);
 @pragma("wasm:import", r"component._import24")
-external i2.WasmVoid _import24(i2.WasmI32 p0);
+external i2.WasmI32 _import24(i2.WasmI32 p0);
 @pragma("wasm:import", r"component._import25")
 external i2.WasmI32 _import25(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import26")
@@ -805,12 +797,13 @@ external i2.WasmVoid _import26(i2.WasmI32 p0, i2.WasmI32 p1);
 final class _Imported$2 implements i6.Registry {
   const _Imported$2();
   @override
-  i0.Result<({String artifact, String sha256}), i6.RegistryError> compile({
-    required String sourceDir,
-  }) {
+  Future<i0.Result<({String artifact, String sha256}), i6.RegistryError>>
+  compile({required String sourceDir}) async {
     final tmp0 = i0.AllocatedString.allocateUtf16(sourceDir);
     var tmp1 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    _import19(tmp0.ptr, tmp0.packedLength, tmp1);
+    await i0
+        .createSubtask(_import19(tmp0.ptr, tmp0.packedLength, tmp1))
+        .completion;
     final tmp2 = i0.memory.loadUint8(tmp1.toIntUnsigned(), offset: 0);
     final i0.Result<({String artifact, String sha256}), i6.RegistryError> tmp10;
     if (tmp2.toBool()) {
@@ -842,17 +835,18 @@ final class _Imported$2 implements i6.Registry {
       tmp10 = .ok(tmp7);
     }
 
-    tmp0.free();
     i0.dartFree(tmp1, const i2.WasmI32(20), const i2.WasmI32(4));
     return tmp10;
   }
 
   @override
-  i0.Result<({String artifact, String sha256}), i6.RegistryError>
-  compileCustom({required String sourceDir}) {
+  Future<i0.Result<({String artifact, String sha256}), i6.RegistryError>>
+  compileCustom({required String sourceDir}) async {
     final tmp0 = i0.AllocatedString.allocateUtf16(sourceDir);
     var tmp1 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    _import20(tmp0.ptr, tmp0.packedLength, tmp1);
+    await i0
+        .createSubtask(_import20(tmp0.ptr, tmp0.packedLength, tmp1))
+        .completion;
     final tmp2 = i0.memory.loadUint8(tmp1.toIntUnsigned(), offset: 0);
     final i0.Result<({String artifact, String sha256}), i6.RegistryError> tmp10;
     if (tmp2.toBool()) {
@@ -884,50 +878,68 @@ final class _Imported$2 implements i6.Registry {
       tmp10 = .ok(tmp7);
     }
 
-    tmp0.free();
     i0.dartFree(tmp1, const i2.WasmI32(20), const i2.WasmI32(4));
     return tmp10;
   }
 
   @override
-  i0.Result<void, i6.RegistryError> load({
+  Future<i0.Result<void, i6.RegistryError>> load({
     required String id,
     required String artifact,
     required List<String> grants,
-  }) {
-    final tmp0 = i0.AllocatedString.allocateUtf16(id);
-    final tmp1 = i0.AllocatedString.allocateUtf16(artifact);
-    final tmp6 = <void Function()>[];
+  }) async {
+    final tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(24));
+    final tmp1 = i0.AllocatedString.allocateUtf16(id);
+    i0.memory.storeInt32(
+      (tmp0 + const i2.WasmI32(0)).toIntUnsigned(),
+      tmp1.packedLength,
+      offset: 4,
+    );
+    i0.memory.storeInt32(
+      (tmp0 + const i2.WasmI32(0)).toIntUnsigned(),
+      tmp1.ptr,
+      offset: 0,
+    );
+    final tmp2 = i0.AllocatedString.allocateUtf16(artifact);
+    i0.memory.storeInt32(
+      (tmp0 + const i2.WasmI32(8)).toIntUnsigned(),
+      tmp2.packedLength,
+      offset: 4,
+    );
+    i0.memory.storeInt32(
+      (tmp0 + const i2.WasmI32(8)).toIntUnsigned(),
+      tmp2.ptr,
+      offset: 0,
+    );
 
-    final tmp3 = i2.WasmI32.fromInt(8 * grants.length);
-    final tmp4 = i0.mallocAligned(const i2.WasmI32(4), tmp3);
-    var tmp5 = tmp4;
+    final tmp4 = i2.WasmI32.fromInt(8 * grants.length);
+    final tmp5 = i0.mallocAligned(const i2.WasmI32(4), tmp4);
+    var tmp6 = tmp5;
     for (final element in grants) {
-      final elementPtr = tmp5;
-      final tmp2 = i0.AllocatedString.allocateUtf16(element);
+      final elementPtr = tmp6;
+      final tmp3 = i0.AllocatedString.allocateUtf16(element);
       i0.memory.storeInt32(
         elementPtr.toIntUnsigned(),
-        tmp2.packedLength,
+        tmp3.packedLength,
         offset: 4,
       );
-      i0.memory.storeInt32(elementPtr.toIntUnsigned(), tmp2.ptr, offset: 0);
+      i0.memory.storeInt32(elementPtr.toIntUnsigned(), tmp3.ptr, offset: 0);
 
-      tmp5 += const i2.WasmI32(8);
-      tmp6.add(() {
-        tmp2.free();
-      });
+      tmp6 += const i2.WasmI32(8);
     }
 
-    var tmp7 = i0.mallocAligned(const i2.WasmI32(1), const i2.WasmI32(2));
-    _import21(
-      tmp0.ptr,
-      tmp0.packedLength,
-      tmp1.ptr,
-      tmp1.packedLength,
-      tmp4,
+    i0.memory.storeInt32(
+      (tmp0 + const i2.WasmI32(16)).toIntUnsigned(),
       i2.WasmI32.fromInt(grants.length),
-      tmp7,
+      offset: 4,
     );
+    i0.memory.storeInt32(
+      (tmp0 + const i2.WasmI32(16)).toIntUnsigned(),
+      tmp5,
+      offset: 0,
+    );
+    var tmp7 = i0.mallocAligned(const i2.WasmI32(1), const i2.WasmI32(2));
+    await i0.createSubtask(_import21(tmp0, tmp7)).completion;
     final tmp8 = i0.memory.loadUint8(tmp7.toIntUnsigned(), offset: 0);
     final i0.Result<void, i6.RegistryError> tmp11;
     if (tmp8.toBool()) {
@@ -950,21 +962,18 @@ final class _Imported$2 implements i6.Registry {
       tmp11 = .ok(null);
     }
 
-    tmp0.free();
-    tmp1.free();
-    for (final f in tmp6) {
-      f();
-    }
-    i0.dartFree(tmp4, tmp3, const i2.WasmI32(4));
+    i0.dartFree(tmp0, const i2.WasmI32(24), const i2.WasmI32(4));
     i0.dartFree(tmp7, const i2.WasmI32(2), const i2.WasmI32(1));
     return tmp11;
   }
 
   @override
-  i0.Result<void, i6.RegistryError> unload({required String id}) {
+  Future<i0.Result<void, i6.RegistryError>> unload({required String id}) async {
     final tmp0 = i0.AllocatedString.allocateUtf16(id);
     var tmp1 = i0.mallocAligned(const i2.WasmI32(1), const i2.WasmI32(2));
-    _import22(tmp0.ptr, tmp0.packedLength, tmp1);
+    await i0
+        .createSubtask(_import22(tmp0.ptr, tmp0.packedLength, tmp1))
+        .completion;
     final tmp2 = i0.memory.loadUint8(tmp1.toIntUnsigned(), offset: 0);
     final i0.Result<void, i6.RegistryError> tmp5;
     if (tmp2.toBool()) {
@@ -987,16 +996,17 @@ final class _Imported$2 implements i6.Registry {
       tmp5 = .ok(null);
     }
 
-    tmp0.free();
     i0.dartFree(tmp1, const i2.WasmI32(2), const i2.WasmI32(1));
     return tmp5;
   }
 
   @override
-  i0.Result<void, i6.RegistryError> reload({required String id}) {
+  Future<i0.Result<void, i6.RegistryError>> reload({required String id}) async {
     final tmp0 = i0.AllocatedString.allocateUtf16(id);
     var tmp1 = i0.mallocAligned(const i2.WasmI32(1), const i2.WasmI32(2));
-    _import23(tmp0.ptr, tmp0.packedLength, tmp1);
+    await i0
+        .createSubtask(_import23(tmp0.ptr, tmp0.packedLength, tmp1))
+        .completion;
     final tmp2 = i0.memory.loadUint8(tmp1.toIntUnsigned(), offset: 0);
     final i0.Result<void, i6.RegistryError> tmp5;
     if (tmp2.toBool()) {
@@ -1019,28 +1029,29 @@ final class _Imported$2 implements i6.Registry {
       tmp5 = .ok(null);
     }
 
-    tmp0.free();
     i0.dartFree(tmp1, const i2.WasmI32(2), const i2.WasmI32(1));
     return tmp5;
   }
 
   @override
-  i0.Result<
-    List<
-      ({
-        String id,
-        String pluginId,
-        int generation,
-        bool open,
-        String origin,
-        String artifactHash,
-      })
-    >,
-    i6.RegistryError
+  Future<
+    i0.Result<
+      List<
+        ({
+          String id,
+          String pluginId,
+          int generation,
+          bool open,
+          String origin,
+          String artifactHash,
+        })
+      >,
+      i6.RegistryError
+    >
   >
-  listPlugins() {
+  listPlugins() async {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(12));
-    _import24(tmp0);
+    await i0.createSubtask(_import24(tmp0)).completion;
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
     final i0.Result<
       List<
