@@ -840,7 +840,7 @@ pub(crate) fn prepare(
 /// trace + timeline backends, WASI p3, the tina:http / tina:process /
 /// tina:policy mediators, and the plugin session. The TUI leg adds
 /// `tina:term` on top (see `tina_term.rs`).
-pub(crate) fn build_linker(
+pub fn build_linker(
     engine: &wasmtime::Engine,
     plugin_runtime: &Option<std::sync::Arc<tina_plugin::TinaPluginRuntime>>,
     layout_runtime: &Option<std::sync::Arc<crate::tina_layout::LayoutPluginRuntime>>,
@@ -1550,10 +1550,9 @@ impl HostState {
         self.http.clone()
     }
 
-    /// A minimal state for `tina_process`'s unit tests: no WASI, an idle
-    /// HTTP client, no preopens, and a legacy policy so the guest-carried
+    /// A minimal state for unit/integration tests: no WASI, an idle HTTP
+    /// client, no preopens, and a legacy policy so the guest-carried
     /// profile stays the command authority.
-    #[cfg(test)]
     pub fn for_tests() -> Self {
         HostState {
             _private_mounts: Vec::new(),
