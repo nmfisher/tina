@@ -353,6 +353,22 @@ fn tool_provision_declare_execute_and_unload_removes() {
         .expect("no trap");
     assert!(unknown.is_err(), "unknown tool is a tool-level error");
 
+    // A second mount under another id lists BOTH entries' namespaced
+    // tools and execution routes into the owning entry.
+    registry
+        .load("greet-2", &outcome.artifact, &[], "local")
+        .expect("second mount");
+    let tools = registry.list_tools().expect("list tools");
+    let mut names: Vec<&str> = tools.iter().map(|(name, _)| name.as_str()).collect();
+    names.sort_unstable();
+    assert_eq!(names, vec!["greet-2__echo", "greet__echo"], "namespaced");
+    let output = registry
+        .execute_tool("greet-2__echo", r#"{"text":"second"}"#)
+        .expect("no registry error")
+        .expect("second instance answers");
+    assert_eq!(output, "echo: second");
+    registry.unload("greet-2").expect("unload the second mount");
+
     // Unload removes the tools.
     registry.unload("greet").expect("unload");
     let tools = registry.list_tools().expect("list tools");
@@ -370,25 +386,30 @@ fn registry_respects_plugin_limits() {
     assert!(limits.call_deadline >= Duration::from_secs(1));
 }
 
-/// Group 2: the grant vocabulary beyond session.read-context. Unknown
-/// grants fail closed (denied); the designed §2 vocabulary mounts.
+/// Group 2: the grant vocabulary beyond session.read-context, under the
+/// enforce-or-fail-closed contract. `engine-service-call` is enforced
+/// (it threads into the store gate); the §2 network/filesystem/
+/// session-store surfaces have no enforcement plumbing in this host
+/// build, so they are REFUSED (`denied`) rather than accepted-but-
+/// ignored; unknown grants fail closed the same way.
 #[test]
-fn grant_vocabulary_network_filesystem_session_store() {
+fn grant_vocabulary_enforced_refused_and_unknown() {
     let root = scratch("grants");
     let artifact = root.join("greet.component.wasm");
     std::fs::write(&artifact, fixture_component()).expect("fixture artifact");
     let registry = registry(&root);
 
-    // The designed §2 vocabulary mounts.
+    // The enforced vocabulary mounts.
     for grants in [
-        vec!["network".to_string()],
-        vec!["filesystem:mode=ro".to_string()],
-        vec!["filesystem:mode=rw,paths=workspace".to_string()],
-        vec!["session-store:access=redacted-read".to_string()],
+        vec!["session.read-context".to_string()],
+        vec!["engine-service-call".to_string()],
+        vec![
+            "engine-service-import".to_string(),
+            "engine-service-call".to_string(),
+        ],
         vec![
             "session.read-context".to_string(),
-            "network".to_string(),
-            "session-store:access=read".to_string(),
+            "engine-service-call".to_string(),
         ],
     ] {
         let id = format!("greet-{}", grants.join("+").replace([':', '=', ','], "-"));
@@ -397,6 +418,30 @@ fn grant_vocabulary_network_filesystem_session_store() {
             .unwrap_or_else(|error| {
                 panic!("grants {grants:?} must mount: {error:?}")
             });
+    }
+
+    // The §2 surfaces without enforcement plumbing are refused, not
+    // accepted-but-ignored: a grant the host cannot enforce must not
+    // mount as if it had.
+    for refused in [
+        "network",
+        "filesystem:mode=ro",
+        "filesystem:mode=rw,paths=workspace",
+        "session-store:access=redacted-read",
+        "session-store:access=read",
+    ] {
+        assert!(
+            matches!(
+                registry.load(
+                    &format!("refused-{refused}"),
+                    &artifact,
+                    &[refused.to_string()],
+                    "local"
+                ),
+                Err(tina_wasm_host::plugin_registry_admin::RegistryError::Denied)
+            ),
+            "unenforceable grant {refused} must be denied"
+        );
     }
 
     // Unknown grants fail closed — a typoed grant must not silently mount
@@ -424,17 +469,66 @@ fn grant_vocabulary_network_filesystem_session_store() {
 }
 
 /// The consent predicate the engine's flow calls before asking the human:
-/// unknown ids fail closed without a prompt; known sets pass.
+/// it mirrors load's admission exactly — enforced and declared strings
+/// pass; refused strings (unenforceable surfaces, typos) answer false so
+/// the ask never promises a capability the host would refuse.
 #[test]
 fn grants_are_known_predicate_mirrors_admission() {
     let root = scratch("known-grants");
     let registry = registry(&root);
-    assert!(registry.grants_are_known(&["network".into()]));
-    assert!(registry
-        .grants_are_known(&["filesystem:mode=ro,paths=workspace".into()]));
-    assert!(registry
-        .grants_are_known(&["session-store:access=redacted-read".into()]));
+    assert!(registry.grants_are_known(&[]));
+    assert!(registry.grants_are_known(&["session.read-context".into()]));
+    assert!(registry.grants_are_known(&["engine-service-call".into()]));
+    assert!(registry.grants_are_known(&["engine-service-import".into()]));
+    assert!(!registry.grants_are_known(&["network".into()]));
+    assert!(
+        !registry
+            .grants_are_known(&["filesystem:mode=ro,paths=workspace".into()])
+    );
+    assert!(
+        !registry
+            .grants_are_known(&["session-store:access=redacted-read".into()])
+    );
     assert!(!registry.grants_are_known(&["netwrok".into()]));
     assert!(!registry.grants_are_known(&["network:*".into()]));
     std::fs::remove_dir_all(&root).ok();
 }
+
+/// The loop-tool namespace is collision-proof because `load` reserves
+/// `__` in registry ids: the first `__` in `<id>__<tool-name>` always
+/// splits id from tool name. A caller-chosen id carrying the separator
+/// (or an empty id) fails the mount — `Failed`, a naming matter, not a
+/// permissions one.
+#[test]
+fn registry_ids_reserved_separator_and_empty_are_rejected() {
+    let root = scratch("id-collision");
+    let artifact = root.join("greet.component.wasm");
+    std::fs::write(&artifact, fixture_component()).expect("fixture artifact");
+    let registry = registry(&root);
+
+    for id in ["a__b", "__lead", "trail__", ""] {
+        assert!(
+            matches!(
+                registry.load(id, &artifact, &[], "local"),
+                Err(tina_wasm_host::plugin_registry_admin::RegistryError::Failed)
+            ),
+            "registry id {id:?} must be rejected"
+        );
+    }
+    // A single underscore is a legal id character.
+    registry
+        .load("a_b", &artifact, &[], "local")
+        .expect("single underscore ids mount");
+    // execute_tool with an unknown namespace prefix stays `Failed` (no
+    // such entry) — it must never misroute into another entry's tools.
+    let routed = registry.execute_tool("ghost__echo", "{}");
+    assert!(
+        matches!(
+            routed,
+            Err(tina_wasm_host::plugin_registry_admin::RegistryError::Failed)
+        ),
+        "unknown namespace prefix must not route anywhere"
+    );
+    std::fs::remove_dir_all(&root).ok();
+}
+
