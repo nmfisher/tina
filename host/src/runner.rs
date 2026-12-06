@@ -1139,6 +1139,56 @@ pub(crate) fn build_linker(
                 },
             )?;
         }
+        {
+            let admin = plugin_admin.clone();
+            registry_linker.func_new_concurrent(
+                "prompt",
+                move |_accessor, _ty, params, results| {
+                    let parsed = (|| -> Result<(String, String, String)> {
+                        wasmtime::ensure!(
+                            params.len() == 3 && results.len() == 1,
+                            "unexpected registry.prompt signature"
+                        );
+                        let mut strings = Vec::new();
+                        for param in params {
+                            match param {
+                                Val::String(value) => strings.push(value.clone()),
+                                _ => wasmtime::bail!("registry.prompt: string expected"),
+                            }
+                        }
+                        Ok((strings[0].clone(), strings[1].clone(), strings[2].clone()))
+                    })();
+                    let admin = admin.clone();
+                    Box::pin(async move {
+                        let outcome = tokio::task::spawn_blocking(move || {
+                            let (id, session_id, model) = parsed.map_err(|error| {
+                                eprintln!(
+                                    "tina-wasm-host: registry.prompt: {error}"
+                                );
+                                crate::plugin_registry_admin::RegistryError::Failed
+                            })?;
+                            admin.prompt(
+                                &id,
+                                crate::plugin_loader::PluginCallFrame {
+                                    session_id,
+                                    model,
+                                },
+                            )
+                        })
+                        .await
+                        .map_err(|_| plugin_admin_join_failure())
+                        .and_then(|joined| joined);
+                        results[0] = match outcome {
+                            Ok(section) => {
+                                Val::Result(Ok(Some(Box::new(Val::String(section)))))
+                            }
+                            Err(error) => registry_error_val(error),
+                        };
+                        Ok(())
+                    })
+                },
+            )?;
+        }
         for name in ["load", "reload", "unload"] {
             let admin = plugin_admin.clone();
             let hook_name = name.to_owned();

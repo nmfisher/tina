@@ -79,6 +79,16 @@ abstract interface class Registry {
   >
   listPlugins();
 
+  /// Runs the plugin's prompt hook: the host mediates the call into the
+  /// plugin's own Store (session.wit on-prompt's shape, per plugin id).
+  /// The lease/lifecycle bookkeeping is the host's; the caller only
+  /// names the registry id.
+  Future<i0.Result<String, RegistryError>> prompt({
+    required String id,
+    required String sessionId,
+    required String model,
+  });
+
   /// Local-trust consent, hash-keyed (plugin-registry design §9): consent
   /// is asked once per artifact hash and remembered durably by the host.
   bool consented({required String artifactHash});

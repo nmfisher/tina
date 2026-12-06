@@ -21,6 +21,8 @@
 /// and discards itself instead of writing through a retired store.
 library;
 
+import 'dart:async' show unawaited;
+
 import 'package:tina_core/tina_core.dart'
     show Command, Terminal, ToolResult, ToolSchema;
 import 'package:tina_engine_2/tina_engine_2.dart'
@@ -73,6 +75,13 @@ final class WasmPluginAdminPlugin extends AgentPlugin {
 
   /// `plugin_status()`: lease book + artifact provenance.
   static const pluginStatusTool = 'plugin_status';
+
+  /// `plugin_load(id, artifact)`: mount a built artifact in the host's
+  /// dynamic registry (no grants; the capability gate stays).
+  static const pluginLoadTool = 'plugin_load';
+
+  /// `plugin_unload(id)`: drop the entry (release-plugin runs).
+  static const pluginUnloadTool = 'plugin_unload';
 
   final PluginManager _manager;
   final Terminal _terminal;
@@ -352,14 +361,59 @@ not a general code-execution path: compiled artifacts pass the unchanged
 capability/policy gate like any other plugin.
 </plugin-lifecycle>''';
 
+  /// The prompt sections the last onPrompt added (test surface; the
+  /// async plugin routing lands after onPrompt returns).
+  final lastPromptSections = <String>[];
+
+  List<String> lastPromptSectionsForTest() => lastPromptSections;
+
   @override
   void onPrompt(TurnContext c) {
     c.promptSections.add(pluginLifecycleSection);
+    // Loaded plugins run on turns: every mounted registry entry gets its
+    // prompt hook called (host-mediated into the plugin's own Store) and
+    // the section lands in the turn. Failures degrade to a status line —
+    // a broken plugin must not take the session down.
+    final registry = this.registry;
+    if (registry == null) return;
+    final sessionId = c.input.id;
+    // The engine context does not carry the live model name; the host
+    // frame records what it can (an empty model degrades gracefully).
+    const model = '';
+    unawaited(() async {
+      try {
+        final entries = await registry.listPlugins();
+        for (final entry in entries.where((entry) => entry.open)) {
+          try {
+            final section = await registry.prompt(
+              id: entry.id,
+              sessionId: sessionId,
+              model: model,
+            );
+            if (section.isNotEmpty) {
+              final wrapped =
+                  '<plugin ${entry.pluginId} generation ${entry.generation}>\n'
+                  '$section\n</plugin ${entry.pluginId}>';
+              c.promptSections.add(wrapped);
+              lastPromptSections.add(wrapped);
+            }
+          } on PluginBuildViaRegistryException catch (error) {
+            c.promptSections.add(
+              '<plugin ${entry.pluginId} error>${error.label}</plugin>',
+            );
+          }
+        }
+      } on Object catch (_) {
+        // Registry unreachable: turns continue without plugin sections.
+      }
+    }());
   }
 
   @override
   void mountOn(AgentLoop loop) {
     loop.registerContextExecutor(pluginBuildTool, _runBuild);
+    loop.registerContextExecutor(pluginLoadTool, _runLoad);
+    loop.registerContextExecutor(pluginUnloadTool, _runUnload);
     loop.registerContextExecutor(
       pluginReloadTool,
       (_, _) async => _runReload(),
@@ -448,7 +502,89 @@ capability/policy gate like any other plugin.
     return ToolResult(lines.join('\n'));
   }
 
-  ToolResult _runReload() {
+  /// plugin_load(id, artifact): mount a built artifact in the host's
+  /// dynamic registry (no grants — the capability gate stays).
+  Future<ToolResult> _runLoad(
+    Map<String, Object?> input,
+    ToolExecutionContext context,
+  ) async {
+    final id = input['id'];
+    final artifact = input['artifact'];
+    if (id is! String ||
+        id.isEmpty ||
+        artifact is! String ||
+        artifact.isEmpty) {
+      return ToolResult(
+        'plugin_load requires id and artifact (the path the host build '
+        'wrote)',
+        isError: true,
+      );
+    }
+    final registry = this.registry;
+    if (registry == null) {
+      return ToolResult(
+        'plugin_load needs the host registry (this composition has none)',
+        isError: true,
+      );
+    }
+    final outcome = await registry.load(
+      id: id,
+      artifact: artifact,
+      grants: const [],
+    );
+    if (outcome.failure case final failure?) {
+      return ToolResult('plugin_load failed: $failure', isError: true);
+    }
+    _lastMountedId = id;
+    final entries = await registry.listPlugins();
+    RegistryEntryStatus? entry;
+    for (final candidate in entries) {
+      if (candidate.id == id) entry = candidate;
+    }
+    return ToolResult(
+      'loaded $id (plugin ${entry?.pluginId}, generation '
+      '${entry?.generation}); its prompt sections ride the next turn',
+    );
+  }
+
+  /// plugin_unload(id): drop the registry entry (the dispose lifecycle
+  /// runs the plugin's release-plugin export).
+  Future<ToolResult> _runUnload(
+    Map<String, Object?> input,
+    ToolExecutionContext context,
+  ) async {
+    final id = input['id'];
+    if (id is! String || id.isEmpty) {
+      return ToolResult('plugin_unload requires id', isError: true);
+    }
+    final registry = this.registry;
+    if (registry == null) {
+      return ToolResult(
+        'plugin_unload needs the host registry (this composition has none)',
+        isError: true,
+      );
+    }
+    final outcome = await registry.unload(id: id);
+    if (outcome.failure case final failure?) {
+      return ToolResult('plugin_unload failed: $failure', isError: true);
+    }
+    if (_lastMountedId == id) {
+      _lastMountedId = null;
+      _freshMount = false;
+    }
+    return ToolResult(
+      'unloaded $id (release-plugin ran; generation '
+      'bookkeeping retired)',
+    );
+  }
+
+  Future<ToolResult> _runReload() async {
+    // The registry composition: reload the mounted entry in the host's
+    // dynamic registry (generation advances; fresh instance).
+    final registry = this.registry;
+    if (registry != null) {
+      return _runReloadViaRegistry(registry);
+    }
     if (!_manager.isOpen) {
       return ToolResult(
         'no wasm plugin attached; nothing to reload',
@@ -468,6 +604,30 @@ capability/policy gate like any other plugin.
         isError: true,
       ),
     };
+  }
+
+  Future<ToolResult> _runReloadViaRegistry(PluginRegistryPort registry) async {
+    final id = _lastMountedId;
+    if (id == null) {
+      return ToolResult(
+        'no plugin mounted in the host registry; build one first '
+        '(plugin_build)',
+        isError: true,
+      );
+    }
+    final outcome = await registry.reload(id: id);
+    if (outcome.failure case final failure?) {
+      return ToolResult('plugin reload failed: $failure', isError: true);
+    }
+    final entries = await registry.listPlugins();
+    RegistryEntryStatus? entry;
+    for (final candidate in entries) {
+      if (candidate.id == id) entry = candidate;
+    }
+    return ToolResult(
+      'reloaded $id: fresh instance live in the host registry '
+      '(plugin ${entry?.pluginId}, generation ${entry?.generation})',
+    );
   }
 
   Future<ToolResult> _runStatus() async {
@@ -523,6 +683,22 @@ capability/policy gate like any other plugin.
         switch (argument.trim().toLowerCase()) {
           case '' || 'status':
             final status = _manager.status();
+            final registry = this.registry;
+            if (registry != null) {
+              unawaited(() async {
+                final entries = await registry.listPlugins();
+                if (entries.isEmpty) {
+                  _terminal.writeln('registry: no dynamic plugins mounted');
+                } else {
+                  for (final entry in entries) {
+                    _terminal.writeln(
+                      'registry[${entry.id}]: plugin ${entry.pluginId} '
+                      'generation ${entry.generation} (${entry.origin})',
+                    );
+                  }
+                }
+              }());
+            }
             _terminal.writeln(
               'plugin ${status.pluginId}: '
               '${status.open ? 'open' : 'closed'} (lease ${_manager.lease ?? '-'})',

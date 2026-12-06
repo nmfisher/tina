@@ -363,6 +363,22 @@
       "definition": {
         "Instance": {
           "interface": 2,
+          "function_name": "prompt"
+        }
+      },
+      "lower_options": {
+        "uses_memory": true,
+        "uses_strings": true,
+        "uses_realloc": true,
+        "is_async": true,
+        "uses_callback": false
+      }
+    },
+    {
+      "import_name": "_import24",
+      "definition": {
+        "Instance": {
+          "interface": 2,
           "function_name": "consented"
         }
       },
@@ -375,7 +391,7 @@
       }
     },
     {
-      "import_name": "_import24",
+      "import_name": "_import25",
       "definition": {
         "Instance": {
           "interface": 2,
@@ -391,7 +407,7 @@
       }
     },
     {
-      "import_name": "_import25",
+      "import_name": "_import26",
       "definition": {
         "Instance": {
           "interface": 5,
@@ -407,7 +423,7 @@
       }
     },
     {
-      "import_name": "_import26",
+      "import_name": "_import27",
       "definition": {
         "Instance": {
           "interface": 5,
@@ -423,10 +439,10 @@
       }
     },
     {
-      "import_name": "stream165.new",
+      "import_name": "stream166.new",
       "definition": {
         "StreamNew": {
-          "stream_type": 165
+          "stream_type": 166
         }
       },
       "lower_options": {
@@ -438,10 +454,10 @@
       }
     },
     {
-      "import_name": "stream165.write",
+      "import_name": "stream166.write",
       "definition": {
         "StreamWrite": {
-          "stream_type": 165
+          "stream_type": 166
         }
       },
       "lower_options": {
@@ -453,10 +469,10 @@
       }
     },
     {
-      "import_name": "stream165.drop-readable",
+      "import_name": "stream166.drop-readable",
       "definition": {
         "StreamDropReadable": {
-          "stream_type": 165
+          "stream_type": 166
         }
       },
       "lower_options": {
@@ -468,10 +484,10 @@
       }
     },
     {
-      "import_name": "stream165.drop-writable",
+      "import_name": "stream166.drop-writable",
       "definition": {
         "StreamDropWritable": {
-          "stream_type": 165
+          "stream_type": 166
         }
       },
       "lower_options": {
@@ -483,10 +499,10 @@
       }
     },
     {
-      "import_name": "stream165.read",
+      "import_name": "stream166.read",
       "definition": {
         "StreamRead": {
-          "stream_type": 165
+          "stream_type": 166
         }
       },
       "lower_options": {
@@ -498,7 +514,7 @@
       }
     },
     {
-      "import_name": "_import32",
+      "import_name": "_import33",
       "definition": {
         "Instance": {
           "interface": 32,
@@ -514,7 +530,7 @@
       }
     },
     {
-      "import_name": "_import33",
+      "import_name": "_import34",
       "definition": {
         "Instance": {
           "interface": 32,
@@ -530,7 +546,7 @@
       }
     },
     {
-      "import_name": "_import34",
+      "import_name": "_import35",
       "definition": {
         "Instance": {
           "interface": 32,
@@ -546,7 +562,7 @@
       }
     },
     {
-      "import_name": "_import35",
+      "import_name": "_import36",
       "definition": {
         "Instance": {
           "interface": 32,
@@ -562,7 +578,7 @@
       }
     },
     {
-      "import_name": "_import36",
+      "import_name": "_import37",
       "definition": {
         "Instance": {
           "interface": 17,
@@ -578,7 +594,7 @@
       }
     },
     {
-      "import_name": "_import37",
+      "import_name": "_import38",
       "definition": {
         "Instance": {
           "interface": 17,
@@ -594,7 +610,7 @@
       }
     },
     {
-      "import_name": "_import38",
+      "import_name": "_import39",
       "definition": {
         "Instance": {
           "interface": 17,
@@ -610,7 +626,7 @@
       }
     },
     {
-      "import_name": "_import39",
+      "import_name": "_import40",
       "definition": {
         "Instance": {
           "interface": 18,
@@ -626,7 +642,7 @@
       }
     },
     {
-      "import_name": "_import40",
+      "import_name": "_import41",
       "definition": {
         "Instance": {
           "interface": 18,
@@ -642,10 +658,10 @@
       }
     },
     {
-      "import_name": "stream132.new",
+      "import_name": "stream133.new",
       "definition": {
         "StreamNew": {
-          "stream_type": 132
+          "stream_type": 133
         }
       },
       "lower_options": {
@@ -657,10 +673,10 @@
       }
     },
     {
-      "import_name": "stream132.write",
+      "import_name": "stream133.write",
       "definition": {
         "StreamWrite": {
-          "stream_type": 132
+          "stream_type": 133
         }
       },
       "lower_options": {
@@ -672,10 +688,10 @@
       }
     },
     {
-      "import_name": "stream132.drop-readable",
+      "import_name": "stream133.drop-readable",
       "definition": {
         "StreamDropReadable": {
-          "stream_type": 132
+          "stream_type": 133
         }
       },
       "lower_options": {
@@ -687,10 +703,10 @@
       }
     },
     {
-      "import_name": "stream132.drop-writable",
+      "import_name": "stream133.drop-writable",
       "definition": {
         "StreamDropWritable": {
-          "stream_type": 132
+          "stream_type": 133
         }
       },
       "lower_options": {
@@ -702,10 +718,10 @@
       }
     },
     {
-      "import_name": "stream132.read",
+      "import_name": "stream133.read",
       "definition": {
         "StreamRead": {
-          "stream_type": 132
+          "stream_type": 133
         }
       },
       "lower_options": {
@@ -717,10 +733,10 @@
       }
     },
     {
-      "import_name": "future134.new",
+      "import_name": "future135.new",
       "definition": {
         "FutureNew": {
-          "future_type": 134
+          "future_type": 135
         }
       },
       "lower_options": {
@@ -732,10 +748,10 @@
       }
     },
     {
-      "import_name": "future134.write",
+      "import_name": "future135.write",
       "definition": {
         "FutureWrite": {
-          "future_type": 134
+          "future_type": 135
         }
       },
       "lower_options": {
@@ -747,10 +763,10 @@
       }
     },
     {
-      "import_name": "future134.drop-readable",
+      "import_name": "future135.drop-readable",
       "definition": {
         "FutureDropReadable": {
-          "future_type": 134
+          "future_type": 135
         }
       },
       "lower_options": {
@@ -762,10 +778,10 @@
       }
     },
     {
-      "import_name": "future134.drop-writable",
+      "import_name": "future135.drop-writable",
       "definition": {
         "FutureDropWritable": {
-          "future_type": 134
+          "future_type": 135
         }
       },
       "lower_options": {
@@ -777,10 +793,10 @@
       }
     },
     {
-      "import_name": "future134.read",
+      "import_name": "future135.read",
       "definition": {
         "FutureRead": {
-          "future_type": 134
+          "future_type": 135
         }
       },
       "lower_options": {
@@ -792,7 +808,7 @@
       }
     },
     {
-      "import_name": "_import51",
+      "import_name": "_import52",
       "definition": {
         "Instance": {
           "interface": 21,
@@ -808,10 +824,10 @@
       }
     },
     {
-      "import_name": "future138.new",
+      "import_name": "future139.new",
       "definition": {
         "FutureNew": {
-          "future_type": 138
+          "future_type": 139
         }
       },
       "lower_options": {
@@ -823,10 +839,10 @@
       }
     },
     {
-      "import_name": "future138.write",
+      "import_name": "future139.write",
       "definition": {
         "FutureWrite": {
-          "future_type": 138
+          "future_type": 139
         }
       },
       "lower_options": {
@@ -838,10 +854,10 @@
       }
     },
     {
-      "import_name": "future138.drop-readable",
+      "import_name": "future139.drop-readable",
       "definition": {
         "FutureDropReadable": {
-          "future_type": 138
+          "future_type": 139
         }
       },
       "lower_options": {
@@ -853,10 +869,10 @@
       }
     },
     {
-      "import_name": "future138.drop-writable",
+      "import_name": "future139.drop-writable",
       "definition": {
         "FutureDropWritable": {
-          "future_type": 138
+          "future_type": 139
         }
       },
       "lower_options": {
@@ -868,10 +884,10 @@
       }
     },
     {
-      "import_name": "future138.read",
+      "import_name": "future139.read",
       "definition": {
         "FutureRead": {
-          "future_type": 138
+          "future_type": 139
         }
       },
       "lower_options": {
@@ -883,7 +899,7 @@
       }
     },
     {
-      "import_name": "_import57",
+      "import_name": "_import58",
       "definition": {
         "Instance": {
           "interface": 22,
@@ -899,10 +915,10 @@
       }
     },
     {
-      "import_name": "future141.new",
+      "import_name": "future142.new",
       "definition": {
         "FutureNew": {
-          "future_type": 141
+          "future_type": 142
         }
       },
       "lower_options": {
@@ -914,10 +930,10 @@
       }
     },
     {
-      "import_name": "future141.write",
+      "import_name": "future142.write",
       "definition": {
         "FutureWrite": {
-          "future_type": 141
+          "future_type": 142
         }
       },
       "lower_options": {
@@ -929,10 +945,10 @@
       }
     },
     {
-      "import_name": "future141.drop-readable",
+      "import_name": "future142.drop-readable",
       "definition": {
         "FutureDropReadable": {
-          "future_type": 141
+          "future_type": 142
         }
       },
       "lower_options": {
@@ -944,10 +960,10 @@
       }
     },
     {
-      "import_name": "future141.drop-writable",
+      "import_name": "future142.drop-writable",
       "definition": {
         "FutureDropWritable": {
-          "future_type": 141
+          "future_type": 142
         }
       },
       "lower_options": {
@@ -959,10 +975,10 @@
       }
     },
     {
-      "import_name": "future141.read",
+      "import_name": "future142.read",
       "definition": {
         "FutureRead": {
-          "future_type": 141
+          "future_type": 142
         }
       },
       "lower_options": {
@@ -974,7 +990,7 @@
       }
     },
     {
-      "import_name": "_import63",
+      "import_name": "_import64",
       "definition": {
         "Instance": {
           "interface": 23,
@@ -990,10 +1006,10 @@
       }
     },
     {
-      "import_name": "_drop$144",
+      "import_name": "_drop$145",
       "definition": {
         "ResourceDrop": {
-          "resource_type": 144
+          "resource_type": 145
         }
       },
       "lower_options": {
@@ -1005,7 +1021,7 @@
       }
     },
     {
-      "import_name": "_import64",
+      "import_name": "_import65",
       "definition": {
         "Instance": {
           "interface": 26,
@@ -1021,10 +1037,10 @@
       }
     },
     {
-      "import_name": "_drop$147",
+      "import_name": "_drop$148",
       "definition": {
         "ResourceDrop": {
-          "resource_type": 147
+          "resource_type": 148
         }
       },
       "lower_options": {
@@ -1036,7 +1052,7 @@
       }
     },
     {
-      "import_name": "_import66",
+      "import_name": "_import67",
       "definition": {
         "Instance": {
           "interface": 27,
@@ -1052,10 +1068,10 @@
       }
     },
     {
-      "import_name": "_drop$150",
+      "import_name": "_drop$151",
       "definition": {
         "ResourceDrop": {
-          "resource_type": 150
+          "resource_type": 151
         }
       },
       "lower_options": {
@@ -1067,7 +1083,7 @@
       }
     },
     {
-      "import_name": "_import68",
+      "import_name": "_import69",
       "definition": {
         "Instance": {
           "interface": 28,
@@ -1083,27 +1099,11 @@
       }
     },
     {
-      "import_name": "_import70",
-      "definition": {
-        "Instance": {
-          "interface": 7,
-          "function_name": "now"
-        }
-      },
-      "lower_options": {
-        "uses_memory": false,
-        "uses_strings": false,
-        "uses_realloc": false,
-        "is_async": false,
-        "uses_callback": false
-      }
-    },
-    {
       "import_name": "_import71",
       "definition": {
         "Instance": {
           "interface": 7,
-          "function_name": "get-resolution"
+          "function_name": "now"
         }
       },
       "lower_options": {
@@ -1119,6 +1119,22 @@
       "definition": {
         "Instance": {
           "interface": 7,
+          "function_name": "get-resolution"
+        }
+      },
+      "lower_options": {
+        "uses_memory": false,
+        "uses_strings": false,
+        "uses_realloc": false,
+        "is_async": false,
+        "uses_callback": false
+      }
+    },
+    {
+      "import_name": "_import73",
+      "definition": {
+        "Instance": {
+          "interface": 7,
           "function_name": "wait-until"
         }
       },
@@ -1131,7 +1147,7 @@
       }
     },
     {
-      "import_name": "_import73",
+      "import_name": "_import74",
       "definition": {
         "Instance": {
           "interface": 7,
@@ -1147,7 +1163,7 @@
       }
     },
     {
-      "import_name": "_import74",
+      "import_name": "_import75",
       "definition": {
         "Instance": {
           "interface": 8,
@@ -1163,7 +1179,7 @@
       }
     },
     {
-      "import_name": "_import75",
+      "import_name": "_import76",
       "definition": {
         "Instance": {
           "interface": 8,
@@ -1179,10 +1195,10 @@
       }
     },
     {
-      "import_name": "stream68.new",
+      "import_name": "stream69.new",
       "definition": {
         "StreamNew": {
-          "stream_type": 68
+          "stream_type": 69
         }
       },
       "lower_options": {
@@ -1194,10 +1210,10 @@
       }
     },
     {
-      "import_name": "stream68.write",
+      "import_name": "stream69.write",
       "definition": {
         "StreamWrite": {
-          "stream_type": 68
+          "stream_type": 69
         }
       },
       "lower_options": {
@@ -1209,10 +1225,10 @@
       }
     },
     {
-      "import_name": "stream68.drop-readable",
+      "import_name": "stream69.drop-readable",
       "definition": {
         "StreamDropReadable": {
-          "stream_type": 68
+          "stream_type": 69
         }
       },
       "lower_options": {
@@ -1224,10 +1240,10 @@
       }
     },
     {
-      "import_name": "stream68.drop-writable",
+      "import_name": "stream69.drop-writable",
       "definition": {
         "StreamDropWritable": {
-          "stream_type": 68
+          "stream_type": 69
         }
       },
       "lower_options": {
@@ -1239,10 +1255,10 @@
       }
     },
     {
-      "import_name": "stream68.read",
+      "import_name": "stream69.read",
       "definition": {
         "StreamRead": {
-          "stream_type": 68
+          "stream_type": 69
         }
       },
       "lower_options": {
@@ -1254,10 +1270,10 @@
       }
     },
     {
-      "import_name": "future70.new",
+      "import_name": "future71.new",
       "definition": {
         "FutureNew": {
-          "future_type": 70
+          "future_type": 71
         }
       },
       "lower_options": {
@@ -1269,10 +1285,10 @@
       }
     },
     {
-      "import_name": "future70.write",
+      "import_name": "future71.write",
       "definition": {
         "FutureWrite": {
-          "future_type": 70
+          "future_type": 71
         }
       },
       "lower_options": {
@@ -1284,10 +1300,10 @@
       }
     },
     {
-      "import_name": "future70.drop-readable",
+      "import_name": "future71.drop-readable",
       "definition": {
         "FutureDropReadable": {
-          "future_type": 70
+          "future_type": 71
         }
       },
       "lower_options": {
@@ -1299,10 +1315,10 @@
       }
     },
     {
-      "import_name": "future70.drop-writable",
+      "import_name": "future71.drop-writable",
       "definition": {
         "FutureDropWritable": {
-          "future_type": 70
+          "future_type": 71
         }
       },
       "lower_options": {
@@ -1314,10 +1330,10 @@
       }
     },
     {
-      "import_name": "future70.read",
+      "import_name": "future71.read",
       "definition": {
         "FutureRead": {
-          "future_type": 70
+          "future_type": 71
         }
       },
       "lower_options": {
@@ -1329,10 +1345,10 @@
       }
     },
     {
-      "import_name": "stream74.new",
+      "import_name": "stream75.new",
       "definition": {
         "StreamNew": {
-          "stream_type": 74
+          "stream_type": 75
         }
       },
       "lower_options": {
@@ -1344,10 +1360,10 @@
       }
     },
     {
-      "import_name": "stream74.write",
+      "import_name": "stream75.write",
       "definition": {
         "StreamWrite": {
-          "stream_type": 74
+          "stream_type": 75
         }
       },
       "lower_options": {
@@ -1359,10 +1375,10 @@
       }
     },
     {
-      "import_name": "stream74.drop-readable",
+      "import_name": "stream75.drop-readable",
       "definition": {
         "StreamDropReadable": {
-          "stream_type": 74
+          "stream_type": 75
         }
       },
       "lower_options": {
@@ -1374,10 +1390,10 @@
       }
     },
     {
-      "import_name": "stream74.drop-writable",
+      "import_name": "stream75.drop-writable",
       "definition": {
         "StreamDropWritable": {
-          "stream_type": 74
+          "stream_type": 75
         }
       },
       "lower_options": {
@@ -1389,10 +1405,10 @@
       }
     },
     {
-      "import_name": "stream74.read",
+      "import_name": "stream75.read",
       "definition": {
         "StreamRead": {
-          "stream_type": 74
+          "stream_type": 75
         }
       },
       "lower_options": {
@@ -1404,7 +1420,7 @@
       }
     },
     {
-      "import_name": "_import91",
+      "import_name": "_import92",
       "definition": {
         "Instance": {
           "interface": 10,
@@ -1420,7 +1436,7 @@
       }
     },
     {
-      "import_name": "_import92",
+      "import_name": "_import93",
       "definition": {
         "Instance": {
           "interface": 10,
@@ -1436,7 +1452,7 @@
       }
     },
     {
-      "import_name": "_import93",
+      "import_name": "_import94",
       "definition": {
         "Instance": {
           "interface": 10,
@@ -1452,7 +1468,7 @@
       }
     },
     {
-      "import_name": "_import94",
+      "import_name": "_import95",
       "definition": {
         "Instance": {
           "interface": 10,
@@ -1468,7 +1484,7 @@
       }
     },
     {
-      "import_name": "_import95",
+      "import_name": "_import96",
       "definition": {
         "Instance": {
           "interface": 10,
@@ -1484,7 +1500,7 @@
       }
     },
     {
-      "import_name": "_import96",
+      "import_name": "_import97",
       "definition": {
         "Instance": {
           "interface": 10,
@@ -1500,7 +1516,7 @@
       }
     },
     {
-      "import_name": "_import97",
+      "import_name": "_import98",
       "definition": {
         "Instance": {
           "interface": 10,
@@ -1516,7 +1532,7 @@
       }
     },
     {
-      "import_name": "_import98",
+      "import_name": "_import99",
       "definition": {
         "Instance": {
           "interface": 10,
@@ -1532,7 +1548,7 @@
       }
     },
     {
-      "import_name": "_import99",
+      "import_name": "_import100",
       "definition": {
         "Instance": {
           "interface": 10,
@@ -1548,7 +1564,7 @@
       }
     },
     {
-      "import_name": "_import100",
+      "import_name": "_import101",
       "definition": {
         "Instance": {
           "interface": 10,
@@ -1564,7 +1580,7 @@
       }
     },
     {
-      "import_name": "_import101",
+      "import_name": "_import102",
       "definition": {
         "Instance": {
           "interface": 10,
@@ -1580,7 +1596,7 @@
       }
     },
     {
-      "import_name": "_import102",
+      "import_name": "_import103",
       "definition": {
         "Instance": {
           "interface": 10,
@@ -1596,7 +1612,7 @@
       }
     },
     {
-      "import_name": "_import103",
+      "import_name": "_import104",
       "definition": {
         "Instance": {
           "interface": 10,
@@ -1612,7 +1628,7 @@
       }
     },
     {
-      "import_name": "_import104",
+      "import_name": "_import105",
       "definition": {
         "Instance": {
           "interface": 10,
@@ -1628,7 +1644,7 @@
       }
     },
     {
-      "import_name": "_import105",
+      "import_name": "_import106",
       "definition": {
         "Instance": {
           "interface": 10,
@@ -1644,7 +1660,7 @@
       }
     },
     {
-      "import_name": "_import106",
+      "import_name": "_import107",
       "definition": {
         "Instance": {
           "interface": 10,
@@ -1660,10 +1676,10 @@
       }
     },
     {
-      "import_name": "_drop$66",
+      "import_name": "_drop$67",
       "definition": {
         "ResourceDrop": {
-          "resource_type": 66
+          "resource_type": 67
         }
       },
       "lower_options": {
@@ -1675,7 +1691,7 @@
       }
     },
     {
-      "import_name": "_import107",
+      "import_name": "_import108",
       "definition": {
         "Instance": {
           "interface": 10,
@@ -1691,7 +1707,7 @@
       }
     },
     {
-      "import_name": "_import109",
+      "import_name": "_import110",
       "definition": {
         "Instance": {
           "interface": 10,
@@ -1707,7 +1723,7 @@
       }
     },
     {
-      "import_name": "_import110",
+      "import_name": "_import111",
       "definition": {
         "Instance": {
           "interface": 10,
@@ -1723,7 +1739,7 @@
       }
     },
     {
-      "import_name": "_import111",
+      "import_name": "_import112",
       "definition": {
         "Instance": {
           "interface": 10,
@@ -1739,7 +1755,7 @@
       }
     },
     {
-      "import_name": "_import112",
+      "import_name": "_import113",
       "definition": {
         "Instance": {
           "interface": 10,
@@ -1755,7 +1771,7 @@
       }
     },
     {
-      "import_name": "_import113",
+      "import_name": "_import114",
       "definition": {
         "Instance": {
           "interface": 10,
@@ -1771,7 +1787,7 @@
       }
     },
     {
-      "import_name": "_import114",
+      "import_name": "_import115",
       "definition": {
         "Instance": {
           "interface": 10,
@@ -1787,7 +1803,7 @@
       }
     },
     {
-      "import_name": "_import115",
+      "import_name": "_import116",
       "definition": {
         "Instance": {
           "interface": 10,
@@ -1803,7 +1819,7 @@
       }
     },
     {
-      "import_name": "_import116",
+      "import_name": "_import117",
       "definition": {
         "Instance": {
           "interface": 10,
@@ -1819,10 +1835,10 @@
       }
     },
     {
-      "import_name": "_drop$81",
+      "import_name": "_drop$82",
       "definition": {
         "ResourceDrop": {
-          "resource_type": 81
+          "resource_type": 82
         }
       },
       "lower_options": {
@@ -1834,7 +1850,7 @@
       }
     },
     {
-      "import_name": "_import117",
+      "import_name": "_import118",
       "definition": {
         "Instance": {
           "interface": 11,
@@ -1850,10 +1866,10 @@
       }
     },
     {
-      "import_name": "stream101.new",
+      "import_name": "stream102.new",
       "definition": {
         "StreamNew": {
-          "stream_type": 101
+          "stream_type": 102
         }
       },
       "lower_options": {
@@ -1865,10 +1881,10 @@
       }
     },
     {
-      "import_name": "stream101.write",
+      "import_name": "stream102.write",
       "definition": {
         "StreamWrite": {
-          "stream_type": 101
+          "stream_type": 102
         }
       },
       "lower_options": {
@@ -1880,10 +1896,10 @@
       }
     },
     {
-      "import_name": "stream101.drop-readable",
+      "import_name": "stream102.drop-readable",
       "definition": {
         "StreamDropReadable": {
-          "stream_type": 101
+          "stream_type": 102
         }
       },
       "lower_options": {
@@ -1895,596 +1911,16 @@
       }
     },
     {
-      "import_name": "stream101.drop-writable",
+      "import_name": "stream102.drop-writable",
       "definition": {
         "StreamDropWritable": {
-          "stream_type": 101
+          "stream_type": 102
         }
       },
       "lower_options": {
         "uses_memory": false,
         "uses_strings": false,
         "uses_realloc": false,
-        "is_async": false,
-        "uses_callback": false
-      }
-    },
-    {
-      "import_name": "_drop$95",
-      "definition": {
-        "ResourceDrop": {
-          "resource_type": 95
-        }
-      },
-      "lower_options": {
-        "uses_memory": false,
-        "uses_strings": false,
-        "uses_realloc": false,
-        "is_async": false,
-        "uses_callback": false
-      }
-    },
-    {
-      "import_name": "stream101.read",
-      "definition": {
-        "StreamRead": {
-          "stream_type": 101
-        }
-      },
-      "lower_options": {
-        "uses_memory": true,
-        "uses_strings": false,
-        "uses_realloc": false,
-        "is_async": true,
-        "uses_callback": false
-      }
-    },
-    {
-      "import_name": "stream103.new",
-      "definition": {
-        "StreamNew": {
-          "stream_type": 103
-        }
-      },
-      "lower_options": {
-        "uses_memory": false,
-        "uses_strings": false,
-        "uses_realloc": false,
-        "is_async": false,
-        "uses_callback": false
-      }
-    },
-    {
-      "import_name": "stream103.write",
-      "definition": {
-        "StreamWrite": {
-          "stream_type": 103
-        }
-      },
-      "lower_options": {
-        "uses_memory": true,
-        "uses_strings": false,
-        "uses_realloc": false,
-        "is_async": true,
-        "uses_callback": false
-      }
-    },
-    {
-      "import_name": "stream103.drop-readable",
-      "definition": {
-        "StreamDropReadable": {
-          "stream_type": 103
-        }
-      },
-      "lower_options": {
-        "uses_memory": false,
-        "uses_strings": false,
-        "uses_realloc": false,
-        "is_async": false,
-        "uses_callback": false
-      }
-    },
-    {
-      "import_name": "stream103.drop-writable",
-      "definition": {
-        "StreamDropWritable": {
-          "stream_type": 103
-        }
-      },
-      "lower_options": {
-        "uses_memory": false,
-        "uses_strings": false,
-        "uses_realloc": false,
-        "is_async": false,
-        "uses_callback": false
-      }
-    },
-    {
-      "import_name": "stream103.read",
-      "definition": {
-        "StreamRead": {
-          "stream_type": 103
-        }
-      },
-      "lower_options": {
-        "uses_memory": true,
-        "uses_strings": false,
-        "uses_realloc": false,
-        "is_async": true,
-        "uses_callback": false
-      }
-    },
-    {
-      "import_name": "future104.new",
-      "definition": {
-        "FutureNew": {
-          "future_type": 104
-        }
-      },
-      "lower_options": {
-        "uses_memory": false,
-        "uses_strings": false,
-        "uses_realloc": false,
-        "is_async": false,
-        "uses_callback": false
-      }
-    },
-    {
-      "import_name": "future104.write",
-      "definition": {
-        "FutureWrite": {
-          "future_type": 104
-        }
-      },
-      "lower_options": {
-        "uses_memory": true,
-        "uses_strings": false,
-        "uses_realloc": false,
-        "is_async": true,
-        "uses_callback": false
-      }
-    },
-    {
-      "import_name": "future104.drop-readable",
-      "definition": {
-        "FutureDropReadable": {
-          "future_type": 104
-        }
-      },
-      "lower_options": {
-        "uses_memory": false,
-        "uses_strings": false,
-        "uses_realloc": false,
-        "is_async": false,
-        "uses_callback": false
-      }
-    },
-    {
-      "import_name": "future104.drop-writable",
-      "definition": {
-        "FutureDropWritable": {
-          "future_type": 104
-        }
-      },
-      "lower_options": {
-        "uses_memory": false,
-        "uses_strings": false,
-        "uses_realloc": false,
-        "is_async": false,
-        "uses_callback": false
-      }
-    },
-    {
-      "import_name": "future104.read",
-      "definition": {
-        "FutureRead": {
-          "future_type": 104
-        }
-      },
-      "lower_options": {
-        "uses_memory": true,
-        "uses_strings": true,
-        "uses_realloc": true,
-        "is_async": true,
-        "uses_callback": false
-      }
-    },
-    {
-      "import_name": "_import135",
-      "definition": {
-        "Instance": {
-          "interface": 12,
-          "function_name": "[static]tcp-socket.create"
-        }
-      },
-      "lower_options": {
-        "uses_memory": true,
-        "uses_strings": true,
-        "uses_realloc": true,
-        "is_async": false,
-        "uses_callback": false
-      }
-    },
-    {
-      "import_name": "_import136",
-      "definition": {
-        "Instance": {
-          "interface": 12,
-          "function_name": "[method]tcp-socket.bind"
-        }
-      },
-      "lower_options": {
-        "uses_memory": true,
-        "uses_strings": true,
-        "uses_realloc": true,
-        "is_async": false,
-        "uses_callback": false
-      }
-    },
-    {
-      "import_name": "_import137",
-      "definition": {
-        "Instance": {
-          "interface": 12,
-          "function_name": "[method]tcp-socket.connect"
-        }
-      },
-      "lower_options": {
-        "uses_memory": true,
-        "uses_strings": true,
-        "uses_realloc": true,
-        "is_async": true,
-        "uses_callback": false
-      }
-    },
-    {
-      "import_name": "_import138",
-      "definition": {
-        "Instance": {
-          "interface": 12,
-          "function_name": "[method]tcp-socket.listen"
-        }
-      },
-      "lower_options": {
-        "uses_memory": true,
-        "uses_strings": true,
-        "uses_realloc": true,
-        "is_async": false,
-        "uses_callback": false
-      }
-    },
-    {
-      "import_name": "_import139",
-      "definition": {
-        "Instance": {
-          "interface": 12,
-          "function_name": "[method]tcp-socket.send"
-        }
-      },
-      "lower_options": {
-        "uses_memory": false,
-        "uses_strings": false,
-        "uses_realloc": false,
-        "is_async": false,
-        "uses_callback": false
-      }
-    },
-    {
-      "import_name": "_import140",
-      "definition": {
-        "Instance": {
-          "interface": 12,
-          "function_name": "[method]tcp-socket.receive"
-        }
-      },
-      "lower_options": {
-        "uses_memory": true,
-        "uses_strings": false,
-        "uses_realloc": false,
-        "is_async": false,
-        "uses_callback": false
-      }
-    },
-    {
-      "import_name": "_import141",
-      "definition": {
-        "Instance": {
-          "interface": 12,
-          "function_name": "[method]tcp-socket.get-local-address"
-        }
-      },
-      "lower_options": {
-        "uses_memory": true,
-        "uses_strings": true,
-        "uses_realloc": true,
-        "is_async": false,
-        "uses_callback": false
-      }
-    },
-    {
-      "import_name": "_import142",
-      "definition": {
-        "Instance": {
-          "interface": 12,
-          "function_name": "[method]tcp-socket.get-remote-address"
-        }
-      },
-      "lower_options": {
-        "uses_memory": true,
-        "uses_strings": true,
-        "uses_realloc": true,
-        "is_async": false,
-        "uses_callback": false
-      }
-    },
-    {
-      "import_name": "_import143",
-      "definition": {
-        "Instance": {
-          "interface": 12,
-          "function_name": "[method]tcp-socket.get-is-listening"
-        }
-      },
-      "lower_options": {
-        "uses_memory": false,
-        "uses_strings": false,
-        "uses_realloc": false,
-        "is_async": false,
-        "uses_callback": false
-      }
-    },
-    {
-      "import_name": "_import144",
-      "definition": {
-        "Instance": {
-          "interface": 12,
-          "function_name": "[method]tcp-socket.get-address-family"
-        }
-      },
-      "lower_options": {
-        "uses_memory": false,
-        "uses_strings": false,
-        "uses_realloc": false,
-        "is_async": false,
-        "uses_callback": false
-      }
-    },
-    {
-      "import_name": "_import145",
-      "definition": {
-        "Instance": {
-          "interface": 12,
-          "function_name": "[method]tcp-socket.set-listen-backlog-size"
-        }
-      },
-      "lower_options": {
-        "uses_memory": true,
-        "uses_strings": true,
-        "uses_realloc": true,
-        "is_async": false,
-        "uses_callback": false
-      }
-    },
-    {
-      "import_name": "_import146",
-      "definition": {
-        "Instance": {
-          "interface": 12,
-          "function_name": "[method]tcp-socket.get-keep-alive-enabled"
-        }
-      },
-      "lower_options": {
-        "uses_memory": true,
-        "uses_strings": true,
-        "uses_realloc": true,
-        "is_async": false,
-        "uses_callback": false
-      }
-    },
-    {
-      "import_name": "_import147",
-      "definition": {
-        "Instance": {
-          "interface": 12,
-          "function_name": "[method]tcp-socket.set-keep-alive-enabled"
-        }
-      },
-      "lower_options": {
-        "uses_memory": true,
-        "uses_strings": true,
-        "uses_realloc": true,
-        "is_async": false,
-        "uses_callback": false
-      }
-    },
-    {
-      "import_name": "_import148",
-      "definition": {
-        "Instance": {
-          "interface": 12,
-          "function_name": "[method]tcp-socket.get-keep-alive-idle-time"
-        }
-      },
-      "lower_options": {
-        "uses_memory": true,
-        "uses_strings": true,
-        "uses_realloc": true,
-        "is_async": false,
-        "uses_callback": false
-      }
-    },
-    {
-      "import_name": "_import149",
-      "definition": {
-        "Instance": {
-          "interface": 12,
-          "function_name": "[method]tcp-socket.set-keep-alive-idle-time"
-        }
-      },
-      "lower_options": {
-        "uses_memory": true,
-        "uses_strings": true,
-        "uses_realloc": true,
-        "is_async": false,
-        "uses_callback": false
-      }
-    },
-    {
-      "import_name": "_import150",
-      "definition": {
-        "Instance": {
-          "interface": 12,
-          "function_name": "[method]tcp-socket.get-keep-alive-interval"
-        }
-      },
-      "lower_options": {
-        "uses_memory": true,
-        "uses_strings": true,
-        "uses_realloc": true,
-        "is_async": false,
-        "uses_callback": false
-      }
-    },
-    {
-      "import_name": "_import151",
-      "definition": {
-        "Instance": {
-          "interface": 12,
-          "function_name": "[method]tcp-socket.set-keep-alive-interval"
-        }
-      },
-      "lower_options": {
-        "uses_memory": true,
-        "uses_strings": true,
-        "uses_realloc": true,
-        "is_async": false,
-        "uses_callback": false
-      }
-    },
-    {
-      "import_name": "_import152",
-      "definition": {
-        "Instance": {
-          "interface": 12,
-          "function_name": "[method]tcp-socket.get-keep-alive-count"
-        }
-      },
-      "lower_options": {
-        "uses_memory": true,
-        "uses_strings": true,
-        "uses_realloc": true,
-        "is_async": false,
-        "uses_callback": false
-      }
-    },
-    {
-      "import_name": "_import153",
-      "definition": {
-        "Instance": {
-          "interface": 12,
-          "function_name": "[method]tcp-socket.set-keep-alive-count"
-        }
-      },
-      "lower_options": {
-        "uses_memory": true,
-        "uses_strings": true,
-        "uses_realloc": true,
-        "is_async": false,
-        "uses_callback": false
-      }
-    },
-    {
-      "import_name": "_import154",
-      "definition": {
-        "Instance": {
-          "interface": 12,
-          "function_name": "[method]tcp-socket.get-hop-limit"
-        }
-      },
-      "lower_options": {
-        "uses_memory": true,
-        "uses_strings": true,
-        "uses_realloc": true,
-        "is_async": false,
-        "uses_callback": false
-      }
-    },
-    {
-      "import_name": "_import155",
-      "definition": {
-        "Instance": {
-          "interface": 12,
-          "function_name": "[method]tcp-socket.set-hop-limit"
-        }
-      },
-      "lower_options": {
-        "uses_memory": true,
-        "uses_strings": true,
-        "uses_realloc": true,
-        "is_async": false,
-        "uses_callback": false
-      }
-    },
-    {
-      "import_name": "_import156",
-      "definition": {
-        "Instance": {
-          "interface": 12,
-          "function_name": "[method]tcp-socket.get-receive-buffer-size"
-        }
-      },
-      "lower_options": {
-        "uses_memory": true,
-        "uses_strings": true,
-        "uses_realloc": true,
-        "is_async": false,
-        "uses_callback": false
-      }
-    },
-    {
-      "import_name": "_import157",
-      "definition": {
-        "Instance": {
-          "interface": 12,
-          "function_name": "[method]tcp-socket.set-receive-buffer-size"
-        }
-      },
-      "lower_options": {
-        "uses_memory": true,
-        "uses_strings": true,
-        "uses_realloc": true,
-        "is_async": false,
-        "uses_callback": false
-      }
-    },
-    {
-      "import_name": "_import158",
-      "definition": {
-        "Instance": {
-          "interface": 12,
-          "function_name": "[method]tcp-socket.get-send-buffer-size"
-        }
-      },
-      "lower_options": {
-        "uses_memory": true,
-        "uses_strings": true,
-        "uses_realloc": true,
-        "is_async": false,
-        "uses_callback": false
-      }
-    },
-    {
-      "import_name": "_import159",
-      "definition": {
-        "Instance": {
-          "interface": 12,
-          "function_name": "[method]tcp-socket.set-send-buffer-size"
-        }
-      },
-      "lower_options": {
-        "uses_memory": true,
-        "uses_strings": true,
-        "uses_realloc": true,
         "is_async": false,
         "uses_callback": false
       }
@@ -2505,7 +1941,587 @@
       }
     },
     {
+      "import_name": "stream102.read",
+      "definition": {
+        "StreamRead": {
+          "stream_type": 102
+        }
+      },
+      "lower_options": {
+        "uses_memory": true,
+        "uses_strings": false,
+        "uses_realloc": false,
+        "is_async": true,
+        "uses_callback": false
+      }
+    },
+    {
+      "import_name": "stream104.new",
+      "definition": {
+        "StreamNew": {
+          "stream_type": 104
+        }
+      },
+      "lower_options": {
+        "uses_memory": false,
+        "uses_strings": false,
+        "uses_realloc": false,
+        "is_async": false,
+        "uses_callback": false
+      }
+    },
+    {
+      "import_name": "stream104.write",
+      "definition": {
+        "StreamWrite": {
+          "stream_type": 104
+        }
+      },
+      "lower_options": {
+        "uses_memory": true,
+        "uses_strings": false,
+        "uses_realloc": false,
+        "is_async": true,
+        "uses_callback": false
+      }
+    },
+    {
+      "import_name": "stream104.drop-readable",
+      "definition": {
+        "StreamDropReadable": {
+          "stream_type": 104
+        }
+      },
+      "lower_options": {
+        "uses_memory": false,
+        "uses_strings": false,
+        "uses_realloc": false,
+        "is_async": false,
+        "uses_callback": false
+      }
+    },
+    {
+      "import_name": "stream104.drop-writable",
+      "definition": {
+        "StreamDropWritable": {
+          "stream_type": 104
+        }
+      },
+      "lower_options": {
+        "uses_memory": false,
+        "uses_strings": false,
+        "uses_realloc": false,
+        "is_async": false,
+        "uses_callback": false
+      }
+    },
+    {
+      "import_name": "stream104.read",
+      "definition": {
+        "StreamRead": {
+          "stream_type": 104
+        }
+      },
+      "lower_options": {
+        "uses_memory": true,
+        "uses_strings": false,
+        "uses_realloc": false,
+        "is_async": true,
+        "uses_callback": false
+      }
+    },
+    {
+      "import_name": "future105.new",
+      "definition": {
+        "FutureNew": {
+          "future_type": 105
+        }
+      },
+      "lower_options": {
+        "uses_memory": false,
+        "uses_strings": false,
+        "uses_realloc": false,
+        "is_async": false,
+        "uses_callback": false
+      }
+    },
+    {
+      "import_name": "future105.write",
+      "definition": {
+        "FutureWrite": {
+          "future_type": 105
+        }
+      },
+      "lower_options": {
+        "uses_memory": true,
+        "uses_strings": false,
+        "uses_realloc": false,
+        "is_async": true,
+        "uses_callback": false
+      }
+    },
+    {
+      "import_name": "future105.drop-readable",
+      "definition": {
+        "FutureDropReadable": {
+          "future_type": 105
+        }
+      },
+      "lower_options": {
+        "uses_memory": false,
+        "uses_strings": false,
+        "uses_realloc": false,
+        "is_async": false,
+        "uses_callback": false
+      }
+    },
+    {
+      "import_name": "future105.drop-writable",
+      "definition": {
+        "FutureDropWritable": {
+          "future_type": 105
+        }
+      },
+      "lower_options": {
+        "uses_memory": false,
+        "uses_strings": false,
+        "uses_realloc": false,
+        "is_async": false,
+        "uses_callback": false
+      }
+    },
+    {
+      "import_name": "future105.read",
+      "definition": {
+        "FutureRead": {
+          "future_type": 105
+        }
+      },
+      "lower_options": {
+        "uses_memory": true,
+        "uses_strings": true,
+        "uses_realloc": true,
+        "is_async": true,
+        "uses_callback": false
+      }
+    },
+    {
+      "import_name": "_import136",
+      "definition": {
+        "Instance": {
+          "interface": 12,
+          "function_name": "[static]tcp-socket.create"
+        }
+      },
+      "lower_options": {
+        "uses_memory": true,
+        "uses_strings": true,
+        "uses_realloc": true,
+        "is_async": false,
+        "uses_callback": false
+      }
+    },
+    {
+      "import_name": "_import137",
+      "definition": {
+        "Instance": {
+          "interface": 12,
+          "function_name": "[method]tcp-socket.bind"
+        }
+      },
+      "lower_options": {
+        "uses_memory": true,
+        "uses_strings": true,
+        "uses_realloc": true,
+        "is_async": false,
+        "uses_callback": false
+      }
+    },
+    {
+      "import_name": "_import138",
+      "definition": {
+        "Instance": {
+          "interface": 12,
+          "function_name": "[method]tcp-socket.connect"
+        }
+      },
+      "lower_options": {
+        "uses_memory": true,
+        "uses_strings": true,
+        "uses_realloc": true,
+        "is_async": true,
+        "uses_callback": false
+      }
+    },
+    {
+      "import_name": "_import139",
+      "definition": {
+        "Instance": {
+          "interface": 12,
+          "function_name": "[method]tcp-socket.listen"
+        }
+      },
+      "lower_options": {
+        "uses_memory": true,
+        "uses_strings": true,
+        "uses_realloc": true,
+        "is_async": false,
+        "uses_callback": false
+      }
+    },
+    {
+      "import_name": "_import140",
+      "definition": {
+        "Instance": {
+          "interface": 12,
+          "function_name": "[method]tcp-socket.send"
+        }
+      },
+      "lower_options": {
+        "uses_memory": false,
+        "uses_strings": false,
+        "uses_realloc": false,
+        "is_async": false,
+        "uses_callback": false
+      }
+    },
+    {
+      "import_name": "_import141",
+      "definition": {
+        "Instance": {
+          "interface": 12,
+          "function_name": "[method]tcp-socket.receive"
+        }
+      },
+      "lower_options": {
+        "uses_memory": true,
+        "uses_strings": false,
+        "uses_realloc": false,
+        "is_async": false,
+        "uses_callback": false
+      }
+    },
+    {
+      "import_name": "_import142",
+      "definition": {
+        "Instance": {
+          "interface": 12,
+          "function_name": "[method]tcp-socket.get-local-address"
+        }
+      },
+      "lower_options": {
+        "uses_memory": true,
+        "uses_strings": true,
+        "uses_realloc": true,
+        "is_async": false,
+        "uses_callback": false
+      }
+    },
+    {
+      "import_name": "_import143",
+      "definition": {
+        "Instance": {
+          "interface": 12,
+          "function_name": "[method]tcp-socket.get-remote-address"
+        }
+      },
+      "lower_options": {
+        "uses_memory": true,
+        "uses_strings": true,
+        "uses_realloc": true,
+        "is_async": false,
+        "uses_callback": false
+      }
+    },
+    {
+      "import_name": "_import144",
+      "definition": {
+        "Instance": {
+          "interface": 12,
+          "function_name": "[method]tcp-socket.get-is-listening"
+        }
+      },
+      "lower_options": {
+        "uses_memory": false,
+        "uses_strings": false,
+        "uses_realloc": false,
+        "is_async": false,
+        "uses_callback": false
+      }
+    },
+    {
+      "import_name": "_import145",
+      "definition": {
+        "Instance": {
+          "interface": 12,
+          "function_name": "[method]tcp-socket.get-address-family"
+        }
+      },
+      "lower_options": {
+        "uses_memory": false,
+        "uses_strings": false,
+        "uses_realloc": false,
+        "is_async": false,
+        "uses_callback": false
+      }
+    },
+    {
+      "import_name": "_import146",
+      "definition": {
+        "Instance": {
+          "interface": 12,
+          "function_name": "[method]tcp-socket.set-listen-backlog-size"
+        }
+      },
+      "lower_options": {
+        "uses_memory": true,
+        "uses_strings": true,
+        "uses_realloc": true,
+        "is_async": false,
+        "uses_callback": false
+      }
+    },
+    {
+      "import_name": "_import147",
+      "definition": {
+        "Instance": {
+          "interface": 12,
+          "function_name": "[method]tcp-socket.get-keep-alive-enabled"
+        }
+      },
+      "lower_options": {
+        "uses_memory": true,
+        "uses_strings": true,
+        "uses_realloc": true,
+        "is_async": false,
+        "uses_callback": false
+      }
+    },
+    {
+      "import_name": "_import148",
+      "definition": {
+        "Instance": {
+          "interface": 12,
+          "function_name": "[method]tcp-socket.set-keep-alive-enabled"
+        }
+      },
+      "lower_options": {
+        "uses_memory": true,
+        "uses_strings": true,
+        "uses_realloc": true,
+        "is_async": false,
+        "uses_callback": false
+      }
+    },
+    {
+      "import_name": "_import149",
+      "definition": {
+        "Instance": {
+          "interface": 12,
+          "function_name": "[method]tcp-socket.get-keep-alive-idle-time"
+        }
+      },
+      "lower_options": {
+        "uses_memory": true,
+        "uses_strings": true,
+        "uses_realloc": true,
+        "is_async": false,
+        "uses_callback": false
+      }
+    },
+    {
+      "import_name": "_import150",
+      "definition": {
+        "Instance": {
+          "interface": 12,
+          "function_name": "[method]tcp-socket.set-keep-alive-idle-time"
+        }
+      },
+      "lower_options": {
+        "uses_memory": true,
+        "uses_strings": true,
+        "uses_realloc": true,
+        "is_async": false,
+        "uses_callback": false
+      }
+    },
+    {
+      "import_name": "_import151",
+      "definition": {
+        "Instance": {
+          "interface": 12,
+          "function_name": "[method]tcp-socket.get-keep-alive-interval"
+        }
+      },
+      "lower_options": {
+        "uses_memory": true,
+        "uses_strings": true,
+        "uses_realloc": true,
+        "is_async": false,
+        "uses_callback": false
+      }
+    },
+    {
+      "import_name": "_import152",
+      "definition": {
+        "Instance": {
+          "interface": 12,
+          "function_name": "[method]tcp-socket.set-keep-alive-interval"
+        }
+      },
+      "lower_options": {
+        "uses_memory": true,
+        "uses_strings": true,
+        "uses_realloc": true,
+        "is_async": false,
+        "uses_callback": false
+      }
+    },
+    {
+      "import_name": "_import153",
+      "definition": {
+        "Instance": {
+          "interface": 12,
+          "function_name": "[method]tcp-socket.get-keep-alive-count"
+        }
+      },
+      "lower_options": {
+        "uses_memory": true,
+        "uses_strings": true,
+        "uses_realloc": true,
+        "is_async": false,
+        "uses_callback": false
+      }
+    },
+    {
+      "import_name": "_import154",
+      "definition": {
+        "Instance": {
+          "interface": 12,
+          "function_name": "[method]tcp-socket.set-keep-alive-count"
+        }
+      },
+      "lower_options": {
+        "uses_memory": true,
+        "uses_strings": true,
+        "uses_realloc": true,
+        "is_async": false,
+        "uses_callback": false
+      }
+    },
+    {
+      "import_name": "_import155",
+      "definition": {
+        "Instance": {
+          "interface": 12,
+          "function_name": "[method]tcp-socket.get-hop-limit"
+        }
+      },
+      "lower_options": {
+        "uses_memory": true,
+        "uses_strings": true,
+        "uses_realloc": true,
+        "is_async": false,
+        "uses_callback": false
+      }
+    },
+    {
+      "import_name": "_import156",
+      "definition": {
+        "Instance": {
+          "interface": 12,
+          "function_name": "[method]tcp-socket.set-hop-limit"
+        }
+      },
+      "lower_options": {
+        "uses_memory": true,
+        "uses_strings": true,
+        "uses_realloc": true,
+        "is_async": false,
+        "uses_callback": false
+      }
+    },
+    {
+      "import_name": "_import157",
+      "definition": {
+        "Instance": {
+          "interface": 12,
+          "function_name": "[method]tcp-socket.get-receive-buffer-size"
+        }
+      },
+      "lower_options": {
+        "uses_memory": true,
+        "uses_strings": true,
+        "uses_realloc": true,
+        "is_async": false,
+        "uses_callback": false
+      }
+    },
+    {
+      "import_name": "_import158",
+      "definition": {
+        "Instance": {
+          "interface": 12,
+          "function_name": "[method]tcp-socket.set-receive-buffer-size"
+        }
+      },
+      "lower_options": {
+        "uses_memory": true,
+        "uses_strings": true,
+        "uses_realloc": true,
+        "is_async": false,
+        "uses_callback": false
+      }
+    },
+    {
+      "import_name": "_import159",
+      "definition": {
+        "Instance": {
+          "interface": 12,
+          "function_name": "[method]tcp-socket.get-send-buffer-size"
+        }
+      },
+      "lower_options": {
+        "uses_memory": true,
+        "uses_strings": true,
+        "uses_realloc": true,
+        "is_async": false,
+        "uses_callback": false
+      }
+    },
+    {
       "import_name": "_import160",
+      "definition": {
+        "Instance": {
+          "interface": 12,
+          "function_name": "[method]tcp-socket.set-send-buffer-size"
+        }
+      },
+      "lower_options": {
+        "uses_memory": true,
+        "uses_strings": true,
+        "uses_realloc": true,
+        "is_async": false,
+        "uses_callback": false
+      }
+    },
+    {
+      "import_name": "_drop$97",
+      "definition": {
+        "ResourceDrop": {
+          "resource_type": 97
+        }
+      },
+      "lower_options": {
+        "uses_memory": false,
+        "uses_strings": false,
+        "uses_realloc": false,
+        "is_async": false,
+        "uses_callback": false
+      }
+    },
+    {
+      "import_name": "_import161",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2521,7 +2537,7 @@
       }
     },
     {
-      "import_name": "_import162",
+      "import_name": "_import163",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2537,7 +2553,7 @@
       }
     },
     {
-      "import_name": "_import163",
+      "import_name": "_import164",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2553,7 +2569,7 @@
       }
     },
     {
-      "import_name": "_import164",
+      "import_name": "_import165",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2569,7 +2585,7 @@
       }
     },
     {
-      "import_name": "_import165",
+      "import_name": "_import166",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2585,7 +2601,7 @@
       }
     },
     {
-      "import_name": "_import166",
+      "import_name": "_import167",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2601,7 +2617,7 @@
       }
     },
     {
-      "import_name": "_import167",
+      "import_name": "_import168",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2617,7 +2633,7 @@
       }
     },
     {
-      "import_name": "_import168",
+      "import_name": "_import169",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2633,7 +2649,7 @@
       }
     },
     {
-      "import_name": "_import169",
+      "import_name": "_import170",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2649,7 +2665,7 @@
       }
     },
     {
-      "import_name": "_import170",
+      "import_name": "_import171",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2665,7 +2681,7 @@
       }
     },
     {
-      "import_name": "_import171",
+      "import_name": "_import172",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2681,7 +2697,7 @@
       }
     },
     {
-      "import_name": "_import172",
+      "import_name": "_import173",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2697,7 +2713,7 @@
       }
     },
     {
-      "import_name": "_import173",
+      "import_name": "_import174",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2713,7 +2729,7 @@
       }
     },
     {
-      "import_name": "_import174",
+      "import_name": "_import175",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2729,7 +2745,7 @@
       }
     },
     {
-      "import_name": "_import175",
+      "import_name": "_import176",
       "definition": {
         "Instance": {
           "interface": 12,
@@ -2745,7 +2761,7 @@
       }
     },
     {
-      "import_name": "_import176",
+      "import_name": "_import177",
       "definition": {
         "Instance": {
           "interface": 13,
@@ -2761,7 +2777,7 @@
       }
     },
     {
-      "import_name": "_import177",
+      "import_name": "_import178",
       "definition": {
         "Instance": {
           "interface": 14,
@@ -2777,7 +2793,7 @@
       }
     },
     {
-      "import_name": "_import178",
+      "import_name": "_import179",
       "definition": {
         "Instance": {
           "interface": 14,
@@ -2793,7 +2809,7 @@
       }
     },
     {
-      "import_name": "_import179",
+      "import_name": "_import180",
       "definition": {
         "Instance": {
           "interface": 15,
@@ -2809,7 +2825,7 @@
       }
     },
     {
-      "import_name": "_import180",
+      "import_name": "_import181",
       "definition": {
         "Instance": {
           "interface": 15,
@@ -2825,7 +2841,7 @@
       }
     },
     {
-      "import_name": "_import181",
+      "import_name": "_import182",
       "definition": {
         "Instance": {
           "interface": 16,
@@ -2845,7 +2861,7 @@
       "definition": {
         "TaskReturn": {
           "result_list": [
-            129
+            130
           ]
         }
       },
@@ -2872,7 +2888,7 @@
             "uses_callback": true
           },
           "parameters": [],
-          "result": 129
+          "result": 130
         }
       }
     }
@@ -3958,6 +3974,28 @@
               "contents": "Every mounted plugin with its live generation."
             }
           },
+          "prompt": {
+            "name": "prompt",
+            "kind": "async-freestanding",
+            "params": [
+              {
+                "name": "id",
+                "type": "string"
+              },
+              {
+                "name": "session-id",
+                "type": "string"
+              },
+              {
+                "name": "model",
+                "type": "string"
+              }
+            ],
+            "result": 27,
+            "docs": {
+              "contents": "Runs the plugin's prompt hook: the host mediates the call into the\nplugin's own Store (session.wit on-prompt's shape, per plugin id).\nThe lease/lifecycle bookkeeping is the host's; the caller only\nnames the registry id."
+            }
+          },
           "consented": {
             "name": "consented",
             "kind": "freestanding",
@@ -3991,14 +4029,14 @@
       {
         "name": "session",
         "types": {
-          "error": 27
+          "error": 28
         },
         "functions": {
           "open": {
             "name": "open",
             "kind": "freestanding",
             "params": [],
-            "result": 28
+            "result": 29
           },
           "on-prompt": {
             "name": "on-prompt",
@@ -4017,7 +4055,7 @@
                 "type": "string"
               }
             ],
-            "result": 28,
+            "result": 29,
             "docs": {
               "contents": "Invoke the configured plugin against immutable session context. The host\nmust not re-enter the suspended Tina engine Store while handling this call."
             }
@@ -4031,7 +4069,7 @@
                 "type": "string"
               }
             ],
-            "result": 29,
+            "result": 30,
             "docs": {
               "contents": "Revoke the lease and retire only its plugin Store."
             }
@@ -4045,14 +4083,14 @@
       {
         "name": "types",
         "types": {
-          "verdict": 30,
-          "directory-access": 31,
-          "directory-entry": 32,
-          "domain-entry": 33,
-          "command-rule": 34,
-          "plugin-entry": 36,
-          "capability-entry": 37,
-          "capability-document": 39
+          "verdict": 31,
+          "directory-access": 32,
+          "directory-entry": 33,
+          "domain-entry": 34,
+          "command-rule": 35,
+          "plugin-entry": 37,
+          "capability-entry": 38,
+          "capability-document": 40
         },
         "functions": {},
         "package": 3
@@ -4060,8 +4098,8 @@
       {
         "name": "policy",
         "types": {
-          "capability-entry": 40,
-          "capability-document": 41
+          "capability-entry": 41,
+          "capability-document": 42
         },
         "functions": {
           "widen": {
@@ -4070,10 +4108,10 @@
             "params": [
               {
                 "name": "entry",
-                "type": 40
+                "type": 41
               }
             ],
-            "result": 42,
+            "result": 43,
             "docs": {
               "contents": "Widen the live policy with one entry after an approved escalation.\nValidated fail-closed; the error carries the refusal. The engine\npersists the grant itself - the host's widening is memory for this\nrun only."
             }
@@ -4082,7 +4120,7 @@
             "name": "snapshot",
             "kind": "freestanding",
             "params": [],
-            "result": 41,
+            "result": 42,
             "docs": {
               "contents": "The effective document for diagnostics and parity assertions."
             }
@@ -4093,7 +4131,7 @@
       {
         "name": "types",
         "types": {
-          "duration": 43
+          "duration": 44
         },
         "functions": {},
         "package": 4
@@ -4101,21 +4139,21 @@
       {
         "name": "monotonic-clock",
         "types": {
-          "duration": 44,
-          "mark": 45
+          "duration": 45,
+          "mark": 46
         },
         "functions": {
           "now": {
             "name": "now",
             "kind": "freestanding",
             "params": [],
-            "result": 45
+            "result": 46
           },
           "get-resolution": {
             "name": "get-resolution",
             "kind": "freestanding",
             "params": [],
-            "result": 44
+            "result": 45
           },
           "wait-until": {
             "name": "wait-until",
@@ -4123,7 +4161,7 @@
             "params": [
               {
                 "name": "when",
-                "type": 45
+                "type": 46
               }
             ]
           },
@@ -4133,7 +4171,7 @@
             "params": [
               {
                 "name": "how-long",
-                "type": 44
+                "type": 45
               }
             ]
           }
@@ -4143,21 +4181,21 @@
       {
         "name": "system-clock",
         "types": {
-          "duration": 46,
-          "instant": 47
+          "duration": 47,
+          "instant": 48
         },
         "functions": {
           "now": {
             "name": "now",
             "kind": "freestanding",
             "params": [],
-            "result": 47
+            "result": 48
           },
           "get-resolution": {
             "name": "get-resolution",
             "kind": "freestanding",
             "params": [],
-            "result": 46
+            "result": 47
           }
         },
         "package": 4
@@ -4165,14 +4203,14 @@
       {
         "name": "timezone",
         "types": {
-          "instant": 48
+          "instant": 49
         },
         "functions": {
           "iana-id": {
             "name": "iana-id",
             "kind": "freestanding",
             "params": [],
-            "result": 49
+            "result": 50
           },
           "utc-offset": {
             "name": "utc-offset",
@@ -4180,10 +4218,10 @@
             "params": [
               {
                 "name": "when",
-                "type": 48
+                "type": 49
               }
             ],
-            "result": 50
+            "result": 51
           },
           "to-debug-string": {
             "name": "to-debug-string",
@@ -4197,269 +4235,269 @@
       {
         "name": "types",
         "types": {
-          "instant": 51,
-          "filesize": 52,
-          "descriptor-type": 54,
-          "descriptor-flags": 55,
-          "path-flags": 56,
-          "open-flags": 57,
-          "link-count": 58,
-          "descriptor-stat": 60,
-          "new-timestamp": 61,
-          "directory-entry": 62,
-          "error-code": 63,
-          "advice": 64,
-          "metadata-hash-value": 65,
-          "descriptor": 66
+          "instant": 52,
+          "filesize": 53,
+          "descriptor-type": 55,
+          "descriptor-flags": 56,
+          "path-flags": 57,
+          "open-flags": 58,
+          "link-count": 59,
+          "descriptor-stat": 61,
+          "new-timestamp": 62,
+          "directory-entry": 63,
+          "error-code": 64,
+          "advice": 65,
+          "metadata-hash-value": 66,
+          "descriptor": 67
         },
         "functions": {
           "[method]descriptor.read-via-stream": {
             "name": "[method]descriptor.read-via-stream",
             "kind": {
-              "method": 66
+              "method": 67
             },
             "params": [
               {
                 "name": "self",
-                "type": 67
-              },
-              {
-                "name": "offset",
-                "type": 52
-              }
-            ],
-            "result": 71
-          },
-          "[method]descriptor.write-via-stream": {
-            "name": "[method]descriptor.write-via-stream",
-            "kind": {
-              "method": 66
-            },
-            "params": [
-              {
-                "name": "self",
-                "type": 67
-              },
-              {
-                "name": "data",
                 "type": 68
               },
               {
                 "name": "offset",
-                "type": 52
-              }
-            ],
-            "result": 70
-          },
-          "[method]descriptor.append-via-stream": {
-            "name": "[method]descriptor.append-via-stream",
-            "kind": {
-              "method": 66
-            },
-            "params": [
-              {
-                "name": "self",
-                "type": 67
-              },
-              {
-                "name": "data",
-                "type": 68
-              }
-            ],
-            "result": 70
-          },
-          "[method]descriptor.advise": {
-            "name": "[method]descriptor.advise",
-            "kind": {
-              "async-method": 66
-            },
-            "params": [
-              {
-                "name": "self",
-                "type": 67
-              },
-              {
-                "name": "offset",
-                "type": 52
-              },
-              {
-                "name": "length",
-                "type": 52
-              },
-              {
-                "name": "advice",
-                "type": 64
-              }
-            ],
-            "result": 69
-          },
-          "[method]descriptor.sync-data": {
-            "name": "[method]descriptor.sync-data",
-            "kind": {
-              "async-method": 66
-            },
-            "params": [
-              {
-                "name": "self",
-                "type": 67
-              }
-            ],
-            "result": 69
-          },
-          "[method]descriptor.get-flags": {
-            "name": "[method]descriptor.get-flags",
-            "kind": {
-              "async-method": 66
-            },
-            "params": [
-              {
-                "name": "self",
-                "type": 67
+                "type": 53
               }
             ],
             "result": 72
           },
-          "[method]descriptor.get-type": {
-            "name": "[method]descriptor.get-type",
+          "[method]descriptor.write-via-stream": {
+            "name": "[method]descriptor.write-via-stream",
             "kind": {
-              "async-method": 66
+              "method": 67
             },
             "params": [
               {
                 "name": "self",
-                "type": 67
+                "type": 68
+              },
+              {
+                "name": "data",
+                "type": 69
+              },
+              {
+                "name": "offset",
+                "type": 53
+              }
+            ],
+            "result": 71
+          },
+          "[method]descriptor.append-via-stream": {
+            "name": "[method]descriptor.append-via-stream",
+            "kind": {
+              "method": 67
+            },
+            "params": [
+              {
+                "name": "self",
+                "type": 68
+              },
+              {
+                "name": "data",
+                "type": 69
+              }
+            ],
+            "result": 71
+          },
+          "[method]descriptor.advise": {
+            "name": "[method]descriptor.advise",
+            "kind": {
+              "async-method": 67
+            },
+            "params": [
+              {
+                "name": "self",
+                "type": 68
+              },
+              {
+                "name": "offset",
+                "type": 53
+              },
+              {
+                "name": "length",
+                "type": 53
+              },
+              {
+                "name": "advice",
+                "type": 65
+              }
+            ],
+            "result": 70
+          },
+          "[method]descriptor.sync-data": {
+            "name": "[method]descriptor.sync-data",
+            "kind": {
+              "async-method": 67
+            },
+            "params": [
+              {
+                "name": "self",
+                "type": 68
+              }
+            ],
+            "result": 70
+          },
+          "[method]descriptor.get-flags": {
+            "name": "[method]descriptor.get-flags",
+            "kind": {
+              "async-method": 67
+            },
+            "params": [
+              {
+                "name": "self",
+                "type": 68
               }
             ],
             "result": 73
           },
-          "[method]descriptor.set-size": {
-            "name": "[method]descriptor.set-size",
+          "[method]descriptor.get-type": {
+            "name": "[method]descriptor.get-type",
             "kind": {
-              "async-method": 66
+              "async-method": 67
             },
             "params": [
               {
                 "name": "self",
-                "type": 67
+                "type": 68
+              }
+            ],
+            "result": 74
+          },
+          "[method]descriptor.set-size": {
+            "name": "[method]descriptor.set-size",
+            "kind": {
+              "async-method": 67
+            },
+            "params": [
+              {
+                "name": "self",
+                "type": 68
               },
               {
                 "name": "size",
-                "type": 52
+                "type": 53
               }
             ],
-            "result": 69
+            "result": 70
           },
           "[method]descriptor.set-times": {
             "name": "[method]descriptor.set-times",
             "kind": {
-              "async-method": 66
+              "async-method": 67
             },
             "params": [
               {
                 "name": "self",
-                "type": 67
+                "type": 68
               },
               {
                 "name": "data-access-timestamp",
-                "type": 61
+                "type": 62
               },
               {
                 "name": "data-modification-timestamp",
-                "type": 61
+                "type": 62
               }
             ],
-            "result": 69
+            "result": 70
           },
           "[method]descriptor.read-directory": {
             "name": "[method]descriptor.read-directory",
             "kind": {
-              "method": 66
+              "method": 67
             },
             "params": [
               {
                 "name": "self",
-                "type": 67
+                "type": 68
               }
             ],
-            "result": 75
+            "result": 76
           },
           "[method]descriptor.sync": {
             "name": "[method]descriptor.sync",
             "kind": {
-              "async-method": 66
+              "async-method": 67
             },
             "params": [
               {
                 "name": "self",
-                "type": 67
+                "type": 68
               }
             ],
-            "result": 69
+            "result": 70
           },
           "[method]descriptor.create-directory-at": {
             "name": "[method]descriptor.create-directory-at",
             "kind": {
-              "async-method": 66
+              "async-method": 67
             },
             "params": [
               {
                 "name": "self",
-                "type": 67
+                "type": 68
               },
               {
                 "name": "path",
                 "type": "string"
               }
             ],
-            "result": 69
+            "result": 70
           },
           "[method]descriptor.stat": {
             "name": "[method]descriptor.stat",
             "kind": {
-              "async-method": 66
+              "async-method": 67
             },
             "params": [
               {
                 "name": "self",
-                "type": 67
+                "type": 68
               }
             ],
-            "result": 76
+            "result": 77
           },
           "[method]descriptor.stat-at": {
             "name": "[method]descriptor.stat-at",
             "kind": {
-              "async-method": 66
+              "async-method": 67
             },
             "params": [
               {
                 "name": "self",
-                "type": 67
+                "type": 68
               },
               {
                 "name": "path-flags",
-                "type": 56
+                "type": 57
               },
               {
                 "name": "path",
                 "type": "string"
               }
             ],
-            "result": 76
+            "result": 77
           },
           "[method]descriptor.set-times-at": {
             "name": "[method]descriptor.set-times-at",
             "kind": {
-              "async-method": 66
+              "async-method": 67
             },
             "params": [
               {
                 "name": "self",
-                "type": 67
+                "type": 68
               },
               {
                 "name": "path-flags",
-                "type": 56
+                "type": 57
               },
               {
                 "name": "path",
@@ -4467,28 +4505,28 @@
               },
               {
                 "name": "data-access-timestamp",
-                "type": 61
+                "type": 62
               },
               {
                 "name": "data-modification-timestamp",
-                "type": 61
+                "type": 62
               }
             ],
-            "result": 69
+            "result": 70
           },
           "[method]descriptor.link-at": {
             "name": "[method]descriptor.link-at",
             "kind": {
-              "async-method": 66
+              "async-method": 67
             },
             "params": [
               {
                 "name": "self",
-                "type": 67
+                "type": 68
               },
               {
                 "name": "old-path-flags",
-                "type": 56
+                "type": 57
               },
               {
                 "name": "old-path",
@@ -4496,28 +4534,28 @@
               },
               {
                 "name": "new-descriptor",
-                "type": 67
+                "type": 68
               },
               {
                 "name": "new-path",
                 "type": "string"
               }
             ],
-            "result": 69
+            "result": 70
           },
           "[method]descriptor.open-at": {
             "name": "[method]descriptor.open-at",
             "kind": {
-              "async-method": 66
+              "async-method": 67
             },
             "params": [
               {
                 "name": "self",
-                "type": 67
+                "type": 68
               },
               {
                 "name": "path-flags",
-                "type": 56
+                "type": 57
               },
               {
                 "name": "path",
@@ -4525,58 +4563,58 @@
               },
               {
                 "name": "open-flags",
-                "type": 57
+                "type": 58
               },
               {
                 "name": "flags",
-                "type": 55
-              }
-            ],
-            "result": 78
-          },
-          "[method]descriptor.readlink-at": {
-            "name": "[method]descriptor.readlink-at",
-            "kind": {
-              "async-method": 66
-            },
-            "params": [
-              {
-                "name": "self",
-                "type": 67
-              },
-              {
-                "name": "path",
-                "type": "string"
+                "type": 56
               }
             ],
             "result": 79
           },
-          "[method]descriptor.remove-directory-at": {
-            "name": "[method]descriptor.remove-directory-at",
+          "[method]descriptor.readlink-at": {
+            "name": "[method]descriptor.readlink-at",
             "kind": {
-              "async-method": 66
+              "async-method": 67
             },
             "params": [
               {
                 "name": "self",
-                "type": 67
+                "type": 68
               },
               {
                 "name": "path",
                 "type": "string"
               }
             ],
-            "result": 69
+            "result": 80
           },
-          "[method]descriptor.rename-at": {
-            "name": "[method]descriptor.rename-at",
+          "[method]descriptor.remove-directory-at": {
+            "name": "[method]descriptor.remove-directory-at",
             "kind": {
-              "async-method": 66
+              "async-method": 67
             },
             "params": [
               {
                 "name": "self",
-                "type": 67
+                "type": 68
+              },
+              {
+                "name": "path",
+                "type": "string"
+              }
+            ],
+            "result": 70
+          },
+          "[method]descriptor.rename-at": {
+            "name": "[method]descriptor.rename-at",
+            "kind": {
+              "async-method": 67
+            },
+            "params": [
+              {
+                "name": "self",
+                "type": 68
               },
               {
                 "name": "old-path",
@@ -4584,24 +4622,24 @@
               },
               {
                 "name": "new-descriptor",
-                "type": 67
+                "type": 68
               },
               {
                 "name": "new-path",
                 "type": "string"
               }
             ],
-            "result": 69
+            "result": 70
           },
           "[method]descriptor.symlink-at": {
             "name": "[method]descriptor.symlink-at",
             "kind": {
-              "async-method": 66
+              "async-method": 67
             },
             "params": [
               {
                 "name": "self",
-                "type": 67
+                "type": 68
               },
               {
                 "name": "old-path",
@@ -4612,38 +4650,38 @@
                 "type": "string"
               }
             ],
-            "result": 69
+            "result": 70
           },
           "[method]descriptor.unlink-file-at": {
             "name": "[method]descriptor.unlink-file-at",
             "kind": {
-              "async-method": 66
+              "async-method": 67
             },
             "params": [
               {
                 "name": "self",
-                "type": 67
+                "type": 68
               },
               {
                 "name": "path",
                 "type": "string"
               }
             ],
-            "result": 69
+            "result": 70
           },
           "[method]descriptor.is-same-object": {
             "name": "[method]descriptor.is-same-object",
             "kind": {
-              "async-method": 66
+              "async-method": 67
             },
             "params": [
               {
                 "name": "self",
-                "type": 67
+                "type": 68
               },
               {
                 "name": "other",
-                "type": 67
+                "type": 68
               }
             ],
             "result": "bool"
@@ -4651,36 +4689,36 @@
           "[method]descriptor.metadata-hash": {
             "name": "[method]descriptor.metadata-hash",
             "kind": {
-              "async-method": 66
+              "async-method": 67
             },
             "params": [
               {
                 "name": "self",
-                "type": 67
+                "type": 68
               }
             ],
-            "result": 80
+            "result": 81
           },
           "[method]descriptor.metadata-hash-at": {
             "name": "[method]descriptor.metadata-hash-at",
             "kind": {
-              "async-method": 66
+              "async-method": 67
             },
             "params": [
               {
                 "name": "self",
-                "type": 67
+                "type": 68
               },
               {
                 "name": "path-flags",
-                "type": 56
+                "type": 57
               },
               {
                 "name": "path",
                 "type": "string"
               }
             ],
-            "result": 80
+            "result": 81
           }
         },
         "package": 5
@@ -4688,14 +4726,14 @@
       {
         "name": "preopens",
         "types": {
-          "descriptor": 81
+          "descriptor": 82
         },
         "functions": {
           "get-directories": {
             "name": "get-directories",
             "kind": "freestanding",
             "params": [],
-            "result": 84
+            "result": 85
           }
         },
         "package": 5
@@ -4703,144 +4741,144 @@
       {
         "name": "types",
         "types": {
-          "duration": 85,
-          "error-code": 87,
-          "ip-address-family": 88,
-          "ipv4-address": 89,
-          "ipv6-address": 90,
-          "ip-address": 91,
-          "ipv4-socket-address": 92,
-          "ipv6-socket-address": 93,
-          "ip-socket-address": 94,
-          "tcp-socket": 95,
-          "udp-socket": 96
+          "duration": 86,
+          "error-code": 88,
+          "ip-address-family": 89,
+          "ipv4-address": 90,
+          "ipv6-address": 91,
+          "ip-address": 92,
+          "ipv4-socket-address": 93,
+          "ipv6-socket-address": 94,
+          "ip-socket-address": 95,
+          "tcp-socket": 96,
+          "udp-socket": 97
         },
         "functions": {
           "[static]tcp-socket.create": {
             "name": "[static]tcp-socket.create",
             "kind": {
-              "static": 95
+              "static": 96
             },
             "params": [
               {
                 "name": "address-family",
-                "type": 88
+                "type": 89
               }
             ],
-            "result": 98
+            "result": 99
           },
           "[method]tcp-socket.bind": {
             "name": "[method]tcp-socket.bind",
             "kind": {
-              "method": 95
+              "method": 96
             },
             "params": [
               {
                 "name": "self",
-                "type": 99
+                "type": 100
               },
               {
                 "name": "local-address",
-                "type": 94
+                "type": 95
               }
             ],
-            "result": 100
+            "result": 101
           },
           "[method]tcp-socket.connect": {
             "name": "[method]tcp-socket.connect",
             "kind": {
-              "async-method": 95
+              "async-method": 96
             },
             "params": [
               {
                 "name": "self",
-                "type": 99
+                "type": 100
               },
               {
                 "name": "remote-address",
-                "type": 94
+                "type": 95
               }
             ],
-            "result": 100
+            "result": 101
           },
           "[method]tcp-socket.listen": {
             "name": "[method]tcp-socket.listen",
             "kind": {
-              "method": 95
+              "method": 96
             },
             "params": [
               {
                 "name": "self",
-                "type": 99
+                "type": 100
               }
             ],
-            "result": 102
+            "result": 103
           },
           "[method]tcp-socket.send": {
             "name": "[method]tcp-socket.send",
             "kind": {
-              "method": 95
+              "method": 96
             },
             "params": [
               {
                 "name": "self",
-                "type": 99
+                "type": 100
               },
               {
                 "name": "data",
-                "type": 103
-              }
-            ],
-            "result": 104
-          },
-          "[method]tcp-socket.receive": {
-            "name": "[method]tcp-socket.receive",
-            "kind": {
-              "method": 95
-            },
-            "params": [
-              {
-                "name": "self",
-                "type": 99
+                "type": 104
               }
             ],
             "result": 105
           },
-          "[method]tcp-socket.get-local-address": {
-            "name": "[method]tcp-socket.get-local-address",
+          "[method]tcp-socket.receive": {
+            "name": "[method]tcp-socket.receive",
             "kind": {
-              "method": 95
+              "method": 96
             },
             "params": [
               {
                 "name": "self",
-                "type": 99
+                "type": 100
               }
             ],
             "result": 106
+          },
+          "[method]tcp-socket.get-local-address": {
+            "name": "[method]tcp-socket.get-local-address",
+            "kind": {
+              "method": 96
+            },
+            "params": [
+              {
+                "name": "self",
+                "type": 100
+              }
+            ],
+            "result": 107
           },
           "[method]tcp-socket.get-remote-address": {
             "name": "[method]tcp-socket.get-remote-address",
             "kind": {
-              "method": 95
+              "method": 96
             },
             "params": [
               {
                 "name": "self",
-                "type": 99
+                "type": 100
               }
             ],
-            "result": 106
+            "result": 107
           },
           "[method]tcp-socket.get-is-listening": {
             "name": "[method]tcp-socket.get-is-listening",
             "kind": {
-              "method": 95
+              "method": 96
             },
             "params": [
               {
                 "name": "self",
-                "type": 99
+                "type": 100
               }
             ],
             "result": "bool"
@@ -4848,465 +4886,465 @@
           "[method]tcp-socket.get-address-family": {
             "name": "[method]tcp-socket.get-address-family",
             "kind": {
-              "method": 95
+              "method": 96
             },
             "params": [
               {
                 "name": "self",
-                "type": 99
+                "type": 100
               }
             ],
-            "result": 88
+            "result": 89
           },
           "[method]tcp-socket.set-listen-backlog-size": {
             "name": "[method]tcp-socket.set-listen-backlog-size",
             "kind": {
-              "method": 95
+              "method": 96
             },
             "params": [
               {
                 "name": "self",
-                "type": 99
+                "type": 100
               },
               {
                 "name": "value",
                 "type": "u64"
               }
             ],
-            "result": 100
+            "result": 101
           },
           "[method]tcp-socket.get-keep-alive-enabled": {
             "name": "[method]tcp-socket.get-keep-alive-enabled",
             "kind": {
-              "method": 95
+              "method": 96
             },
             "params": [
               {
                 "name": "self",
-                "type": 99
+                "type": 100
               }
             ],
-            "result": 107
+            "result": 108
           },
           "[method]tcp-socket.set-keep-alive-enabled": {
             "name": "[method]tcp-socket.set-keep-alive-enabled",
             "kind": {
-              "method": 95
+              "method": 96
             },
             "params": [
               {
                 "name": "self",
-                "type": 99
+                "type": 100
               },
               {
                 "name": "value",
                 "type": "bool"
               }
             ],
-            "result": 100
+            "result": 101
           },
           "[method]tcp-socket.get-keep-alive-idle-time": {
             "name": "[method]tcp-socket.get-keep-alive-idle-time",
             "kind": {
-              "method": 95
+              "method": 96
             },
             "params": [
               {
                 "name": "self",
-                "type": 99
-              }
-            ],
-            "result": 108
-          },
-          "[method]tcp-socket.set-keep-alive-idle-time": {
-            "name": "[method]tcp-socket.set-keep-alive-idle-time",
-            "kind": {
-              "method": 95
-            },
-            "params": [
-              {
-                "name": "self",
-                "type": 99
-              },
-              {
-                "name": "value",
-                "type": 85
-              }
-            ],
-            "result": 100
-          },
-          "[method]tcp-socket.get-keep-alive-interval": {
-            "name": "[method]tcp-socket.get-keep-alive-interval",
-            "kind": {
-              "method": 95
-            },
-            "params": [
-              {
-                "name": "self",
-                "type": 99
-              }
-            ],
-            "result": 108
-          },
-          "[method]tcp-socket.set-keep-alive-interval": {
-            "name": "[method]tcp-socket.set-keep-alive-interval",
-            "kind": {
-              "method": 95
-            },
-            "params": [
-              {
-                "name": "self",
-                "type": 99
-              },
-              {
-                "name": "value",
-                "type": 85
-              }
-            ],
-            "result": 100
-          },
-          "[method]tcp-socket.get-keep-alive-count": {
-            "name": "[method]tcp-socket.get-keep-alive-count",
-            "kind": {
-              "method": 95
-            },
-            "params": [
-              {
-                "name": "self",
-                "type": 99
+                "type": 100
               }
             ],
             "result": 109
           },
-          "[method]tcp-socket.set-keep-alive-count": {
-            "name": "[method]tcp-socket.set-keep-alive-count",
+          "[method]tcp-socket.set-keep-alive-idle-time": {
+            "name": "[method]tcp-socket.set-keep-alive-idle-time",
             "kind": {
-              "method": 95
+              "method": 96
             },
             "params": [
               {
                 "name": "self",
-                "type": 99
+                "type": 100
+              },
+              {
+                "name": "value",
+                "type": 86
+              }
+            ],
+            "result": 101
+          },
+          "[method]tcp-socket.get-keep-alive-interval": {
+            "name": "[method]tcp-socket.get-keep-alive-interval",
+            "kind": {
+              "method": 96
+            },
+            "params": [
+              {
+                "name": "self",
+                "type": 100
+              }
+            ],
+            "result": 109
+          },
+          "[method]tcp-socket.set-keep-alive-interval": {
+            "name": "[method]tcp-socket.set-keep-alive-interval",
+            "kind": {
+              "method": 96
+            },
+            "params": [
+              {
+                "name": "self",
+                "type": 100
+              },
+              {
+                "name": "value",
+                "type": 86
+              }
+            ],
+            "result": 101
+          },
+          "[method]tcp-socket.get-keep-alive-count": {
+            "name": "[method]tcp-socket.get-keep-alive-count",
+            "kind": {
+              "method": 96
+            },
+            "params": [
+              {
+                "name": "self",
+                "type": 100
+              }
+            ],
+            "result": 110
+          },
+          "[method]tcp-socket.set-keep-alive-count": {
+            "name": "[method]tcp-socket.set-keep-alive-count",
+            "kind": {
+              "method": 96
+            },
+            "params": [
+              {
+                "name": "self",
+                "type": 100
               },
               {
                 "name": "value",
                 "type": "u32"
               }
             ],
-            "result": 100
+            "result": 101
           },
           "[method]tcp-socket.get-hop-limit": {
             "name": "[method]tcp-socket.get-hop-limit",
             "kind": {
-              "method": 95
+              "method": 96
             },
             "params": [
               {
                 "name": "self",
-                "type": 99
+                "type": 100
               }
             ],
-            "result": 110
+            "result": 111
           },
           "[method]tcp-socket.set-hop-limit": {
             "name": "[method]tcp-socket.set-hop-limit",
             "kind": {
-              "method": 95
+              "method": 96
             },
             "params": [
               {
                 "name": "self",
-                "type": 99
+                "type": 100
               },
               {
                 "name": "value",
                 "type": "u8"
               }
             ],
-            "result": 100
+            "result": 101
           },
           "[method]tcp-socket.get-receive-buffer-size": {
             "name": "[method]tcp-socket.get-receive-buffer-size",
             "kind": {
-              "method": 95
+              "method": 96
             },
             "params": [
               {
                 "name": "self",
-                "type": 99
+                "type": 100
               }
             ],
-            "result": 111
+            "result": 112
           },
           "[method]tcp-socket.set-receive-buffer-size": {
             "name": "[method]tcp-socket.set-receive-buffer-size",
             "kind": {
-              "method": 95
+              "method": 96
             },
             "params": [
               {
                 "name": "self",
-                "type": 99
+                "type": 100
               },
               {
                 "name": "value",
                 "type": "u64"
               }
             ],
-            "result": 100
+            "result": 101
           },
           "[method]tcp-socket.get-send-buffer-size": {
             "name": "[method]tcp-socket.get-send-buffer-size",
             "kind": {
-              "method": 95
+              "method": 96
             },
             "params": [
               {
                 "name": "self",
-                "type": 99
+                "type": 100
               }
             ],
-            "result": 111
+            "result": 112
           },
           "[method]tcp-socket.set-send-buffer-size": {
             "name": "[method]tcp-socket.set-send-buffer-size",
             "kind": {
-              "method": 95
+              "method": 96
             },
             "params": [
               {
                 "name": "self",
-                "type": 99
+                "type": 100
               },
               {
                 "name": "value",
                 "type": "u64"
               }
             ],
-            "result": 100
+            "result": 101
           },
           "[static]udp-socket.create": {
             "name": "[static]udp-socket.create",
             "kind": {
-              "static": 96
+              "static": 97
             },
             "params": [
               {
                 "name": "address-family",
-                "type": 88
+                "type": 89
               }
             ],
-            "result": 113
+            "result": 114
           },
           "[method]udp-socket.bind": {
             "name": "[method]udp-socket.bind",
             "kind": {
-              "method": 96
+              "method": 97
             },
             "params": [
               {
                 "name": "self",
-                "type": 114
+                "type": 115
               },
               {
                 "name": "local-address",
-                "type": 94
+                "type": 95
               }
             ],
-            "result": 100
+            "result": 101
           },
           "[method]udp-socket.connect": {
             "name": "[method]udp-socket.connect",
             "kind": {
-              "method": 96
+              "method": 97
             },
             "params": [
               {
                 "name": "self",
-                "type": 114
-              },
-              {
-                "name": "remote-address",
-                "type": 94
-              }
-            ],
-            "result": 100
-          },
-          "[method]udp-socket.disconnect": {
-            "name": "[method]udp-socket.disconnect",
-            "kind": {
-              "method": 96
-            },
-            "params": [
-              {
-                "name": "self",
-                "type": 114
-              }
-            ],
-            "result": 100
-          },
-          "[method]udp-socket.send": {
-            "name": "[method]udp-socket.send",
-            "kind": {
-              "async-method": 96
-            },
-            "params": [
-              {
-                "name": "self",
-                "type": 114
-              },
-              {
-                "name": "data",
                 "type": 115
               },
               {
                 "name": "remote-address",
-                "type": 116
+                "type": 95
               }
             ],
-            "result": 100
+            "result": 101
+          },
+          "[method]udp-socket.disconnect": {
+            "name": "[method]udp-socket.disconnect",
+            "kind": {
+              "method": 97
+            },
+            "params": [
+              {
+                "name": "self",
+                "type": 115
+              }
+            ],
+            "result": 101
+          },
+          "[method]udp-socket.send": {
+            "name": "[method]udp-socket.send",
+            "kind": {
+              "async-method": 97
+            },
+            "params": [
+              {
+                "name": "self",
+                "type": 115
+              },
+              {
+                "name": "data",
+                "type": 116
+              },
+              {
+                "name": "remote-address",
+                "type": 117
+              }
+            ],
+            "result": 101
           },
           "[method]udp-socket.receive": {
             "name": "[method]udp-socket.receive",
             "kind": {
-              "async-method": 96
+              "async-method": 97
             },
             "params": [
               {
                 "name": "self",
-                "type": 114
+                "type": 115
               }
             ],
-            "result": 118
+            "result": 119
           },
           "[method]udp-socket.get-local-address": {
             "name": "[method]udp-socket.get-local-address",
             "kind": {
-              "method": 96
+              "method": 97
             },
             "params": [
               {
                 "name": "self",
-                "type": 114
+                "type": 115
               }
             ],
-            "result": 106
+            "result": 107
           },
           "[method]udp-socket.get-remote-address": {
             "name": "[method]udp-socket.get-remote-address",
             "kind": {
-              "method": 96
+              "method": 97
             },
             "params": [
               {
                 "name": "self",
-                "type": 114
+                "type": 115
               }
             ],
-            "result": 106
+            "result": 107
           },
           "[method]udp-socket.get-address-family": {
             "name": "[method]udp-socket.get-address-family",
             "kind": {
-              "method": 96
+              "method": 97
             },
             "params": [
               {
                 "name": "self",
-                "type": 114
+                "type": 115
               }
             ],
-            "result": 88
+            "result": 89
           },
           "[method]udp-socket.get-unicast-hop-limit": {
             "name": "[method]udp-socket.get-unicast-hop-limit",
             "kind": {
-              "method": 96
+              "method": 97
             },
             "params": [
               {
                 "name": "self",
-                "type": 114
+                "type": 115
               }
             ],
-            "result": 110
+            "result": 111
           },
           "[method]udp-socket.set-unicast-hop-limit": {
             "name": "[method]udp-socket.set-unicast-hop-limit",
             "kind": {
-              "method": 96
+              "method": 97
             },
             "params": [
               {
                 "name": "self",
-                "type": 114
+                "type": 115
               },
               {
                 "name": "value",
                 "type": "u8"
               }
             ],
-            "result": 100
+            "result": 101
           },
           "[method]udp-socket.get-receive-buffer-size": {
             "name": "[method]udp-socket.get-receive-buffer-size",
             "kind": {
-              "method": 96
+              "method": 97
             },
             "params": [
               {
                 "name": "self",
-                "type": 114
+                "type": 115
               }
             ],
-            "result": 111
+            "result": 112
           },
           "[method]udp-socket.set-receive-buffer-size": {
             "name": "[method]udp-socket.set-receive-buffer-size",
             "kind": {
-              "method": 96
+              "method": 97
             },
             "params": [
               {
                 "name": "self",
-                "type": 114
+                "type": 115
               },
               {
                 "name": "value",
                 "type": "u64"
               }
             ],
-            "result": 100
+            "result": 101
           },
           "[method]udp-socket.get-send-buffer-size": {
             "name": "[method]udp-socket.get-send-buffer-size",
             "kind": {
-              "method": 96
+              "method": 97
             },
             "params": [
               {
                 "name": "self",
-                "type": 114
+                "type": 115
               }
             ],
-            "result": 111
+            "result": 112
           },
           "[method]udp-socket.set-send-buffer-size": {
             "name": "[method]udp-socket.set-send-buffer-size",
             "kind": {
-              "method": 96
+              "method": 97
             },
             "params": [
               {
                 "name": "self",
-                "type": 114
+                "type": 115
               },
               {
                 "name": "value",
                 "type": "u64"
               }
             ],
-            "result": 100
+            "result": 101
           }
         },
         "package": 6
@@ -5314,8 +5352,8 @@
       {
         "name": "ip-name-lookup",
         "types": {
-          "ip-address": 119,
-          "error-code": 120
+          "ip-address": 120,
+          "error-code": 121
         },
         "functions": {
           "resolve-addresses": {
@@ -5327,7 +5365,7 @@
                 "type": "string"
               }
             ],
-            "result": 122
+            "result": 123
           }
         },
         "package": 6
@@ -5345,7 +5383,7 @@
                 "type": "u64"
               }
             ],
-            "result": 123
+            "result": 124
           },
           "get-random-u64": {
             "name": "get-random-u64",
@@ -5369,7 +5407,7 @@
                 "type": "u64"
               }
             ],
-            "result": 123
+            "result": 124
           },
           "get-insecure-random-u64": {
             "name": "get-insecure-random-u64",
@@ -5388,7 +5426,7 @@
             "name": "get-insecure-seed",
             "kind": "freestanding",
             "params": [],
-            "result": 124
+            "result": 125
           }
         },
         "package": 7
@@ -5401,7 +5439,7 @@
             "name": "get-environment",
             "kind": "freestanding",
             "params": [],
-            "result": 126,
+            "result": 127,
             "docs": {
               "contents": "Get the POSIX-style environment variables.\n\nEach environment variable is provided as a pair of string variable names\nand string value.\n\nMorally, these are a value import, but until value imports are available\nin the component model, this import function should return the same\nvalues each time it is called."
             },
@@ -5415,7 +5453,7 @@
             "name": "get-arguments",
             "kind": "freestanding",
             "params": [],
-            "result": 127,
+            "result": 128,
             "docs": {
               "contents": "Get the POSIX-style arguments to the program."
             },
@@ -5429,7 +5467,7 @@
             "name": "get-initial-cwd",
             "kind": "freestanding",
             "params": [],
-            "result": 128,
+            "result": 129,
             "docs": {
               "contents": "Return a path that programs should use as their initial current working\ndirectory, interpreting `.` as shorthand for this."
             },
@@ -5457,7 +5495,7 @@
             "params": [
               {
                 "name": "status",
-                "type": 129
+                "type": 130
               }
             ],
             "docs": {
@@ -5503,7 +5541,7 @@
             "name": "run",
             "kind": "async-freestanding",
             "params": [],
-            "result": 129,
+            "result": 130,
             "docs": {
               "contents": "Run the program."
             },
@@ -5524,7 +5562,7 @@
       {
         "name": "types",
         "types": {
-          "error-code": 130
+          "error-code": 131
         },
         "functions": {},
         "stability": {
@@ -5537,14 +5575,14 @@
       {
         "name": "stdin",
         "types": {
-          "error-code": 131
+          "error-code": 132
         },
         "functions": {
           "read-via-stream": {
             "name": "read-via-stream",
             "kind": "freestanding",
             "params": [],
-            "result": 135,
+            "result": 136,
             "docs": {
               "contents": "Return a stream for reading from stdin.\n\nThis function returns a stream which provides data read from stdin,\nand a future to signal read results.\n\nIf the stream's readable end is dropped the future will resolve to success.\n\nIf the stream's writable end is dropped the future will either resolve to\nsuccess if stdin was closed by the writer or to an error-code if reading\nfailed for some other reason.\n\nMultiple streams may be active at the same time. The behavior of concurrent\nreads is implementation-specific."
             },
@@ -5565,7 +5603,7 @@
       {
         "name": "stdout",
         "types": {
-          "error-code": 136
+          "error-code": 137
         },
         "functions": {
           "write-via-stream": {
@@ -5574,10 +5612,10 @@
             "params": [
               {
                 "name": "data",
-                "type": 132
+                "type": 133
               }
             ],
-            "result": 138,
+            "result": 139,
             "docs": {
               "contents": "Write the given stream to stdout.\n\nIf the stream's writable end is dropped this function will either return\nsuccess once the entire contents of the stream have been written or an\nerror-code representing a failure.\n\nOtherwise if there is an error the readable end of the stream will be\ndropped and this function will return an error-code."
             },
@@ -5598,7 +5636,7 @@
       {
         "name": "stderr",
         "types": {
-          "error-code": 139
+          "error-code": 140
         },
         "functions": {
           "write-via-stream": {
@@ -5607,10 +5645,10 @@
             "params": [
               {
                 "name": "data",
-                "type": 132
+                "type": 133
               }
             ],
-            "result": 141,
+            "result": 142,
             "docs": {
               "contents": "Write the given stream to stderr.\n\nIf the stream's writable end is dropped this function will either return\nsuccess once the entire contents of the stream have been written or an\nerror-code representing a failure.\n\nOtherwise if there is an error the readable end of the stream will be\ndropped and this function will return an error-code."
             },
@@ -5631,7 +5669,7 @@
       {
         "name": "terminal-input",
         "types": {
-          "terminal-input": 142
+          "terminal-input": 143
         },
         "functions": {},
         "docs": {
@@ -5647,7 +5685,7 @@
       {
         "name": "terminal-output",
         "types": {
-          "terminal-output": 143
+          "terminal-output": 144
         },
         "functions": {},
         "docs": {
@@ -5663,14 +5701,14 @@
       {
         "name": "terminal-stdin",
         "types": {
-          "terminal-input": 144
+          "terminal-input": 145
         },
         "functions": {
           "get-terminal-stdin": {
             "name": "get-terminal-stdin",
             "kind": "freestanding",
             "params": [],
-            "result": 146,
+            "result": 147,
             "docs": {
               "contents": "If stdin is connected to a terminal, return a `terminal-input` handle\nallowing further interaction with it."
             },
@@ -5694,14 +5732,14 @@
       {
         "name": "terminal-stdout",
         "types": {
-          "terminal-output": 147
+          "terminal-output": 148
         },
         "functions": {
           "get-terminal-stdout": {
             "name": "get-terminal-stdout",
             "kind": "freestanding",
             "params": [],
-            "result": 149,
+            "result": 150,
             "docs": {
               "contents": "If stdout is connected to a terminal, return a `terminal-output` handle\nallowing further interaction with it."
             },
@@ -5725,14 +5763,14 @@
       {
         "name": "terminal-stderr",
         "types": {
-          "terminal-output": 150
+          "terminal-output": 151
         },
         "functions": {
           "get-terminal-stderr": {
             "name": "get-terminal-stderr",
             "kind": "freestanding",
             "params": [],
-            "result": 152,
+            "result": 153,
             "docs": {
               "contents": "If stderr is connected to a terminal, return a `terminal-output` handle\nallowing further interaction with it."
             },
@@ -5826,15 +5864,15 @@
       {
         "name": "types",
         "types": {
-          "verdict": 153,
-          "rule": 154,
-          "access-profile": 156,
-          "spawn-request": 164,
-          "started": 166,
-          "approval-request": 167,
-          "outcome": 168,
-          "exit": 169,
-          "error": 170
+          "verdict": 154,
+          "rule": 155,
+          "access-profile": 157,
+          "spawn-request": 165,
+          "started": 167,
+          "approval-request": 168,
+          "outcome": 169,
+          "exit": 170,
+          "error": 171
         },
         "functions": {},
         "package": 10
@@ -5842,10 +5880,10 @@
       {
         "name": "process",
         "types": {
-          "spawn-request": 171,
-          "outcome": 172,
-          "exit": 173,
-          "error": 174
+          "spawn-request": 172,
+          "outcome": 173,
+          "exit": 174,
+          "error": 175
         },
         "functions": {
           "spawn": {
@@ -5854,10 +5892,10 @@
             "params": [
               {
                 "name": "req",
-                "type": 171
+                "type": 172
               }
             ],
-            "result": 175,
+            "result": 176,
             "docs": {
               "contents": "Ask the host to run `req`. The host evaluates its capability rules\n(and the optional backstop profile) before any process exists:\nallow starts the child, deny refuses with the rule, ask (or no\nmatch) returns an approval request the engine must answer."
             }
@@ -5875,7 +5913,7 @@
                 "type": "bool"
               }
             ],
-            "result": 175,
+            "result": 176,
             "docs": {
               "contents": "Answer an approval request. `allow` spawns now and reports\n`started`; anything else refuses the spawn."
             }
@@ -5889,7 +5927,7 @@
                 "type": "u64"
               }
             ],
-            "result": 176,
+            "result": 177,
             "docs": {
               "contents": "Resolve when the process exits, and reap it. Every started\nprocess is eventually waited."
             }
@@ -5903,7 +5941,7 @@
                 "type": "u64"
               }
             ],
-            "result": 177,
+            "result": 178,
             "docs": {
               "contents": "Terminate the process (SIGKILL on POSIX hosts). Idempotent."
             }
@@ -5919,7 +5957,7 @@
             "name": "get-size",
             "kind": "freestanding",
             "params": [],
-            "result": 178
+            "result": 179
           }
         },
         "docs": {
@@ -5950,33 +5988,33 @@
       {
         "name": "types",
         "types": {
-          "duration": 179,
-          "method": 180,
-          "scheme": 181,
-          "DNS-error-payload": 184,
-          "TLS-alert-received-payload": 186,
-          "field-size-payload": 188,
-          "error-code": 191,
-          "header-error": 192,
-          "request-options-error": 193,
-          "field-name": 194,
-          "field-value": 195,
-          "fields": 196,
-          "headers": 197,
-          "trailers": 198,
-          "request": 199,
-          "request-options": 200,
-          "status-code": 201,
-          "response": 202
+          "duration": 180,
+          "method": 181,
+          "scheme": 182,
+          "DNS-error-payload": 185,
+          "TLS-alert-received-payload": 187,
+          "field-size-payload": 189,
+          "error-code": 192,
+          "header-error": 193,
+          "request-options-error": 194,
+          "field-name": 195,
+          "field-value": 196,
+          "fields": 197,
+          "headers": 198,
+          "trailers": 199,
+          "request": 200,
+          "request-options": 201,
+          "status-code": 202,
+          "response": 203
         },
         "functions": {
           "[constructor]fields": {
             "name": "[constructor]fields",
             "kind": {
-              "constructor": 196
+              "constructor": 197
             },
             "params": [],
-            "result": 205,
+            "result": 206,
             "docs": {
               "contents": "Construct an empty HTTP Fields.\n\nThe resulting `fields` is mutable."
             }
@@ -5984,15 +6022,15 @@
           "[static]fields.from-list": {
             "name": "[static]fields.from-list",
             "kind": {
-              "static": 196
+              "static": 197
             },
             "params": [
               {
                 "name": "entries",
-                "type": 204
+                "type": 205
               }
             ],
-            "result": 206,
+            "result": 207,
             "docs": {
               "contents": "Construct an HTTP Fields.\n\nThe resulting `fields` is mutable.\n\nThe list represents each name-value pair in the Fields. Names\nwhich have multiple values are represented by multiple entries in this\nlist with the same name.\n\nThe tuple is a pair of the field name, represented as a string, and\nValue, represented as a list of bytes. In a valid Fields, all names\nand values are valid UTF-8 strings. However, values are not always\nwell-formed, so they are represented as a raw list of bytes.\n\nAn error result will be returned if any header or value was\nsyntactically invalid, if a header was forbidden, or if the\nentries would exceed an implementation size limit."
             }
@@ -6000,19 +6038,19 @@
           "[method]fields.get": {
             "name": "[method]fields.get",
             "kind": {
-              "method": 196
+              "method": 197
             },
             "params": [
               {
                 "name": "self",
-                "type": 207
+                "type": 208
               },
               {
                 "name": "name",
-                "type": 194
+                "type": 195
               }
             ],
-            "result": 208,
+            "result": 209,
             "docs": {
               "contents": "Get all of the values corresponding to a name. If the name is not present\nin this `fields`, an empty list is returned. However, if the name is\npresent but empty, this is represented by a list with one or more\nempty field-values present."
             }
@@ -6020,16 +6058,16 @@
           "[method]fields.has": {
             "name": "[method]fields.has",
             "kind": {
-              "method": 196
+              "method": 197
             },
             "params": [
               {
                 "name": "self",
-                "type": 207
+                "type": 208
               },
               {
                 "name": "name",
-                "type": 194
+                "type": 195
               }
             ],
             "result": "bool",
@@ -6040,23 +6078,23 @@
           "[method]fields.set": {
             "name": "[method]fields.set",
             "kind": {
-              "method": 196
+              "method": 197
             },
             "params": [
               {
                 "name": "self",
-                "type": 207
+                "type": 208
               },
               {
                 "name": "name",
-                "type": 194
+                "type": 195
               },
               {
                 "name": "value",
-                "type": 208
+                "type": 209
               }
             ],
-            "result": 209,
+            "result": 210,
             "docs": {
               "contents": "Set all of the values for a name. Clears any existing values for that\nname, if they have been set.\n\nFails with `header-error.immutable` if the `fields` are immutable.\n\nFails with `header-error.size-exceeded` if the name or values would\nexceed an implementation-defined size limit."
             }
@@ -6064,19 +6102,19 @@
           "[method]fields.delete": {
             "name": "[method]fields.delete",
             "kind": {
-              "method": 196
+              "method": 197
             },
             "params": [
               {
                 "name": "self",
-                "type": 207
+                "type": 208
               },
               {
                 "name": "name",
-                "type": 194
+                "type": 195
               }
             ],
-            "result": 209,
+            "result": 210,
             "docs": {
               "contents": "Delete all values for a name. Does nothing if no values for the name\nexist.\n\nFails with `header-error.immutable` if the `fields` are immutable."
             }
@@ -6084,19 +6122,19 @@
           "[method]fields.get-and-delete": {
             "name": "[method]fields.get-and-delete",
             "kind": {
-              "method": 196
+              "method": 197
             },
             "params": [
               {
                 "name": "self",
-                "type": 207
+                "type": 208
               },
               {
                 "name": "name",
-                "type": 194
+                "type": 195
               }
             ],
-            "result": 210,
+            "result": 211,
             "docs": {
               "contents": "Delete all values for a name. Does nothing if no values for the name\nexist.\n\nReturns all values previously corresponding to the name, if any.\n\nFails with `header-error.immutable` if the `fields` are immutable."
             }
@@ -6104,23 +6142,23 @@
           "[method]fields.append": {
             "name": "[method]fields.append",
             "kind": {
-              "method": 196
+              "method": 197
             },
             "params": [
               {
                 "name": "self",
-                "type": 207
+                "type": 208
               },
               {
                 "name": "name",
-                "type": 194
+                "type": 195
               },
               {
                 "name": "value",
-                "type": 195
+                "type": 196
               }
             ],
-            "result": 209,
+            "result": 210,
             "docs": {
               "contents": "Append a value for a name. Does not change or delete any existing\nvalues for that name.\n\nFails with `header-error.immutable` if the `fields` are immutable.\n\nFails with `header-error.size-exceeded` if the value would exceed\nan implementation-defined size limit."
             }
@@ -6128,15 +6166,15 @@
           "[method]fields.copy-all": {
             "name": "[method]fields.copy-all",
             "kind": {
-              "method": 196
+              "method": 197
             },
             "params": [
               {
                 "name": "self",
-                "type": 207
+                "type": 208
               }
             ],
-            "result": 204,
+            "result": 205,
             "docs": {
               "contents": "Retrieve the full set of names and values in the Fields. Like the\nconstructor, the list represents each name-value pair.\n\nThe outer list represents each name-value pair in the Fields. Names\nwhich have multiple values are represented by multiple entries in this\nlist with the same name.\n\nThe names and values are always returned in the original casing and in\nthe order in which they will be serialized for transport."
             }
@@ -6144,15 +6182,15 @@
           "[method]fields.clone": {
             "name": "[method]fields.clone",
             "kind": {
-              "method": 196
+              "method": 197
             },
             "params": [
               {
                 "name": "self",
-                "type": 207
+                "type": 208
               }
             ],
-            "result": 205,
+            "result": 206,
             "docs": {
               "contents": "Make a deep copy of the Fields. Equivalent in behavior to calling the\n`fields` constructor on the return value of `copy-all`. The resulting\n`fields` is mutable."
             }
@@ -6160,27 +6198,27 @@
           "[static]request.new": {
             "name": "[static]request.new",
             "kind": {
-              "static": 199
+              "static": 200
             },
             "params": [
               {
                 "name": "headers",
-                "type": 243
+                "type": 244
               },
               {
                 "name": "contents",
-                "type": 212
+                "type": 213
               },
               {
                 "name": "trailers",
-                "type": 216
+                "type": 217
               },
               {
                 "name": "options",
-                "type": 218
+                "type": 219
               }
             ],
-            "result": 222,
+            "result": 223,
             "docs": {
               "contents": "Construct a new `request` with a default `method` of `GET`, and\n`none` values for `path-with-query`, `scheme`, and `authority`.\n\n`headers` is the HTTP Headers for the Request.\n\n`contents` is the optional body content stream with `none`\nrepresenting a zero-length content stream.\nOnce it is closed, `trailers` future must resolve to a result.\nIf `trailers` resolves to an error, underlying connection\nwill be closed immediately.\n\n`options` is optional `request-options` resource to be used\nif the request is sent over a network connection.\n\nIt is possible to construct, or manipulate with the accessor functions\nbelow, a `request` with an invalid combination of `scheme`\nand `authority`, or `headers` which are not permitted to be sent.\nIt is the obligation of the `handler.handle` implementation\nto reject invalid constructions of `request`.\n\nThe returned future resolves to result of transmission of this request."
             }
@@ -6188,15 +6226,15 @@
           "[method]request.get-method": {
             "name": "[method]request.get-method",
             "kind": {
-              "method": 199
+              "method": 200
             },
             "params": [
               {
                 "name": "self",
-                "type": 223
+                "type": 224
               }
             ],
-            "result": 180,
+            "result": 181,
             "docs": {
               "contents": "Get the Method for the Request."
             }
@@ -6204,19 +6242,19 @@
           "[method]request.set-method": {
             "name": "[method]request.set-method",
             "kind": {
-              "method": 199
+              "method": 200
             },
             "params": [
               {
                 "name": "self",
-                "type": 223
+                "type": 224
               },
               {
                 "name": "method",
-                "type": 180
+                "type": 181
               }
             ],
-            "result": 224,
+            "result": 225,
             "docs": {
               "contents": "Set the Method for the Request. Fails if the string present in a\n`method.other` argument is not a syntactically valid method."
             }
@@ -6224,15 +6262,15 @@
           "[method]request.get-path-with-query": {
             "name": "[method]request.get-path-with-query",
             "kind": {
-              "method": 199
+              "method": 200
             },
             "params": [
               {
                 "name": "self",
-                "type": 223
+                "type": 224
               }
             ],
-            "result": 182,
+            "result": 183,
             "docs": {
               "contents": "Get the combination of the HTTP Path and Query for the Request.  When\n`none`, this represents an empty Path and empty Query."
             }
@@ -6240,19 +6278,19 @@
           "[method]request.set-path-with-query": {
             "name": "[method]request.set-path-with-query",
             "kind": {
-              "method": 199
+              "method": 200
             },
             "params": [
               {
                 "name": "self",
-                "type": 223
+                "type": 224
               },
               {
                 "name": "path-with-query",
-                "type": 182
+                "type": 183
               }
             ],
-            "result": 224,
+            "result": 225,
             "docs": {
               "contents": "Set the combination of the HTTP Path and Query for the Request.  When\n`none`, this represents an empty Path and empty Query. Fails is the\nstring given is not a syntactically valid path and query uri component."
             }
@@ -6260,15 +6298,15 @@
           "[method]request.get-scheme": {
             "name": "[method]request.get-scheme",
             "kind": {
-              "method": 199
+              "method": 200
             },
             "params": [
               {
                 "name": "self",
-                "type": 223
+                "type": 224
               }
             ],
-            "result": 225,
+            "result": 226,
             "docs": {
               "contents": "Get the HTTP Related Scheme for the Request. When `none`, the\nimplementation may choose an appropriate default scheme."
             }
@@ -6276,19 +6314,19 @@
           "[method]request.set-scheme": {
             "name": "[method]request.set-scheme",
             "kind": {
-              "method": 199
+              "method": 200
             },
             "params": [
               {
                 "name": "self",
-                "type": 223
+                "type": 224
               },
               {
                 "name": "scheme",
-                "type": 225
+                "type": 226
               }
             ],
-            "result": 224,
+            "result": 225,
             "docs": {
               "contents": "Set the HTTP Related Scheme for the Request. When `none`, the\nimplementation may choose an appropriate default scheme. Fails if the\nstring given is not a syntactically valid uri scheme."
             }
@@ -6296,15 +6334,15 @@
           "[method]request.get-authority": {
             "name": "[method]request.get-authority",
             "kind": {
-              "method": 199
+              "method": 200
             },
             "params": [
               {
                 "name": "self",
-                "type": 223
+                "type": 224
               }
             ],
-            "result": 182,
+            "result": 183,
             "docs": {
               "contents": "Get the authority of the Request's target URI. A value of `none` may be used\nwith Related Schemes which do not require an authority. The HTTP and\nHTTPS schemes always require an authority."
             }
@@ -6312,19 +6350,19 @@
           "[method]request.set-authority": {
             "name": "[method]request.set-authority",
             "kind": {
-              "method": 199
+              "method": 200
             },
             "params": [
               {
                 "name": "self",
-                "type": 223
+                "type": 224
               },
               {
                 "name": "authority",
-                "type": 182
+                "type": 183
               }
             ],
-            "result": 224,
+            "result": 225,
             "docs": {
               "contents": "Set the authority of the Request's target URI. A value of `none` may be used\nwith Related Schemes which do not require an authority. The HTTP and\nHTTPS schemes always require an authority. Fails if the string given is\nnot a syntactically valid URI authority."
             }
@@ -6332,15 +6370,15 @@
           "[method]request.get-options": {
             "name": "[method]request.get-options",
             "kind": {
-              "method": 199
+              "method": 200
             },
             "params": [
               {
                 "name": "self",
-                "type": 223
+                "type": 224
               }
             ],
-            "result": 218,
+            "result": 219,
             "docs": {
               "contents": "Get the `request-options` to be associated with this request\n\nThe returned `request-options` resource is immutable: `set-*` operations\nwill fail if invoked.\n\nThis `request-options` resource is a child: it must be dropped before\nthe parent `request` is dropped, or its ownership is transferred to\nanother component by e.g. `handler.handle`."
             }
@@ -6348,15 +6386,15 @@
           "[method]request.get-headers": {
             "name": "[method]request.get-headers",
             "kind": {
-              "method": 199
+              "method": 200
             },
             "params": [
               {
                 "name": "self",
-                "type": 223
+                "type": 224
               }
             ],
-            "result": 243,
+            "result": 244,
             "docs": {
               "contents": "Get the headers associated with the Request.\n\nThe returned `headers` resource is immutable: `set`, `append`, and\n`delete` operations will fail with `header-error.immutable`."
             }
@@ -6364,19 +6402,19 @@
           "[static]request.consume-body": {
             "name": "[static]request.consume-body",
             "kind": {
-              "static": 199
+              "static": 200
             },
             "params": [
               {
                 "name": "this",
-                "type": 221
+                "type": 222
               },
               {
                 "name": "res",
-                "type": 220
+                "type": 221
               }
             ],
-            "result": 226,
+            "result": 227,
             "docs": {
               "contents": "Get body of the Request.\n\nStream returned by this method represents the contents of the body.\nOnce the stream is reported as closed, callers should await the returned\nfuture to determine whether the body was received successfully.\nThe future will only resolve after the stream is reported as closed.\n\nThis function takes a `res` future as a parameter, which can be used to\ncommunicate an error in handling of the request.\n\nNote that function will move the `request`, but references to headers or\nrequest options acquired from it previously will remain valid."
             }
@@ -6384,10 +6422,10 @@
           "[constructor]request-options": {
             "name": "[constructor]request-options",
             "kind": {
-              "constructor": 200
+              "constructor": 201
             },
             "params": [],
-            "result": 217,
+            "result": 218,
             "docs": {
               "contents": "Construct a default `request-options` value."
             }
@@ -6395,15 +6433,15 @@
           "[method]request-options.get-connect-timeout": {
             "name": "[method]request-options.get-connect-timeout",
             "kind": {
-              "method": 200
+              "method": 201
             },
             "params": [
               {
                 "name": "self",
-                "type": 227
+                "type": 228
               }
             ],
-            "result": 228,
+            "result": 229,
             "docs": {
               "contents": "The timeout for the initial connect to the HTTP Server."
             }
@@ -6411,19 +6449,19 @@
           "[method]request-options.set-connect-timeout": {
             "name": "[method]request-options.set-connect-timeout",
             "kind": {
-              "method": 200
+              "method": 201
             },
             "params": [
               {
                 "name": "self",
-                "type": 227
+                "type": 228
               },
               {
                 "name": "duration",
-                "type": 228
+                "type": 229
               }
             ],
-            "result": 229,
+            "result": 230,
             "docs": {
               "contents": "Set the timeout for the initial connect to the HTTP Server. An error\nreturn value indicates that this timeout is not supported or that this\nhandle is immutable."
             }
@@ -6431,15 +6469,15 @@
           "[method]request-options.get-first-byte-timeout": {
             "name": "[method]request-options.get-first-byte-timeout",
             "kind": {
-              "method": 200
+              "method": 201
             },
             "params": [
               {
                 "name": "self",
-                "type": 227
+                "type": 228
               }
             ],
-            "result": 228,
+            "result": 229,
             "docs": {
               "contents": "The timeout for receiving the first byte of the Response body."
             }
@@ -6447,19 +6485,19 @@
           "[method]request-options.set-first-byte-timeout": {
             "name": "[method]request-options.set-first-byte-timeout",
             "kind": {
-              "method": 200
+              "method": 201
             },
             "params": [
               {
                 "name": "self",
-                "type": 227
+                "type": 228
               },
               {
                 "name": "duration",
-                "type": 228
+                "type": 229
               }
             ],
-            "result": 229,
+            "result": 230,
             "docs": {
               "contents": "Set the timeout for receiving the first byte of the Response body. An\nerror return value indicates that this timeout is not supported or that\nthis handle is immutable."
             }
@@ -6467,15 +6505,15 @@
           "[method]request-options.get-between-bytes-timeout": {
             "name": "[method]request-options.get-between-bytes-timeout",
             "kind": {
-              "method": 200
+              "method": 201
             },
             "params": [
               {
                 "name": "self",
-                "type": 227
+                "type": 228
               }
             ],
-            "result": 228,
+            "result": 229,
             "docs": {
               "contents": "The timeout for receiving subsequent chunks of bytes in the Response\nbody stream."
             }
@@ -6483,19 +6521,19 @@
           "[method]request-options.set-between-bytes-timeout": {
             "name": "[method]request-options.set-between-bytes-timeout",
             "kind": {
-              "method": 200
+              "method": 201
             },
             "params": [
               {
                 "name": "self",
-                "type": 227
+                "type": 228
               },
               {
                 "name": "duration",
-                "type": 228
+                "type": 229
               }
             ],
-            "result": 229,
+            "result": 230,
             "docs": {
               "contents": "Set the timeout for receiving subsequent chunks of bytes in the Response\nbody stream. An error return value indicates that this timeout is not\nsupported or that this handle is immutable."
             }
@@ -6503,15 +6541,15 @@
           "[method]request-options.clone": {
             "name": "[method]request-options.clone",
             "kind": {
-              "method": 200
+              "method": 201
             },
             "params": [
               {
                 "name": "self",
-                "type": 227
+                "type": 228
               }
             ],
-            "result": 217,
+            "result": 218,
             "docs": {
               "contents": "Make a deep copy of the `request-options`.\nThe resulting `request-options` is mutable."
             }
@@ -6519,23 +6557,23 @@
           "[static]response.new": {
             "name": "[static]response.new",
             "kind": {
-              "static": 202
+              "static": 203
             },
             "params": [
               {
                 "name": "headers",
-                "type": 243
+                "type": 244
               },
               {
                 "name": "contents",
-                "type": 212
+                "type": 213
               },
               {
                 "name": "trailers",
-                "type": 216
+                "type": 217
               }
             ],
-            "result": 231,
+            "result": 232,
             "docs": {
               "contents": "Construct a new `response`, with a default `status-code` of `200`.\nIf a different `status-code` is needed, it must be set via the\n`set-status-code` method.\n\n`headers` is the HTTP Headers for the Response.\n\n`contents` is the optional body content stream with `none`\nrepresenting a zero-length content stream.\nOnce it is closed, `trailers` future must resolve to a result.\nIf `trailers` resolves to an error, underlying connection\nwill be closed immediately.\n\nThe returned future resolves to result of transmission of this response."
             }
@@ -6543,15 +6581,15 @@
           "[method]response.get-status-code": {
             "name": "[method]response.get-status-code",
             "kind": {
-              "method": 202
+              "method": 203
             },
             "params": [
               {
                 "name": "self",
-                "type": 232
+                "type": 233
               }
             ],
-            "result": 201,
+            "result": 202,
             "docs": {
               "contents": "Get the HTTP Status Code for the Response."
             }
@@ -6559,19 +6597,19 @@
           "[method]response.set-status-code": {
             "name": "[method]response.set-status-code",
             "kind": {
-              "method": 202
+              "method": 203
             },
             "params": [
               {
                 "name": "self",
-                "type": 232
+                "type": 233
               },
               {
                 "name": "status-code",
-                "type": 201
+                "type": 202
               }
             ],
-            "result": 224,
+            "result": 225,
             "docs": {
               "contents": "Set the HTTP Status Code for the Response. Fails if the status-code\ngiven is not a valid http status code."
             }
@@ -6579,15 +6617,15 @@
           "[method]response.get-headers": {
             "name": "[method]response.get-headers",
             "kind": {
-              "method": 202
+              "method": 203
             },
             "params": [
               {
                 "name": "self",
-                "type": 232
+                "type": 233
               }
             ],
-            "result": 243,
+            "result": 244,
             "docs": {
               "contents": "Get the headers associated with the Response.\n\nThe returned `headers` resource is immutable: `set`, `append`, and\n`delete` operations will fail with `header-error.immutable`."
             }
@@ -6595,19 +6633,19 @@
           "[static]response.consume-body": {
             "name": "[static]response.consume-body",
             "kind": {
-              "static": 202
+              "static": 203
             },
             "params": [
               {
                 "name": "this",
-                "type": 230
+                "type": 231
               },
               {
                 "name": "res",
-                "type": 220
+                "type": 221
               }
             ],
-            "result": 226,
+            "result": 227,
             "docs": {
               "contents": "Get body of the Response.\n\nStream returned by this method represents the contents of the body.\nOnce the stream is reported as closed, callers should await the returned\nfuture to determine whether the body was received successfully.\nThe future will only resolve after the stream is reported as closed.\n\nThis function takes a `res` future as a parameter, which can be used to\ncommunicate an error in handling of the response.\n\nNote that function will move the `response`, but references to headers\nacquired from it previously will remain valid."
             }
@@ -6626,9 +6664,9 @@
       {
         "name": "handler",
         "types": {
-          "request": 233,
-          "response": 234,
-          "error-code": 235
+          "request": 234,
+          "response": 235,
+          "error-code": 236
         },
         "functions": {
           "handle": {
@@ -6637,10 +6675,10 @@
             "params": [
               {
                 "name": "request",
-                "type": 244
+                "type": 245
               }
             ],
-            "result": 237,
+            "result": 238,
             "docs": {
               "contents": "This function may be called with either an incoming request read from the\nnetwork or a request synthesized or forwarded by another component."
             }
@@ -6659,9 +6697,9 @@
       {
         "name": "client",
         "types": {
-          "request": 238,
-          "response": 239,
-          "error-code": 240
+          "request": 239,
+          "response": 240,
+          "error-code": 241
         },
         "functions": {
           "send": {
@@ -6670,10 +6708,10 @@
             "params": [
               {
                 "name": "request",
-                "type": 245
+                "type": 246
               }
             ],
-            "result": 242,
+            "result": 243,
             "docs": {
               "contents": "This function may be used to either send an outgoing request over the\nnetwork or to forward it to another component."
             }
@@ -7109,6 +7147,16 @@
         "owner": null
       },
       {
+        "name": null,
+        "kind": {
+          "result": {
+            "ok": "string",
+            "err": 19
+          }
+        },
+        "owner": null
+      },
+      {
         "name": "error",
         "kind": {
           "variant": {
@@ -7137,7 +7185,7 @@
         "kind": {
           "result": {
             "ok": "string",
-            "err": 27
+            "err": 28
           }
         },
         "owner": null
@@ -7147,7 +7195,7 @@
         "kind": {
           "result": {
             "ok": null,
-            "err": 27
+            "err": 28
           }
         },
         "owner": null
@@ -7208,7 +7256,7 @@
               },
               {
                 "name": "access",
-                "type": 31
+                "type": 32
               },
               {
                 "name": "origin",
@@ -7258,7 +7306,7 @@
               },
               {
                 "name": "verdict",
-                "type": 30
+                "type": 31
               },
               {
                 "name": "origin",
@@ -7292,7 +7340,7 @@
               },
               {
                 "name": "grants",
-                "type": 35
+                "type": 36
               },
               {
                 "name": "origin",
@@ -7315,19 +7363,19 @@
             "cases": [
               {
                 "name": "directory",
-                "type": 32
-              },
-              {
-                "name": "domain",
                 "type": 33
               },
               {
-                "name": "command",
+                "name": "domain",
                 "type": 34
               },
               {
+                "name": "command",
+                "type": 35
+              },
+              {
                 "name": "plugin",
-                "type": 36
+                "type": 37
               },
               {
                 "name": "protected",
@@ -7346,7 +7394,7 @@
       {
         "name": null,
         "kind": {
-          "list": 37
+          "list": 38
         },
         "owner": null
       },
@@ -7361,11 +7409,11 @@
               },
               {
                 "name": "entries",
-                "type": 38
+                "type": 39
               },
               {
                 "name": "protected-paths",
-                "type": 35
+                "type": 36
               }
             ]
           }
@@ -7380,7 +7428,7 @@
       {
         "name": "capability-entry",
         "kind": {
-          "type": 37
+          "type": 38
         },
         "owner": {
           "interface": 5
@@ -7389,7 +7437,7 @@
       {
         "name": "capability-document",
         "kind": {
-          "type": 39
+          "type": 40
         },
         "owner": {
           "interface": 5
@@ -7417,7 +7465,7 @@
       {
         "name": "duration",
         "kind": {
-          "type": 43
+          "type": 44
         },
         "owner": {
           "interface": 7
@@ -7435,7 +7483,7 @@
       {
         "name": "duration",
         "kind": {
-          "type": 43
+          "type": 44
         },
         "owner": {
           "interface": 8
@@ -7464,7 +7512,7 @@
       {
         "name": "instant",
         "kind": {
-          "type": 47
+          "type": 48
         },
         "owner": {
           "interface": 9
@@ -7487,7 +7535,7 @@
       {
         "name": "instant",
         "kind": {
-          "type": 47
+          "type": 48
         },
         "owner": {
           "interface": 10
@@ -7544,7 +7592,7 @@
               },
               {
                 "name": "other",
-                "type": 53
+                "type": 54
               }
             ]
           }
@@ -7634,7 +7682,7 @@
       {
         "name": null,
         "kind": {
-          "option": 51
+          "option": 52
         },
         "owner": null
       },
@@ -7645,27 +7693,27 @@
             "fields": [
               {
                 "name": "type",
-                "type": 54
+                "type": 55
               },
               {
                 "name": "link-count",
-                "type": 58
+                "type": 59
               },
               {
                 "name": "size",
-                "type": 52
+                "type": 53
               },
               {
                 "name": "data-access-timestamp",
-                "type": 59
+                "type": 60
               },
               {
                 "name": "data-modification-timestamp",
-                "type": 59
+                "type": 60
               },
               {
                 "name": "status-change-timestamp",
-                "type": 59
+                "type": 60
               }
             ]
           }
@@ -7689,7 +7737,7 @@
               },
               {
                 "name": "timestamp",
-                "type": 51
+                "type": 52
               }
             ]
           }
@@ -7705,7 +7753,7 @@
             "fields": [
               {
                 "name": "type",
-                "type": 54
+                "type": 55
               },
               {
                 "name": "name",
@@ -7869,7 +7917,7 @@
               },
               {
                 "name": "other",
-                "type": 53
+                "type": 54
               }
             ]
           }
@@ -7939,7 +7987,7 @@
         "name": null,
         "kind": {
           "handle": {
-            "borrow": 66
+            "borrow": 67
           }
         },
         "owner": null
@@ -7956,7 +8004,7 @@
         "kind": {
           "result": {
             "ok": null,
-            "err": 63
+            "err": 64
           }
         },
         "owner": null
@@ -7964,7 +8012,7 @@
       {
         "name": null,
         "kind": {
-          "future": 69
+          "future": 70
         },
         "owner": null
       },
@@ -7973,9 +8021,19 @@
         "kind": {
           "tuple": {
             "types": [
-              68,
-              70
+              69,
+              71
             ]
+          }
+        },
+        "owner": null
+      },
+      {
+        "name": null,
+        "kind": {
+          "result": {
+            "ok": 56,
+            "err": 64
           }
         },
         "owner": null
@@ -7985,7 +8043,7 @@
         "kind": {
           "result": {
             "ok": 55,
-            "err": 63
+            "err": 64
           }
         },
         "owner": null
@@ -7993,17 +8051,7 @@
       {
         "name": null,
         "kind": {
-          "result": {
-            "ok": 54,
-            "err": 63
-          }
-        },
-        "owner": null
-      },
-      {
-        "name": null,
-        "kind": {
-          "stream": 62
+          "stream": 63
         },
         "owner": null
       },
@@ -8012,8 +8060,8 @@
         "kind": {
           "tuple": {
             "types": [
-              74,
-              70
+              75,
+              71
             ]
           }
         },
@@ -8023,8 +8071,8 @@
         "name": null,
         "kind": {
           "result": {
-            "ok": 60,
-            "err": 63
+            "ok": 61,
+            "err": 64
           }
         },
         "owner": null
@@ -8033,7 +8081,7 @@
         "name": null,
         "kind": {
           "handle": {
-            "own": 66
+            "own": 67
           }
         },
         "owner": null
@@ -8042,8 +8090,8 @@
         "name": null,
         "kind": {
           "result": {
-            "ok": 77,
-            "err": 63
+            "ok": 78,
+            "err": 64
           }
         },
         "owner": null
@@ -8053,7 +8101,7 @@
         "kind": {
           "result": {
             "ok": "string",
-            "err": 63
+            "err": 64
           }
         },
         "owner": null
@@ -8062,8 +8110,8 @@
         "name": null,
         "kind": {
           "result": {
-            "ok": 65,
-            "err": 63
+            "ok": 66,
+            "err": 64
           }
         },
         "owner": null
@@ -8071,7 +8119,7 @@
       {
         "name": "descriptor",
         "kind": {
-          "type": 66
+          "type": 67
         },
         "owner": {
           "interface": 11
@@ -8081,7 +8129,7 @@
         "name": null,
         "kind": {
           "handle": {
-            "own": 81
+            "own": 82
           }
         },
         "owner": null
@@ -8091,7 +8139,7 @@
         "kind": {
           "tuple": {
             "types": [
-              82,
+              83,
               "string"
             ]
           }
@@ -8101,14 +8149,14 @@
       {
         "name": null,
         "kind": {
-          "list": 83
+          "list": 84
         },
         "owner": null
       },
       {
         "name": "duration",
         "kind": {
-          "type": 43
+          "type": 44
         },
         "owner": {
           "interface": 12
@@ -8184,7 +8232,7 @@
               },
               {
                 "name": "other",
-                "type": 86
+                "type": 87
               }
             ]
           }
@@ -8254,11 +8302,11 @@
             "cases": [
               {
                 "name": "ipv4",
-                "type": 89
+                "type": 90
               },
               {
                 "name": "ipv6",
-                "type": 90
+                "type": 91
               }
             ]
           }
@@ -8278,7 +8326,7 @@
               },
               {
                 "name": "address",
-                "type": 89
+                "type": 90
               }
             ]
           }
@@ -8302,7 +8350,7 @@
               },
               {
                 "name": "address",
-                "type": 90
+                "type": 91
               },
               {
                 "name": "scope-id",
@@ -8322,11 +8370,11 @@
             "cases": [
               {
                 "name": "ipv4",
-                "type": 92
+                "type": 93
               },
               {
                 "name": "ipv6",
-                "type": 93
+                "type": 94
               }
             ]
           }
@@ -8353,147 +8401,6 @@
         "name": null,
         "kind": {
           "handle": {
-            "own": 95
-          }
-        },
-        "owner": null
-      },
-      {
-        "name": null,
-        "kind": {
-          "result": {
-            "ok": 97,
-            "err": 87
-          }
-        },
-        "owner": null
-      },
-      {
-        "name": null,
-        "kind": {
-          "handle": {
-            "borrow": 95
-          }
-        },
-        "owner": null
-      },
-      {
-        "name": null,
-        "kind": {
-          "result": {
-            "ok": null,
-            "err": 87
-          }
-        },
-        "owner": null
-      },
-      {
-        "name": null,
-        "kind": {
-          "stream": 97
-        },
-        "owner": null
-      },
-      {
-        "name": null,
-        "kind": {
-          "result": {
-            "ok": 101,
-            "err": 87
-          }
-        },
-        "owner": null
-      },
-      {
-        "name": null,
-        "kind": {
-          "stream": "u8"
-        },
-        "owner": null
-      },
-      {
-        "name": null,
-        "kind": {
-          "future": 100
-        },
-        "owner": null
-      },
-      {
-        "name": null,
-        "kind": {
-          "tuple": {
-            "types": [
-              103,
-              104
-            ]
-          }
-        },
-        "owner": null
-      },
-      {
-        "name": null,
-        "kind": {
-          "result": {
-            "ok": 94,
-            "err": 87
-          }
-        },
-        "owner": null
-      },
-      {
-        "name": null,
-        "kind": {
-          "result": {
-            "ok": "bool",
-            "err": 87
-          }
-        },
-        "owner": null
-      },
-      {
-        "name": null,
-        "kind": {
-          "result": {
-            "ok": 85,
-            "err": 87
-          }
-        },
-        "owner": null
-      },
-      {
-        "name": null,
-        "kind": {
-          "result": {
-            "ok": "u32",
-            "err": 87
-          }
-        },
-        "owner": null
-      },
-      {
-        "name": null,
-        "kind": {
-          "result": {
-            "ok": "u8",
-            "err": 87
-          }
-        },
-        "owner": null
-      },
-      {
-        "name": null,
-        "kind": {
-          "result": {
-            "ok": "u64",
-            "err": 87
-          }
-        },
-        "owner": null
-      },
-      {
-        "name": null,
-        "kind": {
-          "handle": {
             "own": 96
           }
         },
@@ -8503,8 +8410,8 @@
         "name": null,
         "kind": {
           "result": {
-            "ok": 112,
-            "err": 87
+            "ok": 98,
+            "err": 88
           }
         },
         "owner": null
@@ -8521,14 +8428,41 @@
       {
         "name": null,
         "kind": {
-          "list": "u8"
+          "result": {
+            "ok": null,
+            "err": 88
+          }
         },
         "owner": null
       },
       {
         "name": null,
         "kind": {
-          "option": 94
+          "stream": 98
+        },
+        "owner": null
+      },
+      {
+        "name": null,
+        "kind": {
+          "result": {
+            "ok": 102,
+            "err": 88
+          }
+        },
+        "owner": null
+      },
+      {
+        "name": null,
+        "kind": {
+          "stream": "u8"
+        },
+        "owner": null
+      },
+      {
+        "name": null,
+        "kind": {
+          "future": 101
         },
         "owner": null
       },
@@ -8537,8 +8471,8 @@
         "kind": {
           "tuple": {
             "types": [
-              115,
-              94
+              104,
+              105
             ]
           }
         },
@@ -8548,8 +8482,122 @@
         "name": null,
         "kind": {
           "result": {
-            "ok": 117,
-            "err": 87
+            "ok": 95,
+            "err": 88
+          }
+        },
+        "owner": null
+      },
+      {
+        "name": null,
+        "kind": {
+          "result": {
+            "ok": "bool",
+            "err": 88
+          }
+        },
+        "owner": null
+      },
+      {
+        "name": null,
+        "kind": {
+          "result": {
+            "ok": 86,
+            "err": 88
+          }
+        },
+        "owner": null
+      },
+      {
+        "name": null,
+        "kind": {
+          "result": {
+            "ok": "u32",
+            "err": 88
+          }
+        },
+        "owner": null
+      },
+      {
+        "name": null,
+        "kind": {
+          "result": {
+            "ok": "u8",
+            "err": 88
+          }
+        },
+        "owner": null
+      },
+      {
+        "name": null,
+        "kind": {
+          "result": {
+            "ok": "u64",
+            "err": 88
+          }
+        },
+        "owner": null
+      },
+      {
+        "name": null,
+        "kind": {
+          "handle": {
+            "own": 97
+          }
+        },
+        "owner": null
+      },
+      {
+        "name": null,
+        "kind": {
+          "result": {
+            "ok": 113,
+            "err": 88
+          }
+        },
+        "owner": null
+      },
+      {
+        "name": null,
+        "kind": {
+          "handle": {
+            "borrow": 97
+          }
+        },
+        "owner": null
+      },
+      {
+        "name": null,
+        "kind": {
+          "list": "u8"
+        },
+        "owner": null
+      },
+      {
+        "name": null,
+        "kind": {
+          "option": 95
+        },
+        "owner": null
+      },
+      {
+        "name": null,
+        "kind": {
+          "tuple": {
+            "types": [
+              116,
+              95
+            ]
+          }
+        },
+        "owner": null
+      },
+      {
+        "name": null,
+        "kind": {
+          "result": {
+            "ok": 118,
+            "err": 88
           }
         },
         "owner": null
@@ -8557,7 +8605,7 @@
       {
         "name": "ip-address",
         "kind": {
-          "type": 91
+          "type": 92
         },
         "owner": {
           "interface": 13
@@ -8590,7 +8638,7 @@
               },
               {
                 "name": "other",
-                "type": 86
+                "type": 87
               }
             ]
           }
@@ -8602,7 +8650,7 @@
       {
         "name": null,
         "kind": {
-          "list": 119
+          "list": 120
         },
         "owner": null
       },
@@ -8610,8 +8658,8 @@
         "name": null,
         "kind": {
           "result": {
-            "ok": 121,
-            "err": 120
+            "ok": 122,
+            "err": 121
           }
         },
         "owner": null
@@ -8650,7 +8698,7 @@
       {
         "name": null,
         "kind": {
-          "list": 125
+          "list": 126
         },
         "owner": null
       },
@@ -8716,7 +8764,7 @@
       {
         "name": "error-code",
         "kind": {
-          "type": 130
+          "type": 131
         },
         "owner": {
           "interface": 21
@@ -8734,7 +8782,7 @@
         "kind": {
           "result": {
             "ok": null,
-            "err": 131
+            "err": 132
           }
         },
         "owner": null
@@ -8742,7 +8790,7 @@
       {
         "name": null,
         "kind": {
-          "future": 133
+          "future": 134
         },
         "owner": null
       },
@@ -8751,8 +8799,8 @@
         "kind": {
           "tuple": {
             "types": [
-              132,
-              134
+              133,
+              135
             ]
           }
         },
@@ -8761,7 +8809,7 @@
       {
         "name": "error-code",
         "kind": {
-          "type": 130
+          "type": 131
         },
         "owner": {
           "interface": 22
@@ -8772,7 +8820,7 @@
         "kind": {
           "result": {
             "ok": null,
-            "err": 136
+            "err": 137
           }
         },
         "owner": null
@@ -8780,14 +8828,14 @@
       {
         "name": null,
         "kind": {
-          "future": 137
+          "future": 138
         },
         "owner": null
       },
       {
         "name": "error-code",
         "kind": {
-          "type": 130
+          "type": 131
         },
         "owner": {
           "interface": 23
@@ -8798,7 +8846,7 @@
         "kind": {
           "result": {
             "ok": null,
-            "err": 139
+            "err": 140
           }
         },
         "owner": null
@@ -8806,7 +8854,7 @@
       {
         "name": null,
         "kind": {
-          "future": 140
+          "future": 141
         },
         "owner": null
       },
@@ -8843,7 +8891,7 @@
       {
         "name": "terminal-input",
         "kind": {
-          "type": 142
+          "type": 143
         },
         "owner": {
           "interface": 26
@@ -8858,7 +8906,7 @@
         "name": null,
         "kind": {
           "handle": {
-            "own": 144
+            "own": 145
           }
         },
         "owner": null
@@ -8866,7 +8914,7 @@
       {
         "name": null,
         "kind": {
-          "option": 145
+          "option": 146
         },
         "owner": null,
         "stability": {
@@ -8878,7 +8926,7 @@
       {
         "name": "terminal-output",
         "kind": {
-          "type": 143
+          "type": 144
         },
         "owner": {
           "interface": 27
@@ -8893,7 +8941,7 @@
         "name": null,
         "kind": {
           "handle": {
-            "own": 147
+            "own": 148
           }
         },
         "owner": null
@@ -8901,7 +8949,7 @@
       {
         "name": null,
         "kind": {
-          "option": 148
+          "option": 149
         },
         "owner": null,
         "stability": {
@@ -8913,7 +8961,7 @@
       {
         "name": "terminal-output",
         "kind": {
-          "type": 143
+          "type": 144
         },
         "owner": {
           "interface": 28
@@ -8928,7 +8976,7 @@
         "name": null,
         "kind": {
           "handle": {
-            "own": 150
+            "own": 151
           }
         },
         "owner": null
@@ -8936,7 +8984,7 @@
       {
         "name": null,
         "kind": {
-          "option": 151
+          "option": 152
         },
         "owner": null,
         "stability": {
@@ -8980,7 +9028,7 @@
               },
               {
                 "name": "verdict",
-                "type": 153
+                "type": 154
               }
             ]
           }
@@ -8995,7 +9043,7 @@
       {
         "name": null,
         "kind": {
-          "list": 154
+          "list": 155
         },
         "owner": null
       },
@@ -9006,7 +9054,7 @@
             "fields": [
               {
                 "name": "rules",
-                "type": 155
+                "type": 156
               }
             ]
           }
@@ -9047,7 +9095,7 @@
       {
         "name": null,
         "kind": {
-          "list": 159
+          "list": 160
         },
         "owner": null
       },
@@ -9061,14 +9109,14 @@
       {
         "name": null,
         "kind": {
-          "option": 161
+          "option": 162
         },
         "owner": null
       },
       {
         "name": null,
         "kind": {
-          "option": 156
+          "option": 157
         },
         "owner": null
       },
@@ -9079,23 +9127,23 @@
             "fields": [
               {
                 "name": "argv",
-                "type": 157
-              },
-              {
-                "name": "cwd",
                 "type": 158
               },
               {
+                "name": "cwd",
+                "type": 159
+              },
+              {
                 "name": "env",
-                "type": 160
+                "type": 161
               },
               {
                 "name": "stdin",
-                "type": 162
+                "type": 163
               },
               {
                 "name": "profile",
-                "type": 163
+                "type": 164
               }
             ]
           }
@@ -9125,11 +9173,11 @@
               },
               {
                 "name": "stdout",
-                "type": 165
+                "type": 166
               },
               {
                 "name": "stderr",
-                "type": 165
+                "type": 166
               }
             ]
           }
@@ -9175,11 +9223,11 @@
             "cases": [
               {
                 "name": "started",
-                "type": 166
+                "type": 167
               },
               {
                 "name": "approval",
-                "type": 167
+                "type": 168
               },
               {
                 "name": "denied",
@@ -9240,7 +9288,7 @@
       {
         "name": "spawn-request",
         "kind": {
-          "type": 164
+          "type": 165
         },
         "owner": {
           "interface": 32
@@ -9249,7 +9297,7 @@
       {
         "name": "outcome",
         "kind": {
-          "type": 168
+          "type": 169
         },
         "owner": {
           "interface": 32
@@ -9258,7 +9306,7 @@
       {
         "name": "exit",
         "kind": {
-          "type": 169
+          "type": 170
         },
         "owner": {
           "interface": 32
@@ -9267,7 +9315,7 @@
       {
         "name": "error",
         "kind": {
-          "type": 170
+          "type": 171
         },
         "owner": {
           "interface": 32
@@ -9277,8 +9325,8 @@
         "name": null,
         "kind": {
           "result": {
-            "ok": 172,
-            "err": 174
+            "ok": 173,
+            "err": 175
           }
         },
         "owner": null
@@ -9287,8 +9335,8 @@
         "name": null,
         "kind": {
           "result": {
-            "ok": 173,
-            "err": 174
+            "ok": 174,
+            "err": 175
           }
         },
         "owner": null
@@ -9298,7 +9346,7 @@
         "kind": {
           "result": {
             "ok": null,
-            "err": 174
+            "err": 175
           }
         },
         "owner": null
@@ -9318,7 +9366,7 @@
       {
         "name": "duration",
         "kind": {
-          "type": 43
+          "type": 44
         },
         "owner": {
           "interface": 35
@@ -9447,11 +9495,11 @@
             "fields": [
               {
                 "name": "rcode",
-                "type": 182
+                "type": 183
               },
               {
                 "name": "info-code",
-                "type": 183
+                "type": 184
               }
             ]
           }
@@ -9487,11 +9535,11 @@
             "fields": [
               {
                 "name": "alert-id",
-                "type": 185
+                "type": 186
               },
               {
                 "name": "alert-message",
-                "type": 182
+                "type": 183
               }
             ]
           }
@@ -9527,11 +9575,11 @@
             "fields": [
               {
                 "name": "field-name",
-                "type": 182
+                "type": 183
               },
               {
                 "name": "field-size",
-                "type": 187
+                "type": 188
               }
             ]
           }
@@ -9563,7 +9611,7 @@
       {
         "name": null,
         "kind": {
-          "option": 188
+          "option": 189
         },
         "owner": null,
         "stability": {
@@ -9583,7 +9631,7 @@
               },
               {
                 "name": "DNS-error",
-                "type": 184
+                "type": 185
               },
               {
                 "name": "destination-not-found",
@@ -9635,7 +9683,7 @@
               },
               {
                 "name": "TLS-alert-received",
-                "type": 186
+                "type": 187
               },
               {
                 "name": "HTTP-request-denied",
@@ -9647,7 +9695,7 @@
               },
               {
                 "name": "HTTP-request-body-size",
-                "type": 189
+                "type": 190
               },
               {
                 "name": "HTTP-request-method-invalid",
@@ -9663,19 +9711,19 @@
               },
               {
                 "name": "HTTP-request-header-section-size",
-                "type": 187
+                "type": 188
               },
               {
                 "name": "HTTP-request-header-size",
-                "type": 190
+                "type": 191
               },
               {
                 "name": "HTTP-request-trailer-section-size",
-                "type": 187
+                "type": 188
               },
               {
                 "name": "HTTP-request-trailer-size",
-                "type": 188
+                "type": 189
               },
               {
                 "name": "HTTP-response-incomplete",
@@ -9683,31 +9731,31 @@
               },
               {
                 "name": "HTTP-response-header-section-size",
-                "type": 187
+                "type": 188
               },
               {
                 "name": "HTTP-response-header-size",
-                "type": 188
-              },
-              {
-                "name": "HTTP-response-body-size",
                 "type": 189
               },
               {
-                "name": "HTTP-response-trailer-section-size",
-                "type": 187
+                "name": "HTTP-response-body-size",
+                "type": 190
               },
               {
-                "name": "HTTP-response-trailer-size",
+                "name": "HTTP-response-trailer-section-size",
                 "type": 188
               },
               {
+                "name": "HTTP-response-trailer-size",
+                "type": 189
+              },
+              {
                 "name": "HTTP-response-transfer-coding",
-                "type": 182
+                "type": 183
               },
               {
                 "name": "HTTP-response-content-coding",
-                "type": 182
+                "type": 183
               },
               {
                 "name": "HTTP-response-timeout",
@@ -9731,7 +9779,7 @@
               },
               {
                 "name": "internal-error",
-                "type": 182,
+                "type": 183,
                 "docs": {
                   "contents": "This is a catch-all error for anything that doesn't fit cleanly into a\nmore specific case. It also includes an optional string for an\nunstructured description of the error. Users should not depend on the\nstring for diagnosing errors, as it's not required to be consistent\nbetween implementations."
                 }
@@ -9786,7 +9834,7 @@
               },
               {
                 "name": "other",
-                "type": 182,
+                "type": 183,
                 "docs": {
                   "contents": "This is a catch-all error for anything that doesn't fit cleanly into a\nmore specific case. Implementations can use this to extend the error\ntype without breaking existing code. It also includes an optional\nstring for an unstructured description of the error. Users should not\ndepend on the string for diagnosing errors, as it's not required to be\nconsistent between implementations."
                 }
@@ -9827,7 +9875,7 @@
               },
               {
                 "name": "other",
-                "type": 182,
+                "type": 183,
                 "docs": {
                   "contents": "This is a catch-all error for anything that doesn't fit cleanly into a\nmore specific case. Implementations can use this to extend the error\ntype without breaking existing code. It also includes an optional\nstring for an unstructured description of the error. Users should not\ndepend on the string for diagnosing errors, as it's not required to be\nconsistent between implementations."
                 }
@@ -9899,7 +9947,7 @@
       {
         "name": "headers",
         "kind": {
-          "type": 196
+          "type": 197
         },
         "owner": {
           "interface": 35
@@ -9916,7 +9964,7 @@
       {
         "name": "trailers",
         "kind": {
-          "type": 196
+          "type": 197
         },
         "owner": {
           "interface": 35
@@ -9997,8 +10045,8 @@
         "kind": {
           "tuple": {
             "types": [
-              194,
-              195
+              195,
+              196
             ]
           }
         },
@@ -10012,7 +10060,7 @@
       {
         "name": null,
         "kind": {
-          "list": 203
+          "list": 204
         },
         "owner": null,
         "stability": {
@@ -10025,7 +10073,7 @@
         "name": null,
         "kind": {
           "handle": {
-            "own": 196
+            "own": 197
           }
         },
         "owner": null
@@ -10034,7 +10082,113 @@
         "name": null,
         "kind": {
           "result": {
-            "ok": 205,
+            "ok": 206,
+            "err": 193
+          }
+        },
+        "owner": null,
+        "stability": {
+          "stable": {
+            "since": "0.3.0"
+          }
+        }
+      },
+      {
+        "name": null,
+        "kind": {
+          "handle": {
+            "borrow": 197
+          }
+        },
+        "owner": null,
+        "stability": {
+          "stable": {
+            "since": "0.3.0"
+          }
+        }
+      },
+      {
+        "name": null,
+        "kind": {
+          "list": 196
+        },
+        "owner": null,
+        "stability": {
+          "stable": {
+            "since": "0.3.0"
+          }
+        }
+      },
+      {
+        "name": null,
+        "kind": {
+          "result": {
+            "ok": null,
+            "err": 193
+          }
+        },
+        "owner": null,
+        "stability": {
+          "stable": {
+            "since": "0.3.0"
+          }
+        }
+      },
+      {
+        "name": null,
+        "kind": {
+          "result": {
+            "ok": 209,
+            "err": 193
+          }
+        },
+        "owner": null,
+        "stability": {
+          "stable": {
+            "since": "0.3.0"
+          }
+        }
+      },
+      {
+        "name": null,
+        "kind": {
+          "stream": "u8"
+        },
+        "owner": null
+      },
+      {
+        "name": null,
+        "kind": {
+          "option": 212
+        },
+        "owner": null
+      },
+      {
+        "name": null,
+        "kind": {
+          "handle": {
+            "own": 199
+          }
+        },
+        "owner": null
+      },
+      {
+        "name": null,
+        "kind": {
+          "option": 214
+        },
+        "owner": null,
+        "stability": {
+          "stable": {
+            "since": "0.3.0"
+          }
+        }
+      },
+      {
+        "name": null,
+        "kind": {
+          "result": {
+            "ok": 215,
             "err": 192
           }
         },
@@ -10048,9 +10202,7 @@
       {
         "name": null,
         "kind": {
-          "handle": {
-            "borrow": 196
-          }
+          "future": 216
         },
         "owner": null,
         "stability": {
@@ -10062,7 +10214,16 @@
       {
         "name": null,
         "kind": {
-          "list": 195
+          "handle": {
+            "own": 201
+          }
+        },
+        "owner": null
+      },
+      {
+        "name": null,
+        "kind": {
+          "option": 218
         },
         "owner": null,
         "stability": {
@@ -10089,72 +10250,7 @@
       {
         "name": null,
         "kind": {
-          "result": {
-            "ok": 208,
-            "err": 192
-          }
-        },
-        "owner": null,
-        "stability": {
-          "stable": {
-            "since": "0.3.0"
-          }
-        }
-      },
-      {
-        "name": null,
-        "kind": {
-          "stream": "u8"
-        },
-        "owner": null
-      },
-      {
-        "name": null,
-        "kind": {
-          "option": 211
-        },
-        "owner": null
-      },
-      {
-        "name": null,
-        "kind": {
-          "handle": {
-            "own": 198
-          }
-        },
-        "owner": null
-      },
-      {
-        "name": null,
-        "kind": {
-          "option": 213
-        },
-        "owner": null,
-        "stability": {
-          "stable": {
-            "since": "0.3.0"
-          }
-        }
-      },
-      {
-        "name": null,
-        "kind": {
-          "result": {
-            "ok": 214,
-            "err": 191
-          }
-        },
-        "owner": null,
-        "stability": {
-          "stable": {
-            "since": "0.3.0"
-          }
-        }
-      },
-      {
-        "name": null,
-        "kind": {
-          "future": 215
+          "future": 220
         },
         "owner": null,
         "stability": {
@@ -10175,111 +10271,10 @@
       {
         "name": null,
         "kind": {
-          "option": 217
-        },
-        "owner": null,
-        "stability": {
-          "stable": {
-            "since": "0.3.0"
-          }
-        }
-      },
-      {
-        "name": null,
-        "kind": {
-          "result": {
-            "ok": null,
-            "err": 191
-          }
-        },
-        "owner": null,
-        "stability": {
-          "stable": {
-            "since": "0.3.0"
-          }
-        }
-      },
-      {
-        "name": null,
-        "kind": {
-          "future": 219
-        },
-        "owner": null,
-        "stability": {
-          "stable": {
-            "since": "0.3.0"
-          }
-        }
-      },
-      {
-        "name": null,
-        "kind": {
-          "handle": {
-            "own": 199
-          }
-        },
-        "owner": null
-      },
-      {
-        "name": null,
-        "kind": {
           "tuple": {
             "types": [
-              221,
-              220
-            ]
-          }
-        },
-        "owner": null,
-        "stability": {
-          "stable": {
-            "since": "0.3.0"
-          }
-        }
-      },
-      {
-        "name": null,
-        "kind": {
-          "handle": {
-            "borrow": 199
-          }
-        },
-        "owner": null,
-        "stability": {
-          "stable": {
-            "since": "0.3.0"
-          }
-        }
-      },
-      {
-        "name": null,
-        "kind": {
-          "result": {
-            "ok": null,
-            "err": null
-          }
-        },
-        "owner": null
-      },
-      {
-        "name": null,
-        "kind": {
-          "option": 181
-        },
-        "owner": null,
-        "stability": {
-          "stable": {
-            "since": "0.3.0"
-          }
-        }
-      },
-      {
-        "name": null,
-        "kind": {
-          "tuple": {
-            "types": [
-              211,
-              216
+              222,
+              221
             ]
           }
         },
@@ -10307,17 +10302,17 @@
       {
         "name": null,
         "kind": {
-          "option": 179
+          "result": {
+            "ok": null,
+            "err": null
+          }
         },
         "owner": null
       },
       {
         "name": null,
         "kind": {
-          "result": {
-            "ok": null,
-            "err": 193
-          }
+          "option": 182
         },
         "owner": null,
         "stability": {
@@ -10329,19 +10324,10 @@
       {
         "name": null,
         "kind": {
-          "handle": {
-            "own": 202
-          }
-        },
-        "owner": null
-      },
-      {
-        "name": null,
-        "kind": {
           "tuple": {
             "types": [
-              230,
-              220
+              212,
+              217
             ]
           }
         },
@@ -10356,7 +10342,69 @@
         "name": null,
         "kind": {
           "handle": {
-            "borrow": 202
+            "borrow": 201
+          }
+        },
+        "owner": null,
+        "stability": {
+          "stable": {
+            "since": "0.3.0"
+          }
+        }
+      },
+      {
+        "name": null,
+        "kind": {
+          "option": 180
+        },
+        "owner": null
+      },
+      {
+        "name": null,
+        "kind": {
+          "result": {
+            "ok": null,
+            "err": 194
+          }
+        },
+        "owner": null,
+        "stability": {
+          "stable": {
+            "since": "0.3.0"
+          }
+        }
+      },
+      {
+        "name": null,
+        "kind": {
+          "handle": {
+            "own": 203
+          }
+        },
+        "owner": null
+      },
+      {
+        "name": null,
+        "kind": {
+          "tuple": {
+            "types": [
+              231,
+              221
+            ]
+          }
+        },
+        "owner": null,
+        "stability": {
+          "stable": {
+            "since": "0.3.0"
+          }
+        }
+      },
+      {
+        "name": null,
+        "kind": {
+          "handle": {
+            "borrow": 203
           }
         },
         "owner": null,
@@ -10369,7 +10417,7 @@
       {
         "name": "request",
         "kind": {
-          "type": 199
+          "type": 200
         },
         "owner": {
           "interface": 36
@@ -10378,7 +10426,7 @@
       {
         "name": "response",
         "kind": {
-          "type": 202
+          "type": 203
         },
         "owner": {
           "interface": 36
@@ -10387,11 +10435,85 @@
       {
         "name": "error-code",
         "kind": {
-          "type": 191
+          "type": 192
         },
         "owner": {
           "interface": 36
         }
+      },
+      {
+        "name": null,
+        "kind": {
+          "handle": {
+            "own": 235
+          }
+        },
+        "owner": null
+      },
+      {
+        "name": null,
+        "kind": {
+          "result": {
+            "ok": 237,
+            "err": 236
+          }
+        },
+        "owner": null
+      },
+      {
+        "name": "request",
+        "kind": {
+          "type": 200
+        },
+        "owner": {
+          "interface": 37
+        }
+      },
+      {
+        "name": "response",
+        "kind": {
+          "type": 203
+        },
+        "owner": {
+          "interface": 37
+        }
+      },
+      {
+        "name": "error-code",
+        "kind": {
+          "type": 192
+        },
+        "owner": {
+          "interface": 37
+        }
+      },
+      {
+        "name": null,
+        "kind": {
+          "handle": {
+            "own": 240
+          }
+        },
+        "owner": null
+      },
+      {
+        "name": null,
+        "kind": {
+          "result": {
+            "ok": 242,
+            "err": 241
+          }
+        },
+        "owner": null
+      },
+      {
+        "name": null,
+        "kind": {
+          "handle": {
+            "own": 198
+          }
+        },
+        "owner": null
       },
       {
         "name": null,
@@ -10405,82 +10527,8 @@
       {
         "name": null,
         "kind": {
-          "result": {
-            "ok": 236,
-            "err": 235
-          }
-        },
-        "owner": null
-      },
-      {
-        "name": "request",
-        "kind": {
-          "type": 199
-        },
-        "owner": {
-          "interface": 37
-        }
-      },
-      {
-        "name": "response",
-        "kind": {
-          "type": 202
-        },
-        "owner": {
-          "interface": 37
-        }
-      },
-      {
-        "name": "error-code",
-        "kind": {
-          "type": 191
-        },
-        "owner": {
-          "interface": 37
-        }
-      },
-      {
-        "name": null,
-        "kind": {
           "handle": {
             "own": 239
-          }
-        },
-        "owner": null
-      },
-      {
-        "name": null,
-        "kind": {
-          "result": {
-            "ok": 241,
-            "err": 240
-          }
-        },
-        "owner": null
-      },
-      {
-        "name": null,
-        "kind": {
-          "handle": {
-            "own": 197
-          }
-        },
-        "owner": null
-      },
-      {
-        "name": null,
-        "kind": {
-          "handle": {
-            "own": 233
-          }
-        },
-        "owner": null
-      },
-      {
-        "name": null,
-        "kind": {
-          "handle": {
-            "own": 238
           }
         },
         "owner": null

@@ -80,6 +80,15 @@ abstract interface class PluginRegistryPort {
   Future<RegistryOutcome> unload({required String id});
   Future<RegistryOutcome> reload({required String id});
   Future<List<RegistryEntryStatus>> listPlugins();
+
+  /// Runs the plugin's prompt hook (the host mediates into the plugin's
+  /// own Store). Throws [PluginBuildViaRegistryException] on the WIT
+  /// error variants.
+  Future<String> prompt({
+    required String id,
+    required String sessionId,
+    required String model,
+  });
   bool consented({required String artifactHash});
   void rememberConsent({required String artifactHash});
 }

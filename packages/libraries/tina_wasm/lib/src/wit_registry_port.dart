@@ -89,6 +89,25 @@ final class WitPluginRegistryPort implements PluginRegistryPort {
   }
 
   @override
+  Future<String> prompt({
+    required String id,
+    required String sessionId,
+    required String model,
+  }) async {
+    final result = await _registry.prompt(
+      id: id,
+      sessionId: sessionId,
+      model: model,
+    );
+    return switch (result) {
+      OkResult(value: final section) => section,
+      ErrorResult(value: final error) => throw PluginBuildViaRegistryException(
+        registryFailureFromWit(error).label,
+      ),
+    };
+  }
+
+  @override
   bool consented({required String artifactHash}) =>
       _registry.consented(artifactHash: artifactHash);
 

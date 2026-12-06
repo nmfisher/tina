@@ -55,6 +55,7 @@ final class _FakeRegistryPort implements PluginRegistryPort {
   final loads = <({String id, String artifact, List<String> grants})>[];
   final reloads = <String>[];
   final unloads = <String>[];
+  final prompts = <String>[];
   final consentedHashes = <String>{};
   var generationsById = <String, int>{};
   String? failCompileWith;
@@ -97,6 +98,16 @@ final class _FakeRegistryPort implements PluginRegistryPort {
     loads.add((id: id, artifact: artifact, grants: grants));
     generationsById[id] = (generationsById[id] ?? 0) + 1;
     return const RegistryOutcome.ok();
+  }
+
+  @override
+  Future<String> prompt({
+    required String id,
+    required String sessionId,
+    required String model,
+  }) async {
+    prompts.add('prompt($id, $sessionId, $model)');
+    return 'fake ${id} section';
   }
 
   @override
@@ -333,6 +344,57 @@ void main() {
     expect(contents.single, contains('custom-world compile declined'));
     expect(port.customCompiles, isEmpty);
     expect(port.loads, isEmpty);
+  });
+
+  test('plugin_load mounts by id and plugin_unload drops it', () async {
+    final port = _FakeRegistryPort();
+    final admin = WasmPluginAdminPlugin(
+      manager: PluginManager(bridge: _RecordingBridge()),
+      terminal: _CaptureTerminal(),
+      registry: port,
+      consentPrompt: (_) async => true,
+    );
+    final load = await runToolCall(
+      admin,
+      WasmPluginAdminPlugin.pluginLoadTool,
+      {'id': 'greet', 'artifact': '/host/builds/greet.component.wasm'},
+    );
+    expect(load.single, contains('loaded greet'));
+    expect(port.loads.single.id, 'greet');
+    expect(port.loads.single.grants, isEmpty);
+
+    final unload = await runToolCall(
+      admin,
+      WasmPluginAdminPlugin.pluginUnloadTool,
+      {'id': 'greet'},
+      id: 'u2',
+    );
+    expect(unload.single, contains('unloaded greet'));
+    expect(port.unloads, ['greet']);
+  });
+
+  test('onPrompt runs every mounted plugin through the host prompt and '
+      'adds its section', () async {
+    final port = _FakeRegistryPort()
+      ..generationsById = {'greet': 3, 'second': 1};
+    final terminal = _CaptureTerminal();
+    final admin = WasmPluginAdminPlugin(
+      manager: PluginManager(bridge: _RecordingBridge()),
+      terminal: terminal,
+      registry: port,
+      consentPrompt: (_) async => true,
+    );
+    final provider = ScriptedProvider([scriptedReply('hi')]);
+    final loop = AgentLoop(provider: provider, plugins: [admin]);
+    loop.mountPlugin(admin);
+    await loop.runTurn(Input('hello', id: 'turn-7'));
+
+    expect(
+      port.prompts,
+      containsAll(['prompt(greet, turn-7, )', 'prompt(second, turn-7, )']),
+    );
+    final sections = admin.lastPromptSectionsForTest();
+    expect(sections.any((s) => s.contains('fake greet section')), isTrue);
   });
 
   test('without a registry port the build tool reports the honest '
