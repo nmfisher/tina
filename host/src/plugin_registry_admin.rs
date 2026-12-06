@@ -184,16 +184,15 @@ impl MultiPluginRegistry {
         if !compile.config().allow_custom_wit {
             return Err(RegistryError::Unavailable);
         }
+        let work = compile.config().work_root.join("out");
+        std::fs::create_dir_all(&work).map_err(|_| RegistryError::Failed)?;
+        let source_name = source_dir
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "plugin".into());
+        let output = work.join(format!("{source_name}.component.wasm"));
         let outcome = compile
-            .compile_custom(source_dir, "bin/greet.dart", &{
-                let work = compile.config().work_root.join("out");
-                std::fs::create_dir_all(&work).map_err(|_| RegistryError::Failed)?;
-                let source_name = source_dir
-                    .file_name()
-                    .map(|name| name.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| "plugin".into());
-                work.join(format!("{source_name}.component.wasm"))
-            })
+            .compile_custom(source_dir, &output)
             .map_err(|failure| {
                 eprintln!("tina-wasm-host: plugin compile-custom failed: {failure}");
                 RegistryError::Failed
@@ -229,10 +228,14 @@ impl MultiPluginRegistry {
             .unwrap_or_else(|| "plugin".into());
         let output = work.join(format!("{source_name}.component.wasm"));
         let outcome = compile
-            .compile_inner(source_dir, "bin/greet.dart", &output, force_witgen)
+            .compile_inner(source_dir, &output, force_witgen)
             .map_err(|failure| {
                 eprintln!("tina-wasm-host: plugin compile failed: {failure}");
-                RegistryError::Failed
+                if failure.custom_world_required {
+                    RegistryError::Denied
+                } else {
+                    RegistryError::Failed
+                }
             })?;
         eprintln!(
             "tina-wasm-host: plugin compile ok in {:?} ({})",

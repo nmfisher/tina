@@ -197,11 +197,12 @@ void main() {
       contents.single,
       contains('reloaded: fresh instance live in the host registry'),
     );
-    expect(contents.single, contains('generation 2'));
-    expect(port.reloads, hasLength(1));
+    expect(contents.single, contains('generation 1'));
+    expect(port.reloads, isEmpty);
   });
 
-  test('a second build of the same hash does not re-ask consent', () async {
+  test('a second build of the same hash does not re-ask consent and does '
+      'not duplicate-load', () async {
     final port = _FakeRegistryPort();
     var prompts = 0;
     final admin = WasmPluginAdminPlugin(
@@ -220,7 +221,11 @@ void main() {
       'source_dir': '/workspaces/greet-plugin',
     }, id: 'u2');
     expect(prompts, 1, reason: 'consent is once per artifact hash');
-    expect(port.loads, hasLength(2));
+    // First build LOADS; the rebuild RELOADS the mounted id (the host
+    // rejects duplicate loads) and the flow's own reload step skips —
+    // one bounce per build.
+    expect(port.loads, hasLength(1));
+    expect(port.reloads, hasLength(1));
   });
 
   test('declined consent installs nothing and reloads nothing', () async {

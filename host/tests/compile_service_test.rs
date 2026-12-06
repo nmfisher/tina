@@ -231,7 +231,7 @@ fn compiles_through_the_trusted_pipeline_and_never_runs_plugin_hooks() {
     let output = root.join("out/greet.component.wasm");
     std::fs::create_dir_all(output.parent().expect("out parent")).expect("out dir");
 
-    let outcome = service.compile(&source, "bin/greet.dart", &output);
+    let outcome = service.compile(&source, &output);
     let outcome = match outcome {
         Ok(outcome) => outcome,
         Err(failure) => panic!("compile failed: {failure}"),
@@ -305,7 +305,7 @@ fn a_hanging_subprocess_is_killed_at_the_step_budget() {
 
     let started = std::time::Instant::now();
     let failure = service
-        .compile(&source, "bin/greet.dart", &output)
+        .compile(&source, &output)
         .expect_err("the hanging step must fail");
     assert_eq!(failure.step, "pub-get");
     assert!(failure.detail.contains("timed out"), "{}", failure.detail);
@@ -326,7 +326,7 @@ fn a_missing_subprocess_fails_that_step_with_output() {
     let output = root.join("out/greet.component.wasm");
     std::fs::create_dir_all(output.parent().expect("out parent")).expect("out dir");
     let failure = service
-        .compile(&source, "bin/greet.dart", &output)
+        .compile(&source, &output)
         .expect_err("a broken SDK must fail");
     assert_eq!(failure.step, "pub-get");
     std::fs::remove_dir_all(&root).ok();
@@ -485,7 +485,7 @@ fn the_service_pipelines_the_rust_stamp_not_a_dart_stamper() {
     std::fs::create_dir_all(output.parent().expect("out parent")).expect("out dir");
 
     let outcome = service
-        .compile(&source, "bin/greet.dart", &output)
+        .compile(&source, &output)
         .expect("compile works");
     let log = read_invocations(&root);
     assert!(
@@ -533,7 +533,7 @@ fn a_custom_wit_world_is_refused_without_the_launch_flag() {
     let output = root.join("out/custom.component.wasm");
     std::fs::create_dir_all(output.parent().expect("out parent")).expect("out dir");
     let failure = service
-        .compile(&source, "bin/greet.dart", &output)
+        .compile(&source, &output)
         .expect_err("a custom world must refuse on the standard path");
     assert_eq!(failure.step, "witgen");
     assert!(
@@ -569,7 +569,7 @@ fn a_custom_wit_world_runs_witgen_only_with_the_flag() {
     let output = root.join("out/custom.component.wasm");
     std::fs::create_dir_all(output.parent().expect("out parent")).expect("out dir");
     let outcome = service
-        .compile(&source, "bin/greet.dart", &output)
+        .compile_custom(&source, &output)
         .expect("the consented custom path compiles");
     let log = read_invocations(&root);
     assert!(log.contains("witgen"), "the rare path runs witgen: {log}");

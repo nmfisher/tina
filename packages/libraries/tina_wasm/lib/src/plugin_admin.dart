@@ -110,6 +110,10 @@ final class WasmPluginAdminPlugin extends AgentPlugin {
   /// tracks only the boot-time plugin).
   String? _lastMountedId;
 
+  /// Set by the install when it mounted the fresh bytes itself; the
+  /// flow's reload step then skips its own registry bounce.
+  bool _freshMount = false;
+
   /// The shared commit-24 flow with this plugin's manager bound as the
   /// reload/attached side. Two compositions: a native one supplies
   /// [buildArtifact]+[consent] (it owns the toolchain); the wasm engine
@@ -174,6 +178,13 @@ final class WasmPluginAdminPlugin extends AgentPlugin {
         attached: () => _lastMountedId != null,
         reload: () async {
           final id = _lastMountedId!;
+          if (_freshMount) {
+            // The install already mounted the fresh bytes (load-or-
+            // reload); a second bounce would be a no-op generation bump.
+            _freshMount = false;
+            _lastReload = PromptBridgeResult<String>.ok(id);
+            return;
+          }
           final outcome = await registry.reload(id: id);
           _lastReload = switch (outcome.failure) {
             null => PromptBridgeResult<String>.ok(id),
@@ -234,18 +245,27 @@ final class WasmPluginAdminPlugin extends AgentPlugin {
       componentPath: compiled.artifact,
       builtAt: DateTime.now().toUtc(),
       install: () async {
-        final outcome = await registry.load(
-          id: name,
-          artifact: compiled.artifact,
-          // A local build never widens grants: mount with none. The
-          // capability gate stays exactly as for any other plugin.
-          grants: const [],
+        // Load-if-absent-else-reload: a rebuild writes the same artifact
+        // path (deterministic per source dir), and the host re-reads that
+        // path on reload — one mount per build, no duplicate-id bounce.
+        final mounted = await registry.listPlugins().then(
+          (entries) => entries.any((entry) => entry.id == name),
         );
+        final outcome = mounted
+            ? await registry.reload(id: name)
+            : await registry.load(
+                id: name,
+                artifact: compiled.artifact,
+                // A local build never widens grants: mount with none. The
+                // capability gate stays exactly as for any other plugin.
+                grants: const [],
+              );
         if (outcome.failure case final failure?) {
           throw PluginBuildException(
             'the host registry refused the mount ($failure)',
           );
         }
+        _freshMount = true;
       },
     );
   }

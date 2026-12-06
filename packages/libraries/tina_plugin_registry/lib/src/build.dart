@@ -14,6 +14,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:ffi' show Abi;
 import 'dart:io';
 
 import 'package:crypto/crypto.dart' as crypto;
@@ -150,6 +151,15 @@ PluginCompiler trustedWasmCompiler({
         'pub get',
         ['pub', 'get', '--offline'],
       );
+      // The precompiled-bindgen branch serves wit_bindgen_dart through
+      // native assets; write a fresh manifest (the checkout's own can
+      // point into a cleaned dartdev temp dir) — the same workaround the
+      // host service applies.
+      final nativeAssets = File(
+          '${work.path}${Platform.pathSeparator}.dart_tool'
+          '${Platform.pathSeparator}native_assets.yaml');
+      await nativeAssets.parent.create(recursive: true);
+      nativeAssets.writeAsStringSync(_nativeAssetsManifest());
       await runTool('witgen', [
         '--packages=$packageConfig',
         'run',
@@ -414,4 +424,45 @@ final class LocalPluginConsent implements LocalConsentBook {
     }
     _cache = stored;
   }
+}
+
+
+/// The native-assets manifest mapping witgen's bindgen asset to the
+/// precompiled library for THIS host (linux .so, macOS .dylib).
+String _nativeAssetsManifest() {
+  final String platformKey;
+  final String bindgenName;
+  switch (Abi.current()) {
+    case Abi.linuxX64:
+      platformKey = 'linux_x64';
+      bindgenName = 'libwit_bindgen_dart.linux_x64.so';
+    case Abi.linuxArm64:
+      platformKey = 'linux_arm64';
+      bindgenName = 'libwit_bindgen_dart.linux_arm64.so';
+    case Abi.macosArm64:
+      platformKey = 'darwin_arm64';
+      bindgenName = 'libwit_bindgen_dart.darwin_arm64.dylib';
+    case Abi.macosX64:
+      platformKey = 'darwin_x64';
+      bindgenName = 'libwit_bindgen_dart.darwin_x64.dylib';
+    default:
+      throw const PluginBuildException(
+          'no precompiled bindgen library for this platform');
+  }
+  final bindgenPath = _bindgenPath(bindgenName);
+  return '{"format-version": [1, 0, 0], "native-assets": {'
+      '"$platformKey": {"package:wasm_tools/src/wit_gen/native.dart": '
+      '["absolute", "$bindgenPath"]}}}';
+}
+
+String _bindgenPath(String fileName) {
+  final home = locateWasmHome();
+  if (home == null) {
+    throw const PluginBuildException(
+        'no wasm.dart checkout found (set TINA_WASM_DART_HOME)');
+  }
+  return '$home${Platform.pathSeparator}pkg${Platform.pathSeparator}wasm_tools'
+      '${Platform.pathSeparator}lib${Platform.pathSeparator}src'
+      '${Platform.pathSeparator}wit_gen${Platform.pathSeparator}precompiled'
+      '${Platform.pathSeparator}$fileName';
 }

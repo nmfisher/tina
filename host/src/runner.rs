@@ -1202,7 +1202,7 @@ pub(crate) fn build_linker(
             )?;
         }
         let admin = plugin_admin.clone();
-        registry_linker.func_new("list", move |_store, _ty, params, results| {
+        registry_linker.func_new("list-plugins", move |_store, _ty, params, results| {
             wasmtime::ensure!(
                 params.is_empty() && results.len() == 1,
                 "unexpected registry.list signature"

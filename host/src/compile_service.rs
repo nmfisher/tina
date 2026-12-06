@@ -220,6 +220,10 @@ pub struct CompileOutcome {
 /// Why a build failed; carries the subprocess output for the tool result.
 #[derive(Debug)]
 pub struct CompileFailure {
+    /// Set when the failure is specifically "non-standard WIT world on
+    /// the standard path" — the registry maps it to `denied` so the
+    /// engine flow can offer the consented compile-custom fallback.
+    pub custom_world_required: bool,
     pub step: &'static str,
     pub detail: String,
 }
@@ -233,6 +237,48 @@ impl std::fmt::Display for CompileFailure {
 /// The trusted pipeline. `compile` copies the guest source, so the source
 /// directory is never mutated and its own `hook/` directory is never
 /// invoked by any step.
+/// The pinned standard-world bindings, EMBEDDED in the host binary: the
+/// CARGO_MANIFEST_DIR path must not leak into shipped binaries, and user
+/// machines have no repo checkout. Materialized into the work root at
+/// compile time when no config bindings_dir overrides them.
+const EMBEDDED_BINDINGS: &[(&str, &[u8])] = &[
+    (
+        "generated/tina_plugin_probe.dart",
+        include_bytes!("../toolchain/bindings/plugin-component/generated/tina_plugin_probe.dart"),
+    ),
+    (
+        "generated/tina_plugin_probe_plugin_component.dart",
+        include_bytes!("../toolchain/bindings/plugin-component/generated/tina_plugin_probe_plugin_component.dart"),
+    ),
+    (
+        "generated/tina_plugin_probe_plugin_component.json",
+        include_bytes!("../toolchain/bindings/plugin-component/generated/tina_plugin_probe_plugin_component.json"),
+    ),
+    (
+        "world.sha256",
+        include_bytes!("../toolchain/bindings/plugin-component/world.sha256"),
+    ),
+];
+
+/// Materializes the embedded bindings under [root] (idempotent) and
+/// returns the bindings directory they land in.
+fn materialize_embedded_bindings(root: &Path) -> Result<PathBuf, String> {
+    let dir = root.join("embedded-bindings");
+    for (relative, bytes) in EMBEDDED_BINDINGS {
+        let target = dir.join(relative);
+        if matches!(std::fs::read(&target), Ok(existing) if existing == *bytes) {
+            continue;
+        }
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("creating {}: {e}", parent.display()))?;
+        }
+        std::fs::write(&target, bytes)
+            .map_err(|e| format!("writing {}: {e}", target.display()))?;
+    }
+    Ok(dir)
+}
+
 pub struct CompileService {
     config: CompileServiceConfig,
 }
@@ -254,10 +300,9 @@ impl CompileService {
     pub fn compile(
         &self,
         source_dir: &Path,
-        entry: &str,
         output: &Path,
     ) -> Result<CompileOutcome, CompileFailure> {
-        self.compile_inner(source_dir, entry, output, false)
+        self.compile_inner(source_dir, output, false)
     }
 
     /// The consented rare path: runs witgen even when the world is
@@ -266,24 +311,23 @@ impl CompileService {
     pub fn compile_custom(
         &self,
         source_dir: &Path,
-        entry: &str,
         output: &Path,
     ) -> Result<CompileOutcome, CompileFailure> {
         if !self.config.allow_custom_wit {
             return Err(CompileFailure {
+                custom_world_required: false,
                 step: "witgen",
                 detail: "custom-world compilation is disabled at launch \
                     (--plugin-compile-allow-custom-wit)"
                     .into(),
             });
         }
-        self.compile_inner(source_dir, entry, output, true)
+        self.compile_inner(source_dir, output, true)
     }
 
     pub fn compile_inner(
         &self,
         source_dir: &Path,
-        entry: &str,
         output: &Path,
         force_witgen: bool,
     ) -> Result<CompileOutcome, CompileFailure> {
@@ -300,12 +344,14 @@ impl CompileService {
             let step_started = Instant::now();
             let output = run_with_timeout(&mut command, timeout).map_err(|error| {
                 CompileFailure {
+                    custom_world_required: false,
                     step: name,
                     detail: error,
                 }
             })?;
             if !output.status.success() {
                 return Err(CompileFailure {
+                    custom_world_required: false,
                     step: name,
                     detail: format!(
                         "exit {:?}\nstdout: {}\nstderr: {}",
@@ -327,12 +373,12 @@ impl CompileService {
         //    comes along as inert files; no step ever executes it.
         if work.exists() {
             std::fs::remove_dir_all(&work)
-                .map_err(|e| CompileFailure { step: "stage", detail: e.to_string() })?;
+                .map_err(|e| CompileFailure { custom_world_required: false, step: "stage", detail: e.to_string() })?;
         }
         copy_dir(source_dir, &work)
-            .map_err(|e| CompileFailure { step: "stage", detail: e.to_string() })?;
+            .map_err(|e| CompileFailure { custom_world_required: false, step: "stage", detail: e.to_string() })?;
         std::fs::create_dir_all(work.join("lib/src/generated"))
-            .map_err(|e| CompileFailure { step: "stage", detail: e.to_string() })?;
+            .map_err(|e| CompileFailure { custom_world_required: false, step: "stage", detail: e.to_string() })?;
         std::fs::write(
             work.join("pubspec_overrides.yaml"),
             format!(
@@ -343,7 +389,60 @@ impl CompileService {
                 self.config.wasm_home.join("pkg/wasm_tools").display(),
             ),
         )
-        .map_err(|e| CompileFailure { step: "stage", detail: e.to_string() })?;
+        .map_err(|e| CompileFailure { custom_world_required: false, step: "stage", detail: e.to_string() })?;
+
+        // Entry discovery in the STAGED package: bin/main.dart by
+        // convention, else the single .dart file in bin/. No
+        // plugin-name-specific strings anywhere in the pipeline.
+        let entry = {
+            let bin = work.join("bin");
+            let main = bin.join("main.dart");
+            if main.is_file() {
+                "bin/main.dart".to_owned()
+            } else {
+                let mut candidates: Vec<String> = std::fs::read_dir(&bin)
+                    .map_err(|e| CompileFailure {
+                        custom_world_required: false,
+                        step: "discover-entry",
+                        detail: format!("reading bin/: {e}"),
+                    })?
+                    .filter_map(|entry| entry.ok())
+                    .map(|entry| entry.path())
+                    .filter(|path| {
+                        path.is_file()
+                            && path.extension().is_some_and(|ext| ext == "dart")
+                    })
+                    .map(|path| {
+                        format!(
+                            "bin/{}",
+                            path.file_name().expect("file has a name").to_string_lossy()
+                        )
+                    })
+                    .collect();
+                candidates.sort();
+                match candidates.as_slice() {
+                    [only] => only.clone(),
+                    [] => {
+                        return Err(CompileFailure {
+                            custom_world_required: false,
+                            step: "discover-entry",
+                            detail: "no plugin entry point: expected bin/main.dart                                      (or exactly one .dart file in bin/)"
+                                .into(),
+                        })
+                    }
+                    many => {
+                        return Err(CompileFailure {
+                            custom_world_required: false,
+                            step: "discover-entry",
+                            detail: format!(
+                                "ambiguous entry point {}; name one bin/main.dart",
+                                many.join(", ")
+                            ),
+                        })
+                    }
+                }
+            }
+        };
 
         // 2. Resolver only: pub get executes no plugin code.
         run("pub-get", self.dart_command(vec![
@@ -356,13 +455,24 @@ impl CompileService {
         // world: refused here, served by `compile-custom` (consent-gated).
         let source_wit = work.join("wit/plugin.wit");
         let pinned_wit = std::fs::read(&source_wit).map_err(|e| CompileFailure {
+            custom_world_required: false,
             step: "stage",
             detail: format!("reading wit/plugin.wit: {e}"),
         })?;
+        let bindings_dir: Option<PathBuf> = match &self.config.bindings_dir {
+            Some(dir) => Some(dir.clone()),
+            None => materialize_embedded_bindings(&self.config.work_root)
+                .map_err(|e| CompileFailure {
+                    custom_world_required: false,
+                    step: "stage-bindings",
+                    detail: e,
+                })
+                .ok(),
+        };
         let bindings = if force_witgen {
             None
         } else {
-            self.config.bindings_dir.as_ref().and_then(|dir| {
+            bindings_dir.as_ref().and_then(|dir| {
                 let pin = std::fs::read(dir.join("world.sha256")).ok()?;
                 let pin = String::from_utf8(pin).ok()?;
                 let pin = pin.trim().to_owned();
@@ -377,12 +487,14 @@ impl CompileService {
                 let generated = dir.join("generated");
                 for file in std::fs::read_dir(&generated)
                     .map_err(|e| CompileFailure {
+                        custom_world_required: false,
                         step: "stage-bindings",
                         detail: e.to_string(),
                     })?
                 {
                     let path = file
                         .map_err(|e| CompileFailure {
+                            custom_world_required: false,
                             step: "stage-bindings",
                             detail: e.to_string(),
                         })?
@@ -393,6 +505,7 @@ impl CompileService {
                         );
                         std::fs::copy(&path, &target).map_err(|e| {
                             CompileFailure {
+                                custom_world_required: false,
                                 step: "stage-bindings",
                                 detail: e.to_string(),
                             }
@@ -405,9 +518,23 @@ impl CompileService {
                 );
                 dir.join("generated/tina_plugin_probe_plugin_component.json")
             }
+            None if !force_witgen => {
+                // A custom world on the STANDARD path: never a permission
+                // problem, never witgen. The distinct marker maps to
+                // `denied` so the engine flow can offer the consented
+                // compile-custom fallback.
+                return Err(CompileFailure {
+                    step: "witgen",
+                    detail: "the source targets a non-standard WIT world; the \
+                             consented compile-custom path handles it"
+                        .into(),
+                    custom_world_required: true,
+                });
+            }
             None => {
                 if !self.config.allow_custom_wit {
                     return Err(CompileFailure {
+                        custom_world_required: false,
                         step: "witgen",
                         detail: "the plugin's WIT world does not match the \
                                  pinned standard world; custom worlds need the \
@@ -423,6 +550,7 @@ impl CompileService {
                 // Fresh native-assets manifest for the precompiled bindgen.
                 let bindgen = bindgen_asset(&self.config.wasm_home)
                     .ok_or_else(|| CompileFailure {
+                        custom_world_required: false,
                         step: "native-assets",
                         detail: format!(
                             "no precompiled bindgen library under {}",
@@ -433,6 +561,7 @@ impl CompileService {
                     })?;
                 std::fs::create_dir_all(work.join(".dart_tool"))
                     .map_err(|e| CompileFailure {
+                        custom_world_required: false,
                         step: "native-assets",
                         detail: e.to_string(),
                     })?;
@@ -441,6 +570,7 @@ impl CompileService {
                     native_assets_manifest(&bindgen),
                 )
                 .map_err(|e| CompileFailure {
+                    custom_world_required: false,
                     step: "native-assets",
                     detail: e.to_string(),
                 })?;
@@ -463,12 +593,14 @@ impl CompileService {
                 ], &work))?;
                 for file in std::fs::read_dir(work.join("generated"))
                     .map_err(|e| CompileFailure {
+                        custom_world_required: false,
                         step: "witgen",
                         detail: e.to_string(),
                     })?
                 {
                     let path = file
                         .map_err(|e| CompileFailure {
+                            custom_world_required: false,
                             step: "witgen",
                             detail: e.to_string(),
                         })?
@@ -480,6 +612,7 @@ impl CompileService {
                         );
                         std::fs::copy(&path, &target).map_err(|e| {
                             CompileFailure {
+                                custom_world_required: false,
                                 step: "witgen",
                                 detail: e.to_string(),
                             }
@@ -488,6 +621,7 @@ impl CompileService {
                 }
                 single_abi_json(&work.join("generated")).ok_or_else(|| {
                     CompileFailure {
+                        custom_world_required: false,
                         step: "componentize",
                         detail: "witgen produced no ABI json".into(),
                     }
@@ -502,12 +636,12 @@ impl CompileService {
         //    the entry point's directory (the embedder reads it as Uri.base).
         let build_dir = self.config.work_root.join("build");
         std::fs::create_dir_all(&build_dir)
-            .map_err(|e| CompileFailure { step: "dart2wasm", detail: e.to_string() })?;
+            .map_err(|e| CompileFailure { custom_world_required: false, step: "dart2wasm", detail: e.to_string() })?;
         let core_module = build_dir.join("app.dart2.wasm");
         // The entry point's directory as a file URI (compiler.dart passes
         // `Uri.directory(dirname(input))`, which carries the trailing
         // slash).
-        let entry_path = work.join(entry);
+        let entry_path = work.join(&entry);
         let bin_dir = entry_path
             .parent()
             .map(|dir| dir.to_string_lossy().into_owned())
@@ -530,7 +664,7 @@ impl CompileService {
                 .arg("-O0")
                 .arg(format!("-Ddart.wasm.baseUri={bin_dir_uri}"))
                 .arg(format!("-Ddart.wasm.isWindows={}", cfg!(windows)))
-                .arg(work.join(entry))
+                .arg(work.join(&entry))
                 .arg(&core_module)
                 .arg("--recorded-uses")
                 .arg(build_dir.join("recorded_uses.json"))
@@ -563,19 +697,21 @@ impl CompileService {
         ], &work))?;
 
         let bytes = std::fs::read(output).map_err(|e| CompileFailure {
+            custom_world_required: false,
             step: "verify",
             detail: format!("reading the built component: {e}"),
         })?;
         if bytes.is_empty() {
-            return Err(CompileFailure { step: "verify", detail: "the built component is empty".into() });
+            return Err(CompileFailure { custom_world_required: false, step: "verify", detail: "the built component is empty".into() });
         }
         // The embedder-ABI stamp, in Rust (byte-identical to the Dart
         // stamper; pinned by test).
         let stamp_started = Instant::now();
         let stamped = stamp_embedder_abi(&bytes).map_err(|error| {
-            CompileFailure { step: "stamp-abi", detail: error }
+            CompileFailure { custom_world_required: false, step: "stamp-abi", detail: error }
         })?;
         std::fs::write(output, &stamped).map_err(|e| CompileFailure {
+            custom_world_required: false,
             step: "stamp-abi",
             detail: format!("writing the stamped component: {e}"),
         })?;
@@ -606,35 +742,75 @@ impl CompileService {
     }
 }
 
-/// Runs [command], killing it after [timeout]. Empty output on success is
-/// fine; any spawn/wait failure becomes a CompileFailure string.
+/// Runs [command], killing it after [timeout]. stdout/stderr are drained
+/// on threads WHILE the process runs: a pipe nobody reads fills at ~64KB
+/// and then blocks the child forever (the classic deadlock — the same
+/// class of bug the browser CDP transport hit).
 fn run_with_timeout(
     command: &mut Command,
     timeout: Duration,
 ) -> Result<std::process::Output, String> {
     use std::io::Read;
+    use std::sync::mpsc;
     let mut child = command
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .spawn()
         .map_err(|e| format!("spawning {:?}: {e}", command.get_program()))?;
+    // Drain both pipes from dedicated threads so the child never blocks
+    // on a full pipe buffer, however chatty it is.
+    fn drain(pipe: Option<std::process::ChildStdout>) -> mpsc::Receiver<Vec<u8>> {
+        let (sender, receiver) = mpsc::channel();
+        if let Some(mut pipe) = pipe {
+            std::thread::spawn(move || {
+                let mut buffer = Vec::new();
+                let mut chunk = [0u8; 8192];
+                while let Ok(read) = pipe.read(&mut chunk) {
+                    if read == 0 {
+                        break;
+                    }
+                    buffer.extend_from_slice(&chunk[..read]);
+                }
+                let _ = sender.send(buffer);
+            });
+        } else {
+            let _ = sender.send(Vec::new());
+        }
+        receiver
+    }
+    let stdout_pipe = child.stdout.take();
+    let stderr_pipe = child.stderr.take();
+    let stdout_rx = drain(stdout_pipe);
+    // The stderr pipe is a different type; wrap the read in a generic
+    // helper via dyn trait object.
+    let stderr_rx = {
+        let (sender, receiver) = mpsc::channel::<Vec<u8>>();
+        if let Some(mut pipe) = stderr_pipe {
+            std::thread::spawn(move || {
+                let mut buffer = Vec::new();
+                let mut chunk = [0u8; 8192];
+                loop {
+                    match pipe.read(&mut chunk) {
+                        Ok(0) | Err(_) => break,
+                        Ok(read) => buffer.extend_from_slice(&chunk[..read]),
+                    }
+                }
+                let _ = sender.send(buffer);
+            });
+        } else {
+            let _ = sender.send(Vec::new());
+        }
+        receiver
+    };
     let started = Instant::now();
-    loop {
+    let status = loop {
         match child.try_wait() {
-            Ok(Some(status)) => {
-                let mut stdout = Vec::new();
-                let mut stderr = Vec::new();
-                if let Some(mut pipe) = child.stdout.take() {
-                    let _ = pipe.read_to_end(&mut stdout);
-                }
-                if let Some(mut pipe) = child.stderr.take() {
-                    let _ = pipe.read_to_end(&mut stderr);
-                }
-                return Ok(std::process::Output { status, stdout, stderr });
-            }
+            Ok(Some(status)) => break status,
             Ok(None) if started.elapsed() >= timeout => {
                 let _ = child.kill();
                 let _ = child.wait();
+                // Give the drain threads a moment to flush the tail.
+                std::thread::sleep(Duration::from_millis(100));
                 return Err(format!(
                     "timed out after {timeout:?} running {:?} {:?}",
                     command.get_program(),
@@ -644,7 +820,14 @@ fn run_with_timeout(
             Ok(None) => std::thread::sleep(Duration::from_millis(50)),
             Err(e) => return Err(e.to_string()),
         }
-    }
+    };
+    let stdout = stdout_rx
+        .recv_timeout(Duration::from_secs(5))
+        .unwrap_or_default();
+    let stderr = stderr_rx
+        .recv_timeout(Duration::from_secs(5))
+        .unwrap_or_default();
+    Ok(std::process::Output { status, stdout, stderr })
 }
 
 fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
