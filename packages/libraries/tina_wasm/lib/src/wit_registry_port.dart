@@ -64,14 +64,14 @@ final class WitPluginRegistryPort implements PluginRegistryPort {
     final result = await _registry.listTools();
     return switch (result) {
       OkResult(value: final tools) => [
-          for (final tool in tools)
-            RegistryTool(
-              namespacedName: tool.name,
-              name: tool.name,
-              description: tool.description,
-              inputSchema: tool.inputSchema,
-            ),
-        ],
+        for (final tool in tools)
+          RegistryTool(
+            namespacedName: tool.name,
+            name: tool.name,
+            description: tool.description,
+            inputSchema: tool.inputSchema,
+          ),
+      ],
       ErrorResult() => const [],
     };
   }
@@ -81,12 +81,15 @@ final class WitPluginRegistryPort implements PluginRegistryPort {
     required String namespacedName,
     required String argsJson,
   }) async {
-    final result = await _registry
-        .executeTool(namespacedName: namespacedName, argsJson: argsJson);
+    final result = await _registry.executeTool(
+      namespacedName: namespacedName,
+      argsJson: argsJson,
+    );
     return switch (result) {
       OkResult(value: final output) => output,
       ErrorResult(value: final error) => throw PluginBuildViaRegistryException(
-          registryFailureFromWit(error).label),
+        registryFailureFromWit(error).label,
+      ),
     };
   }
 

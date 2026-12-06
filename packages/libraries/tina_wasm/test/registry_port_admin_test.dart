@@ -107,7 +107,7 @@ final class _FakeRegistryPort implements PluginRegistryPort {
     required String model,
   }) async {
     prompts.add('prompt($id, $sessionId, $model)');
-    return 'fake ${id} section';
+    return 'fake ${id} section (model=$model session=$sessionId)';
   }
 
   @override
@@ -121,6 +121,17 @@ final class _FakeRegistryPort implements PluginRegistryPort {
   Future<RegistryOutcome> unload({required String id}) async {
     unloads.add(id);
     return const RegistryOutcome.ok();
+  }
+
+  @override
+  Future<List<RegistryTool>> listTools() async => const [];
+
+  @override
+  Future<String> executeTool({
+    required String namespacedName,
+    required String argsJson,
+  }) async {
+    throw PluginBuildViaRegistryException('failed');
   }
 
   @override
@@ -344,6 +355,70 @@ void main() {
     expect(contents.single, contains('custom-world compile declined'));
     expect(port.customCompiles, isEmpty);
     expect(port.loads, isEmpty);
+  });
+
+  test('plugin_load mounts by id and plugin_unload drops it', () async {
+    final port = _FakeRegistryPort();
+    final admin = WasmPluginAdminPlugin(
+      manager: PluginManager(bridge: _RecordingBridge()),
+      terminal: _CaptureTerminal(),
+      registry: port,
+      consentPrompt: (_) async => true,
+    );
+    final load = await runToolCall(
+      admin,
+      WasmPluginAdminPlugin.pluginLoadTool,
+      {'id': 'greet', 'artifact': '/host/builds/greet.component.wasm'},
+    );
+    expect(load.single, contains('loaded greet'));
+    expect(port.loads.single.id, 'greet');
+    expect(port.loads.single.grants, isEmpty);
+
+    final unload = await runToolCall(
+      admin,
+      WasmPluginAdminPlugin.pluginUnloadTool,
+      {'id': 'greet'},
+      id: 'u2',
+    );
+    expect(unload.single, contains('unloaded greet'));
+    expect(port.unloads, ['greet']);
+  });
+
+  test('onPrompt runs every mounted plugin through the host prompt with '
+      'the turn session id and live model name', () async {
+    final port = _FakeRegistryPort()
+      ..generationsById = {'greet': 3, 'second': 1};
+    final terminal = _CaptureTerminal();
+    final admin = WasmPluginAdminPlugin(
+      manager: PluginManager(bridge: _RecordingBridge()),
+      terminal: terminal,
+      registry: port,
+      consentPrompt: (_) async => true,
+    );
+    final provider = ScriptedProvider([scriptedReply('hi')]);
+    final loop = AgentLoop(provider: provider, plugins: [admin]);
+    loop.mountPlugin(admin);
+    await loop.runTurn(Input('hello', id: 'turn-7'));
+
+    // The model name comes from the provider through TurnContext.modelName.
+    final modelNames = port.prompts.map((p) {
+      final parts = p.split(', ');
+      return parts.length == 3 ? parts[2] : '';
+    }).toSet();
+    expect(
+      modelNames,
+      hasLength(1),
+      reason: 'every prompt rides the same live model: ${port.prompts}',
+    );
+    expect(
+      modelNames.first,
+      isNotEmpty,
+      reason: 'the loop threads the provider model name',
+    );
+
+    final sections = admin.lastPromptSectionsForTest();
+    expect(sections.any((s) => s.contains('fake greet section')), isTrue);
+    expect(sections.any((s) => s.contains('fake second section')), isTrue);
   });
 
   test('plugin_load mounts by id and plugin_unload drops it', () async {

@@ -134,6 +134,7 @@ final class WasmPluginAdminPlugin extends AgentPlugin {
   /// set); unload removes an entry and the next prepareTurn drops its
   /// schema.
   final Map<String, ToolSchema> _pluginToolSchemas = {};
+
   /// The shared commit-24 flow with this plugin's manager bound as the
   /// reload/attached side. Two compositions: a native one supplies
   /// [buildArtifact]+[consent] (it owns the toolchain); the wasm engine
@@ -446,10 +447,10 @@ capability/policy gate like any other plugin.
       for (final tool in tools) {
         fresh[tool.namespacedName] = ToolSchema(
           name: tool.namespacedName,
-          description: 'Plugin tool (${tool.namespacedName}): '
+          description:
+              'Plugin tool (${tool.namespacedName}): '
               '${tool.description}',
-          inputSchema:
-              jsonDecode(tool.inputSchema) as Map<String, dynamic>,
+          inputSchema: jsonDecode(tool.inputSchema) as Map<String, dynamic>,
         );
       }
       // Register executors for names not yet wired (mountOn ran once; the
@@ -478,7 +479,9 @@ capability/policy gate like any other plugin.
   /// into the plugin instance that owns it. Output is bounded (the same
   /// 256KB cap the outline carries); errors stay tool-level content.
   Future<ToolResult> _runPluginTool(
-      String namespacedName, Map<String, Object?> input) async {
+    String namespacedName,
+    Map<String, Object?> input,
+  ) async {
     final registry = this.registry;
     if (registry == null) {
       return ToolResult(
@@ -498,8 +501,10 @@ capability/policy gate like any other plugin.
           encoded.sublist(0, outputCap),
           allowMalformed: true,
         );
-        return ToolResult('$truncated\n[plugin tool output truncated at '
-            '${outputCap ~/ 1024}KB]');
+        return ToolResult(
+          '$truncated\n[plugin tool output truncated at '
+          '${outputCap ~/ 1024}KB]',
+        );
       }
       return ToolResult(output);
     } on PluginBuildViaRegistryException catch (error) {
@@ -525,9 +530,7 @@ capability/policy gate like any other plugin.
     final registry = this.registry;
     if (registry == null) return;
     final sessionId = c.input.id;
-    // The engine context does not carry the live model name; the host
-    // frame records what it can (an empty model degrades gracefully).
-    const model = '';
+    final model = c.modelName;
     try {
       final entries = await registry.listPlugins();
       for (final entry in entries.where((entry) => entry.open)) {

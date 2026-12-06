@@ -58,11 +58,17 @@ final class TurnContext {
     this.decision = const Decision.allow(),
     this.outcome,
     this.hookFailure,
+    this.modelName = '',
   })  : messages = messages,
         promptSections = promptSections,
         pinnedTools = pinnedTools;
 
   final CancelToken _cancel;
+
+  /// The live model name the provider serves, threaded from the loop's
+  /// provider at context assembly. Empty when unknown (tests, legacy
+  /// compositions). Plugin prompt hooks read it for their frames.
+  final String modelName;
 
   /// Mark the turn cancelled. First call wins.
   void cancel(String why) => _cancel.cancel(why);
