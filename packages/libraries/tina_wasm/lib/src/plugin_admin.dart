@@ -22,8 +22,6 @@
 /// and discards itself instead of writing through a retired store.
 library;
 
-import 'dart:async' show unawaited;
-
 import 'package:tina_core/tina_core.dart'
     show Command, Terminal, ToolResult, ToolSchema;
 import 'package:tina_engine_2/tina_engine_2.dart'
@@ -167,16 +165,27 @@ final class WasmPluginAdminPlugin extends AgentPlugin {
             componentPath: compiled.artifact,
             builtAt: DateTime.now().toUtc(),
             install: () async {
-              final outcome = await registry.load(
-                id: name,
-                artifact: compiled.artifact,
-                grants: const [],
+              // Load-if-absent-else-reload, the same contract as the
+              // standard path: a rebuild reuses the registry id, and the
+              // host re-reads the artifact path on reload — one mount per
+              // build, no duplicate-id bounce. The install mounts the
+              // fresh bytes itself, so the flow's reload step skips.
+              final mounted = await registry.listPlugins().then(
+                (entries) => entries.any((entry) => entry.id == name),
               );
+              final outcome = mounted
+                  ? await registry.reload(id: name)
+                  : await registry.load(
+                      id: name,
+                      artifact: compiled.artifact,
+                      grants: const [],
+                    );
               if (outcome.failure case final failure?) {
                 throw PluginBuildException(
                   'the host registry refused the mount ($failure)',
                 );
               }
+              _freshMount = true;
             },
           );
           _lastMountedId = name;
@@ -731,19 +740,20 @@ capability/policy gate like any other plugin.
             final status = _manager.status();
             final registry = this.registry;
             if (registry != null) {
-              unawaited(() async {
-                final entries = await registry.listPlugins();
-                if (entries.isEmpty) {
-                  _terminal.writeln('registry: no dynamic plugins mounted');
-                } else {
-                  for (final entry in entries) {
-                    _terminal.writeln(
-                      'registry[${entry.id}]: plugin ${entry.pluginId} '
-                      'generation ${entry.generation} (${entry.origin})',
-                    );
-                  }
+              // Awaited: the listing is part of the command's output and
+              // must land before the handler returns — a fire-and-forget
+              // ride races the terminal.
+              final entries = await registry.listPlugins();
+              if (entries.isEmpty) {
+                _terminal.writeln('registry: no dynamic plugins mounted');
+              } else {
+                for (final entry in entries) {
+                  _terminal.writeln(
+                    'registry[${entry.id}]: plugin ${entry.pluginId} '
+                    'generation ${entry.generation} (${entry.origin})',
+                  );
                 }
-              }());
+              }
             }
             _terminal.writeln(
               'plugin ${status.pluginId}: '

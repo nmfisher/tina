@@ -880,11 +880,18 @@ fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
 }
 
 /// Whether [path] is inside [root] (canonicalized on both sides so
-/// `..` and symlinked parents cannot escape).
+/// `..` and symlinked parents cannot escape). Fails CLOSED: a path that
+/// cannot be canonicalized (missing file, unreadable parent, link loop)
+/// is not PROVABLY inside the root — the old raw-path fallback could let
+/// a `..` component slip past the lexical starts_with check.
 pub fn is_within(path: &Path, root: &Path) -> bool {
-    let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
-    path.starts_with(&root)
+    match (
+        std::fs::canonicalize(path).ok(),
+        std::fs::canonicalize(root).ok(),
+    ) {
+        (Some(path), Some(root)) => path.starts_with(&root),
+        _ => false,
+    }
 }
 
 /// The single ABI json witgen wrote into [generated].

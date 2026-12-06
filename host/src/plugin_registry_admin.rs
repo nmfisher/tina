@@ -285,7 +285,13 @@ impl MultiPluginRegistry {
             }
         }
         let read_context = grants.iter().any(|grant| grant == ACCEPTED_GRANT);
+        // The artifact-root gate: `is_within` fails CLOSED (an
+        // uncanonicalizable path is never provably inside). It only
+        // answers for an artifact that RESOLVES: a missing artifact must
+        // surface as the read failure below (Failed), not as a
+        // permissions answer.
         if !self.allowed_artifact_roots.is_empty()
+            && artifact.exists()
             && !self.allowed_artifact_roots.iter().any(|root| {
                 crate::compile_service::is_within(artifact, root)
             })
@@ -438,16 +444,19 @@ impl MultiPluginRegistry {
         for (id, entry) in entries.iter() {
             // A dead lease reports closed instead of failing the whole
             // listing (the reload rollback should prevent this; defense
-            // in depth).
-            let (plugin_id, generation) = entry
-                .runtime
-                .instance_info(&entry.lease)
-                .unwrap_or((entry.plugin_id.clone(), 0));
+            // in depth). `open` is the LIVE lease state — hardcoding
+            // true made every entry look mounted even after its lease
+            // died.
+            let live = entry.runtime.instance_info(&entry.lease);
+            let open = live.is_some();
             views.push(PluginEntry {
                 id: id.clone(),
-                plugin_id,
-                generation,
-                open: true,
+                plugin_id: live
+                    .as_ref()
+                    .map(|(plugin_id, _)| plugin_id.clone())
+                    .unwrap_or_else(|| entry.plugin_id.clone()),
+                generation: live.map(|(_, generation)| generation).unwrap_or(0),
+                open,
                 origin: entry.origin.clone(),
                 artifact_hash: entry.sha256.clone(),
             });

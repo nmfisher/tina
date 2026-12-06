@@ -599,3 +599,38 @@ fn the_committed_bindings_pin_the_current_standard_world() {
     );
     assert!(!manifest.is_empty());
 }
+
+/// The containment check fails CLOSED: a path that cannot be
+/// canonicalized is not provably inside the root, and a `..`-laden path
+/// must never slip the lexical starts_with check via a raw-path fallback
+/// (the old fallback answered TRUE for both shapes).
+#[test]
+fn is_within_fails_closed() {
+    let root = scratch("is-within");
+    let inside = root.join("inside.txt");
+    std::fs::write(&inside, b"x").expect("inside file");
+    assert!(tina_wasm_host::compile_service::is_within(&inside, &root));
+
+    let outside = scratch("is-within-outside");
+    let outside_file = outside.join("out.txt");
+    std::fs::write(&outside_file, b"x").expect("outside file");
+    assert!(!tina_wasm_host::compile_service::is_within(
+        &outside_file, &root
+    ));
+
+    // Fail CLOSED: an unresolvable path (missing file) is not provably
+    // inside — the old raw-path fallback answered TRUE here.
+    assert!(!tina_wasm_host::compile_service::is_within(
+        &root.join("does-not-exist"),
+        &root
+    ));
+    // A `..`-laden path must not slip the check via the raw fallback
+    // either.
+    assert!(!tina_wasm_host::compile_service::is_within(
+        &root.join("..").join("is-within-escape"),
+        &root
+    ));
+
+    std::fs::remove_dir_all(&root).ok();
+    std::fs::remove_dir_all(&outside).ok();
+}
