@@ -226,19 +226,34 @@ impl MultiPluginRegistry {
 
     /// Every tool the mounted plugins declare, namespaced `<id>__<name>`
     /// (the loop surface's collision-proof names).
+    ///
+    /// Fault isolation: entries are snapshotted and called one by one
+    /// OUTSIDE the entries lock, and one entry's failure (a trap retires
+    /// its Store inside the boundary) skips only that entry — loud in the
+    /// host log — instead of failing the whole listing and blinding the
+    /// loop to every other plugin's tools.
     pub fn list_tools(&self) -> Result<Vec<(String, PluginTool)>, RegistryError> {
-        let entries = self.entries.lock().map_err(|_| RegistryError::Failed)?;
+        let snapshot: Vec<(String, Arc<TinaPluginRuntime>, String)> = {
+            let entries = self.entries.lock().map_err(|_| RegistryError::Failed)?;
+            entries
+                .iter()
+                .map(|(id, entry)| (id.clone(), entry.runtime.clone(), entry.lease.clone()))
+                .collect()
+        };
         let mut tools = Vec::new();
-        for (id, entry) in entries.iter() {
-            for tool in entry
-                .runtime
-                .boundary_list_tools(&entry.lease)
-                .map_err(|error| {
-                    eprintln!("tina-wasm-host: plugin list-tools failed: {error}");
-                    RegistryError::Failed
-                })?
-            {
-                tools.push((format!("{id}__{}", tool.name), tool));
+        for (id, runtime, lease) in snapshot {
+            match runtime.boundary_list_tools(&lease) {
+                Ok(entry_tools) => {
+                    for tool in entry_tools {
+                        tools.push((format!("{id}__{}", tool.name), tool));
+                    }
+                }
+                Err(error) => {
+                    eprintln!(
+                        "tina-wasm-host: plugin {id} list-tools failed (its tools \
+                         are hidden this turn, other plugins unaffected): {error}"
+                    );
+                }
             }
         }
         Ok(tools)
@@ -246,7 +261,10 @@ impl MultiPluginRegistry {
 
     /// Executes the namespaced tool: routes back into the entry that owns
     /// it. Tool-level errors stay content-shaped; a guest trap surfaces as
-    /// `failed`.
+    /// `failed`. The namespaced name splits on the FIRST `__`, which is
+    /// unambiguous because `load` reserves `__` in registry ids — a tool
+    /// NAME may still carry `__` freely (the remainder rides after the
+    /// first separator).
     pub fn execute_tool(
         &self,
         namespaced_name: &str,
