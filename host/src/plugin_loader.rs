@@ -109,6 +109,13 @@ pub struct PluginPolicy {
     pub allow_engine_service_call: bool,
 }
 
+#[derive(Clone, Debug)]
+pub struct PluginTool {
+    pub name: String,
+    pub description: String,
+    pub input_schema: String,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PluginDescriptor {
     pub id: String,
@@ -356,6 +363,10 @@ struct ActivePlugin {
     /// against the additive WIT change; absent on legacy artifacts, which
     /// then unload with a warning instead.
     release: Option<Func>,
+    /// The optional tool-provision exports (v0.2.0 evolution). Absent on
+    /// artifacts that provide no tools.
+    list_tools: Option<Func>,
+    execute_tool: Option<Func>,
     proxy: ResourceAny,
     proxy_rep: u32,
 }
@@ -591,6 +602,10 @@ impl PluginBoundary {
             .get_export_index(&mut store, Some(&export), "run")
             .ok_or_else(|| wasmtime::Error::msg("missing run export"))?;
         let release_index = instance.get_export_index(&mut store, Some(&export), "release-plugin");
+        let list_tools_index =
+            instance.get_export_index(&mut store, Some(&export), "list-tools");
+        let execute_tool_index =
+            instance.get_export_index(&mut store, Some(&export), "execute-tool");
         let describe = instance
             .get_func(&mut store, &describe_index)
             .ok_or_else(|| wasmtime::Error::msg("describe is not callable"))?;
@@ -598,6 +613,14 @@ impl PluginBoundary {
             .get_func(&mut store, &run_index)
             .ok_or_else(|| wasmtime::Error::msg("run is not callable"))?;
         let release = match release_index {
+            Some(index) => instance.get_func(&mut store, &index),
+            None => None,
+        };
+        let list_tools = match list_tools_index {
+            Some(index) => instance.get_func(&mut store, &index),
+            None => None,
+        };
+        let execute_tool = match execute_tool_index {
             Some(index) => instance.get_func(&mut store, &index),
             None => None,
         };
@@ -620,11 +643,97 @@ impl PluginBoundary {
                 run,
                 describe,
                 release,
+                list_tools,
+                execute_tool,
                 proxy,
                 proxy_rep,
             },
         );
         Ok(handle)
+    }
+
+    /// The tools the plugin declares (its optional list-tools export).
+    /// A legacy artifact (no export) declares none. Bounded by the
+    /// call deadline like every guest call.
+    pub fn list_tools(&mut self, handle: PluginId) -> Result<Vec<PluginTool>> {
+        let ticks = self.limits.call_ticks();
+        let call = {
+            let plugin = self.active_mut(handle)?;
+            let Some(list_tools) = plugin.list_tools.as_ref() else {
+                return Ok(Vec::new());
+            };
+            plugin.store.set_epoch_deadline(ticks);
+            let mut results = [Val::List(Vec::new())];
+            list_tools
+                .call(&mut plugin.store, &[], &mut results)
+                .map(|()| results.into_iter().next())
+        };
+        let value = match call {
+            Ok(Some(value)) => value,
+            Ok(None) => wasmtime::bail!("plugin list-tools omitted its result"),
+            Err(error) => {
+                let _ = self.retire(handle);
+                return Err(error.context("plugin list-tools trapped; Store retired"));
+            }
+        };
+        let Val::List(items) = value else {
+            wasmtime::bail!("plugin list-tools returned a non-list")
+        };
+        let tools = items
+            .into_iter()
+            .map(|item| {
+                let Val::Record(fields) = item else {
+                    wasmtime::bail!("tool entry is not a record")
+                };
+                let mut fields: BTreeMap<_, _> = fields.into_iter().collect();
+                Ok(PluginTool {
+                    name: take_string(&mut fields, "name")?,
+                    description: take_string(&mut fields, "description")?,
+                    input_schema: take_string(&mut fields, "input-schema")?,
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        Ok(tools)
+    }
+
+    /// Executes the plugin's tool [name] with JSON-encoded [args_json].
+    /// Tool-level errors surface as Err(PluginFailure) content, never as
+    /// store traps; a trap retires the Store like run().
+    pub fn execute_tool(
+        &mut self,
+        handle: PluginId,
+        name: &str,
+        args_json: &str,
+    ) -> Result<std::result::Result<String, PluginFailure>> {
+        let ticks = self.limits.call_ticks();
+        let plugin = self.active_mut(handle)?;
+        wasmtime::ensure!(
+            plugin.store.data().active_call.is_none(),
+            "plugin call is already active"
+        );
+        let Some(execute_tool) = plugin.execute_tool.as_ref() else {
+            wasmtime::bail!("the artifact declares no execute-tool export");
+        };
+        let call_number = plugin.store.data().next_call;
+        plugin.store.data_mut().next_call = call_number
+            .checked_add(1)
+            .ok_or_else(|| wasmtime::Error::msg("plugin call id exhausted"))?;
+        plugin.store.data_mut().active_call = Some(call_number);
+        let params = [Val::String(name.to_owned()), Val::String(args_json.to_owned())];
+        let mut results = [Val::Result(Ok(None))];
+        plugin.store.set_epoch_deadline(ticks);
+        let call_result = execute_tool.call(&mut plugin.store, &params, &mut results);
+        plugin.store.data_mut().active_call = None;
+        if let Err(error) = call_result {
+            let _ = self.retire(handle);
+            return Err(error).context("plugin execute-tool trapped; Store retired");
+        }
+        parse_run_result(
+            results
+                .into_iter()
+                .next()
+                .ok_or_else(|| wasmtime::Error::msg("execute-tool omitted its result"))?,
+        )
     }
 
     pub fn describe(&mut self, handle: PluginId) -> Result<PluginDescriptor> {
@@ -1028,10 +1137,16 @@ fn validate_probe_component(
     let exports: Vec<_> = ty.exports(engine).collect();
     validate_export_names(&exports.iter().map(|(name, _)| *name).collect::<Vec<_>>())?;
     let mut plugin_members = interface_members(engine, &exports[0].1)?;
-    // The one optional member: `release-plugin`. Legacy artifacts do not
-    // export it (they unload with a warning); newer artifacts must expose
-    // the exact `func()` shape validated below.
+    // The optional members (additive evolution): `release-plugin` and the
+    // tool-provision pair. Legacy artifacts do not export them (unload
+    // with a warning / provide no tools); newer artifacts must expose the
+    // exact shapes validated below.
     let release_member = plugin_members.remove("release-plugin");
+    let list_tools_member = plugin_members.remove("list-tools");
+    let execute_tool_member = plugin_members.remove("execute-tool");
+    // The tool record type rides the interface when the tool pair is
+    // present (list-tools' element type); strip it with the pair.
+    let _tool_type_member = plugin_members.remove("tool");
     exact_names(
         &plugin_members,
         &["describe", "descriptor", "plugin-error", "run"],
@@ -1039,6 +1154,27 @@ fn validate_probe_component(
     )?;
     if let Some(member) = &release_member {
         validate_release_signature(&require_func(member, "plugin.release-plugin")?)?;
+    }
+    // The tool pair is all-or-nothing: declaring tools without an
+    // executor would strand invocations.
+    match (&list_tools_member, &execute_tool_member) {
+        (Some(list), Some(execute)) => {
+            validate_list_tools_signature(
+                &require_func(list, "plugin.list-tools")?,
+            )?;
+            validate_execute_tool_signature(
+                &require_func(execute, "plugin.execute-tool")?,
+                &match plugin_members.get("plugin-error") {
+                    Some(ComponentItem::Type(t)) => t.clone(),
+                    _ => wasmtime::bail!("plugin-error must be a type"),
+                },
+            )?;
+        }
+        (None, None) => {}
+        _ => wasmtime::bail!(
+            "plugin tool provision is all-or-nothing: list-tools and \
+             execute-tool must be exported together"
+        ),
     }
     validate_descriptor_type(plugin_members.get("descriptor").unwrap())?;
     validate_plugin_error(plugin_members.get("plugin-error").unwrap(), service_error)?;
@@ -1267,6 +1403,78 @@ fn validate_describe_signature(func: &ComponentFunc, descriptor: &ComponentItem)
 /// (legacy artifacts predate it and unload with a warning); when present it
 /// takes nothing and returns nothing, and the host invokes it exactly once
 /// while draining.
+/// The record a tool declaration carries: (name, description, input-schema),
+/// all strings — matched structurally so a schema drift fails admission,
+/// not the first invocation.
+fn validate_list_tools_signature(func: &ComponentFunc) -> Result<()> {
+    wasmtime::ensure!(
+        func.params().count() == 0 && func.results().count() == 1,
+        "wrong plugin.list-tools arity"
+    );
+    wasmtime::ensure!(!func.async_(), "async plugin.list-tools is unsupported");
+    let result = func.results().next().expect("one result checked above");
+    let Type::List(list) = result else {
+        wasmtime::bail!("plugin.list-tools must return a list");
+    };
+    let Type::Record(record) = list.ty() else {
+        wasmtime::bail!("plugin.list-tools must return a list of records");
+    };
+    let fields: Vec<(String, Type)> = record
+        .fields()
+        .map(|field| (field.name.to_owned(), field.ty.clone()))
+        .collect();
+    let expected = ["name", "description", "input-schema"];
+    wasmtime::ensure!(
+        fields.len() == expected.len(),
+        "plugin tool record must have (name, description, input-schema)"
+    );
+    for ((field_name, field_type), expected_name) in
+        fields.iter().zip(expected.iter())
+    {
+        wasmtime::ensure!(
+            field_name == expected_name,
+            "plugin tool record field {field_name} != {expected_name}"
+        );
+        wasmtime::ensure!(
+            matches!(field_type, Type::String),
+            "plugin tool record field {field_name} must be a string"
+        );
+    }
+    Ok(())
+}
+
+fn validate_execute_tool_signature(
+    func: &ComponentFunc,
+    plugin_error: &Type,
+) -> Result<()> {
+    wasmtime::ensure!(
+        func.params().count() == 2 && func.results().count() == 1,
+        "wrong plugin.execute-tool arity"
+    );
+    wasmtime::ensure!(
+        !func.async_(),
+        "async plugin.execute-tool is unsupported by probe loader"
+    );
+    for (name, ty) in func.params() {
+        let is_string = matches!(ty, Type::String);
+        wasmtime::ensure!(
+            is_string,
+            "plugin.execute-tool param {name} must be a string"
+        );
+    }
+    let names: Vec<String> =
+        func.params().map(|(name, _)| name.to_owned()).collect();
+    wasmtime::ensure!(
+        names == ["name", "args-json"],
+        "plugin.execute-tool params must be (name, args-json)"
+    );
+    let result = func.results().next().expect("one result checked above");
+    wasmtime::ensure!(
+        is_result(&result, Some(&Type::String), Some(plugin_error)),
+        "plugin.execute-tool must return result<string, plugin-error>"
+    );
+    Ok(())
+}
 fn validate_release_signature(func: &ComponentFunc) -> Result<()> {
     wasmtime::ensure!(
         func.params().count() == 0 && func.results().count() == 0,

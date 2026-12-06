@@ -548,6 +548,78 @@ impl TinaPluginRuntime {
         }
     }
 
+    /// The tools the mounted plugin declares (host-mediated list-tools).
+    /// Blocking; call under spawn_blocking.
+    pub fn boundary_list_tools(
+        &self,
+        lease: &str,
+    ) -> Result<Vec<crate::plugin_loader::PluginTool>, wasmtime::Error> {
+        let mut boundary = self.boundary.lock().map_err(|_| wasmtime::Error::msg("boundary poisoned"))?;
+        let handle = self
+            .registry
+            .lock()
+            .map_err(|_| wasmtime::Error::msg("registry poisoned"))?
+            .dispatch_begin(lease)
+            .map_err(|violation| {
+                wasmtime::Error::msg(format!(
+                    "plugin prompt: {}",
+                    violation.message.unwrap_or_default()
+                ))
+            })?;
+        let result = boundary.list_tools(handle);
+        self.registry
+            .lock()
+            .map(|mut registry| {
+                registry.dispatch_end(lease);
+            })
+            .map_err(|_| wasmtime::Error::msg("registry poisoned"))?;
+        result
+    }
+
+    /// Executes a plugin-provided tool by its plain name (the host
+    /// namespaces on the loop surface). Blocking; call under
+    /// spawn_blocking.
+    pub fn boundary_execute_tool(
+        &self,
+        lease: &str,
+        name: &str,
+        args_json: &str,
+    ) -> Result<std::result::Result<String, crate::plugin_loader::PluginFailure>, wasmtime::Error> {
+        let mut boundary = self.boundary.lock().map_err(|_| wasmtime::Error::msg("boundary poisoned"))?;
+        self.flush_pending_drains(&mut boundary);
+        let handle = self
+            .registry
+            .lock()
+            .map_err(|_| wasmtime::Error::msg("registry poisoned"))?
+            .dispatch_begin(lease)
+            .map_err(|violation| {
+                wasmtime::Error::msg(format!(
+                    "plugin execute: {}",
+                    violation.message.unwrap_or_default()
+                ))
+            })?;
+        let result = boundary.execute_tool(handle, name, args_json);
+        let drain_now = self
+            .registry
+            .lock()
+            .map(|mut registry| registry.dispatch_end(lease))
+            .map_err(|_| wasmtime::Error::msg("registry poisoned"))?;
+        if result.is_err() {
+            let mut loud_buffer = Vec::new();
+            self.registry
+                .lock()
+                .map(|mut registry| registry.force_dispose(lease, &mut loud_buffer))
+                .map_err(|_| wasmtime::Error::msg("registry poisoned"))?;
+            for message in loud_buffer {
+                self.loud(message);
+            }
+        } else if drain_now {
+            self.complete_drain(&mut boundary, lease);
+        }
+        self.flush_pending_drains(&mut boundary);
+        result
+    }
+
     /// Debug/status surface: the generation a disposed lease carried, or
     /// `None` for live/unknown leases.
     pub fn disposed_generation_of(&self, lease: &str) -> Option<u64> {
@@ -617,12 +689,16 @@ impl TinaPluginRuntime {
             *bytes = fresh;
         }
         let bytes = self.bytes.lock().map_err(|_| TinaPluginError::Failed)?;
-        let handle = boundary
-            .load(&bytes, self.policy)
-            .map_err(|_| TinaPluginError::Failed)?;
+        let handle = boundary.load(&bytes, self.policy).map_err(|error| {
+            eprintln!("tina-wasm-host: plugin open: admission failed: {error:?}");
+            TinaPluginError::Failed
+        })?;
         let descriptor = match boundary.describe(handle) {
             Ok(descriptor) => descriptor,
-            Err(_) => {
+            Err(error) => {
+                eprintln!(
+                    "tina-wasm-host: plugin open: describe failed: {error:?}"
+                );
                 let _ = boundary.retire(handle);
                 return Err(TinaPluginError::Failed);
             }

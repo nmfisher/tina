@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use crate::compile_service::{CompileService, CompileServiceConfig};
-use crate::plugin_loader::{PluginCallFrame, PluginLimits};
+use crate::plugin_loader::{PluginCallFrame, PluginLimits, PluginTool, PluginFailure};
 use crate::tina_plugin::{TinaPluginError, TinaPluginRuntime};
 
 /// The only grant the running host accepts today (design §2/§4, §7).
@@ -193,6 +193,53 @@ impl MultiPluginRegistry {
             artifact: outcome.0,
             sha256: outcome.1,
         })
+    }
+
+    /// Every tool the mounted plugins declare, namespaced `<id>__<name>`
+    /// (the loop surface's collision-proof names).
+    pub fn list_tools(&self) -> Result<Vec<(String, PluginTool)>, RegistryError> {
+        let entries = self.entries.lock().map_err(|_| RegistryError::Failed)?;
+        let mut tools = Vec::new();
+        for (id, entry) in entries.iter() {
+            for tool in entry
+                .runtime
+                .boundary_list_tools(&entry.lease)
+                .map_err(|error| {
+                    eprintln!("tina-wasm-host: plugin list-tools failed: {error}");
+                    RegistryError::Failed
+                })?
+            {
+                tools.push((format!("{id}__{}", tool.name), tool));
+            }
+        }
+        Ok(tools)
+    }
+
+    /// Executes the namespaced tool: routes back into the entry that owns
+    /// it. Tool-level errors stay content-shaped; a guest trap surfaces as
+    /// `failed`.
+    pub fn execute_tool(
+        &self,
+        namespaced_name: &str,
+        args_json: &str,
+    ) -> Result<std::result::Result<String, PluginFailure>, RegistryError> {
+        let (id, plain_name) = namespaced_name
+            .split_once("__")
+            .ok_or(RegistryError::Failed)?;
+        let runtime = {
+            let entries = self.entries.lock().map_err(|_| RegistryError::Failed)?;
+            entries
+                .get(id)
+                .map(|entry| (entry.runtime.clone(), entry.lease.clone()))
+                .ok_or(RegistryError::Failed)?
+        };
+        let (runtime, lease) = runtime;
+        runtime
+            .boundary_execute_tool(&lease, plain_name, args_json)
+            .map_err(|error| {
+                eprintln!("tina-wasm-host: plugin execute-tool failed: {error}");
+                RegistryError::Failed
+            })
     }
 
     /// The consented rare path for NON-standard WIT worlds: runs witgen.

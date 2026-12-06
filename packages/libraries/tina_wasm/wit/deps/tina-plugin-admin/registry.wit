@@ -38,6 +38,18 @@ interface registry {
     artifact-hash: string,
   }
 
+  /// One tool a mounted plugin provides, exactly the JSON shapes the
+  /// engine's ToolSchema carries (description + JSON-Schema parameters).
+  record plugin-tool {
+    /// The tool name as the plugin declares it (the host namespaces it
+    /// per plugin id on the loop surface).
+    name: string,
+    /// Human-readable description sent to the model.
+    description: string,
+    /// JSON-encoded input schema (JSON Schema, engine shape).
+    input-schema: string,
+  }
+
   /// Compiles a plugin source directory through the trusted service.
   /// Standard worlds (the pinned bindings snapshot) never run witgen;
   /// a non-standard world answers `denied` — the caller may then ask
@@ -52,20 +64,36 @@ interface registry {
   compile-custom: async func(source-dir: string) -> result<compile-outcome, error>;
 
   /// Mounts [artifact] under [id]. [grants] are the canonical capability
-  /// strings (plugin-registry design §2); the running host accepts exactly
-  /// 'session.read-context' — anything else is denied (fail closed).
+  /// strings (plugin-registry design §2); the running host accepts
+  /// 'session.read-context' plus the §2 vocabulary — 'network',
+  /// 'filesystem:mode=…,paths=…', 'session-store:access=…'. Unknown
+  /// grants are denied (fail closed). A plugin declaring no grants gets
+  /// nothing beyond prompt/context.
   load: async func(id: string, artifact: string, grants: list<string>) -> result<_, error>;
 
   /// Drops the plugin's live lease and its registry entry.
   unload: async func(id: string) -> result<_, error>;
 
   /// Closes the live lease and re-reads the artifact: a fresh component
-  /// instance; this plugin's generation advances by one. In-instance state
-  /// not persisted through the artifact is lost.
+  /// instance; this plugin's generation advances by one. In-instance
+  /// state not persisted through the artifact is lost.
   reload: async func(id: string) -> result<_, error>;
 
   /// Every mounted plugin with its live generation.
   list-plugins: async func() -> result<list<plugin-entry>, error>;
+
+  /// Every tool the mounted plugins declare, namespaced
+  /// `<plugin-id>__<tool-name>` per entry.
+  list-tools: async func() -> result<list<plugin-tool>, error>;
+
+  /// Executes a plugin-provided tool by its NAMESPACED loop name.
+  /// args-json is the tool-call arguments object, JSON-encoded. Errors
+  /// are tool-level (isError content), never store traps; outputs are
+  /// bounded by the engine's 256KB cap.
+  execute-tool: async func(
+    namespaced-name: string,
+    args-json: string,
+  ) -> result<string, error>;
 
   /// Runs the plugin's prompt hook: the host mediates the call into the
   /// plugin's own Store (session.wit on-prompt's shape, per plugin id).

@@ -277,6 +277,86 @@ fn copy_dir(from: &Path, to: &Path) {
     }
 }
 
+/// The tool-provision flow (gated): the slice fixture declares one tool
+/// (echo); after load it appears namespaced, executes through the plugin
+/// instance, and disappears after unload.
+#[test]
+fn tool_provision_declare_execute_and_unload_removes() {
+    let home = std::env::var("HOME").unwrap_or_default();
+    let dart_sdk = std::env::var_os("TINA_STABLE_DART_SDK")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(&home).join("stable-sdk/dart-sdk"));
+    let wasm_home = std::env::var_os("TINA_WASM_DART_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(&home).join("wasm.dart"));
+    if !dart_sdk.join("bin/dart").is_file()
+        || !wasm_home
+            .join("pkg/wasm_tools/bin/wasm_tools.dart")
+            .is_file()
+    {
+        eprintln!(
+            "skipping: no authoring toolchain (dart: {:?}, wasm.dart: {:?})",
+            dart_sdk, wasm_home
+        );
+        return;
+    }
+
+    let root = scratch("tools");
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("testdata/wasm_author_slice/plugin");
+    let source = root.join("plugin");
+    std::fs::create_dir_all(&source).expect("plugin dir");
+    copy_dir(&fixture, &source);
+
+    let registry = MultiPluginRegistry::new(
+        root.join("consent.json"),
+        Some(tina_wasm_host::compile_service::CompileServiceConfig {
+            dart_sdk,
+            wasm_home,
+            work_root: root.join("work"),
+            step_timeout: Duration::from_secs(300),
+            bindings_dir: Some(
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("toolchain/bindings/plugin-component"),
+            ),
+            allow_custom_wit: false,
+            allowed_source_roots: Vec::new(),
+        }),
+    );
+
+    let outcome = registry.compile(&source).expect("trusted compile");
+    registry
+        .load("greet", &outcome.artifact, &[], "local")
+        .expect("tool plugin loads");
+
+    // Declare: the namespaced tool is visible.
+    let tools = registry.list_tools().expect("list tools");
+    assert_eq!(tools.len(), 1, "the fixture declares exactly echo");
+    let (namespaced, tool) = &tools[0];
+    assert_eq!(namespaced, "greet__echo");
+    assert_eq!(tool.name, "echo");
+
+    // Invoke: routed back into the plugin instance; result returns.
+    let output = registry
+        .execute_tool(namespaced, r#"{"text":"through the loop"}"#)
+        .expect("execute works")
+        .expect("echo answers ok");
+    assert_eq!(output, "echo: through the loop");
+
+    // Unknown tool on the same plugin: tool-level failure, not a trap.
+    let unknown = registry
+        .execute_tool("greet__absent", "{}")
+        .expect("no trap");
+    assert!(unknown.is_err(), "unknown tool is a tool-level error");
+
+    // Unload removes the tools.
+    registry.unload("greet").expect("unload");
+    let tools = registry.list_tools().expect("list tools");
+    assert!(tools.is_empty(), "unload removes the tools: {tools:?}");
+
+    std::fs::remove_dir_all(&root).ok();
+}
+
 /// Compile-service limits stay applied to registry-driven builds.
 #[test]
 fn registry_respects_plugin_limits() {

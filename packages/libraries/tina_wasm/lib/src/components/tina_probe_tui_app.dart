@@ -786,11 +786,21 @@ external i2.WasmI32 _import21(i2.WasmI32 p0, i2.WasmI32 p1, i2.WasmI32 p2);
 @pragma("wasm:import", r"component._import22")
 external i2.WasmI32 _import22(i2.WasmI32 p0);
 @pragma("wasm:import", r"component._import23")
-external i2.WasmI32 _import23(i2.WasmI32 p0, i2.WasmI32 p1);
+external i2.WasmI32 _import23(i2.WasmI32 p0);
 @pragma("wasm:import", r"component._import24")
-external i2.WasmI32 _import24(i2.WasmI32 p0, i2.WasmI32 p1);
+external i2.WasmI32 _import24(
+  i2.WasmI32 p0,
+  i2.WasmI32 p1,
+  i2.WasmI32 p2,
+  i2.WasmI32 p3,
+  i2.WasmI32 p4,
+);
 @pragma("wasm:import", r"component._import25")
-external i2.WasmVoid _import25(i2.WasmI32 p0, i2.WasmI32 p1);
+external i2.WasmI32 _import25(i2.WasmI32 p0, i2.WasmI32 p1);
+@pragma("wasm:import", r"component._import26")
+external i2.WasmI32 _import26(i2.WasmI32 p0, i2.WasmI32 p1);
+@pragma("wasm:import", r"component._import27")
+external i2.WasmVoid _import27(i2.WasmI32 p0, i2.WasmI32 p1);
 
 final class _Imported$2 implements i6.Registry {
   const _Imported$2();
@@ -1139,6 +1149,124 @@ final class _Imported$2 implements i6.Registry {
   }
 
   @override
+  Future<
+    i0.Result<
+      List<({String name, String description, String inputSchema})>,
+      i6.RegistryError
+    >
+  >
+  listTools() async {
+    var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(12));
+    await i0.createSubtask(_import23(tmp0)).completion;
+    final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
+    final i0.Result<
+      List<({String name, String description, String inputSchema})>,
+      i6.RegistryError
+    >
+    tmp15;
+    if (tmp1.toBool()) {
+      final tmp13 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 4);
+      final i6.RegistryError tmp14;
+      switch (tmp13.toIntUnsigned()) {
+        case 0:
+          tmp14 = i6.RegistryErrorDenied();
+        case 1:
+          tmp14 = i6.RegistryErrorUnavailable();
+        case 2:
+          tmp14 = i6.RegistryErrorFailed();
+
+        default:
+          throw ArgumentError('Invalid discrimant value for variant');
+      }
+
+      tmp15 = .error(tmp14);
+    } else {
+      final tmp2 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 4);
+      final tmp3 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 8);
+
+      final tmp12 = tmp2.toIntUnsigned();
+      final tmp11 = List.generate(tmp3.toIntUnsigned(), growable: false, (i) {
+        final elementPtr = i2.WasmI32.fromInt(tmp12 + i * 24);
+        final tmp4 = i0.memory.loadInt32(elementPtr.toIntUnsigned(), offset: 0);
+        final tmp5 = i0.memory.loadInt32(elementPtr.toIntUnsigned(), offset: 4);
+        final tmp6 = i0.memory.loadInt32(elementPtr.toIntUnsigned(), offset: 8);
+        final tmp7 = i0.memory.loadInt32(
+          elementPtr.toIntUnsigned(),
+          offset: 12,
+        );
+        final tmp8 = i0.memory.loadInt32(
+          elementPtr.toIntUnsigned(),
+          offset: 16,
+        );
+        final tmp9 = i0.memory.loadInt32(
+          elementPtr.toIntUnsigned(),
+          offset: 20,
+        );
+        final tmp10 = (
+          name: i0.AllocatedString.read(tmp4, tmp5),
+          description: i0.AllocatedString.read(tmp6, tmp7),
+          inputSchema: i0.AllocatedString.read(tmp8, tmp9),
+        );
+
+        return tmp10;
+      });
+
+      tmp15 = .ok(tmp11);
+    }
+
+    i0.dartFree(tmp0, const i2.WasmI32(12), const i2.WasmI32(4));
+    return tmp15;
+  }
+
+  @override
+  Future<i0.Result<String, i6.RegistryError>> executeTool({
+    required String namespacedName,
+    required String argsJson,
+  }) async {
+    final tmp0 = i0.AllocatedString.allocateUtf16(namespacedName);
+    final tmp1 = i0.AllocatedString.allocateUtf16(argsJson);
+    var tmp2 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(12));
+    await i0
+        .createSubtask(
+          _import24(
+            tmp0.ptr,
+            tmp0.packedLength,
+            tmp1.ptr,
+            tmp1.packedLength,
+            tmp2,
+          ),
+        )
+        .completion;
+    final tmp3 = i0.memory.loadUint8(tmp2.toIntUnsigned(), offset: 0);
+    final i0.Result<String, i6.RegistryError> tmp8;
+    if (tmp3.toBool()) {
+      final tmp6 = i0.memory.loadUint8(tmp2.toIntUnsigned(), offset: 4);
+      final i6.RegistryError tmp7;
+      switch (tmp6.toIntUnsigned()) {
+        case 0:
+          tmp7 = i6.RegistryErrorDenied();
+        case 1:
+          tmp7 = i6.RegistryErrorUnavailable();
+        case 2:
+          tmp7 = i6.RegistryErrorFailed();
+
+        default:
+          throw ArgumentError('Invalid discrimant value for variant');
+      }
+
+      tmp8 = .error(tmp7);
+    } else {
+      final tmp4 = i0.memory.loadInt32(tmp2.toIntUnsigned(), offset: 4);
+      final tmp5 = i0.memory.loadInt32(tmp2.toIntUnsigned(), offset: 8);
+
+      tmp8 = .ok(i0.AllocatedString.read(tmp4, tmp5));
+    }
+
+    i0.dartFree(tmp2, const i2.WasmI32(12), const i2.WasmI32(4));
+    return tmp8;
+  }
+
+  @override
   Future<i0.Result<String, i6.RegistryError>> prompt({
     required String id,
     required String sessionId,
@@ -1179,7 +1307,7 @@ final class _Imported$2 implements i6.Registry {
       offset: 0,
     );
     var tmp4 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(12));
-    await i0.createSubtask(_import23(tmp0, tmp4)).completion;
+    await i0.createSubtask(_import25(tmp0, tmp4)).completion;
     final tmp5 = i0.memory.loadUint8(tmp4.toIntUnsigned(), offset: 0);
     final i0.Result<String, i6.RegistryError> tmp10;
     if (tmp5.toBool()) {
@@ -1213,7 +1341,7 @@ final class _Imported$2 implements i6.Registry {
   @override
   bool consented({required String artifactHash}) {
     final tmp0 = i0.AllocatedString.allocateUtf16(artifactHash);
-    final tmp1 = _import24(tmp0.ptr, tmp0.packedLength);
+    final tmp1 = _import26(tmp0.ptr, tmp0.packedLength);
     tmp0.free();
     return tmp1.toBool();
   }
@@ -1221,7 +1349,7 @@ final class _Imported$2 implements i6.Registry {
   @override
   void rememberConsent({required String artifactHash}) {
     final tmp0 = i0.AllocatedString.allocateUtf16(artifactHash);
-    _import25(tmp0.ptr, tmp0.packedLength);
+    _import27(tmp0.ptr, tmp0.packedLength);
     tmp0.free();
   }
 }
@@ -1230,10 +1358,10 @@ final class _Imported$4 implements i7.Types {
   const _Imported$4();
 }
 
-@pragma("wasm:import", r"component._import26")
-external i2.WasmI32 _import26(i2.WasmI32 p0, i2.WasmI32 p1);
-@pragma("wasm:import", r"component._import27")
-external i2.WasmVoid _import27(i2.WasmI32 p0);
+@pragma("wasm:import", r"component._import28")
+external i2.WasmI32 _import28(i2.WasmI32 p0, i2.WasmI32 p1);
+@pragma("wasm:import", r"component._import29")
+external i2.WasmVoid _import29(i2.WasmI32 p0);
 
 final class _Imported$5 implements i7.Policy {
   const _Imported$5();
@@ -1415,7 +1543,7 @@ final class _Imported$5 implements i7.Policy {
         );
     }
     var tmp14 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(12));
-    await i0.createSubtask(_import26(tmp0, tmp14)).completion;
+    await i0.createSubtask(_import28(tmp0, tmp14)).completion;
     final tmp15 = i0.memory.loadUint8(tmp14.toIntUnsigned(), offset: 0);
     final i0.Result<void, String> tmp18;
     if (tmp15.toBool()) {
@@ -1440,7 +1568,7 @@ final class _Imported$5 implements i7.Policy {
   })
   snapshot() {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(24));
-    _import27(tmp0);
+    _import29(tmp0);
     final tmp1 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 0);
     final tmp2 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 4);
     final tmp3 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 8);
@@ -1628,27 +1756,27 @@ final class _Imported$31 implements i8.Types {
   const _Imported$31();
 }
 
-@pragma('wasm:import', 'component.stream166.new')
-external i2.WasmI64 _streamNew166();
-@pragma('wasm:import', 'component.stream166.read')
-external i2.WasmI32 _streamRead166(
+@pragma('wasm:import', 'component.stream169.new')
+external i2.WasmI64 _streamNew169();
+@pragma('wasm:import', 'component.stream169.read')
+external i2.WasmI32 _streamRead169(
   i2.WasmI32 stream,
   i2.WasmI32 ptr,
   i2.WasmI32 n,
 );
-@pragma('wasm:import', 'component.stream166.write')
-external i2.WasmI32 _streamWrite166(
+@pragma('wasm:import', 'component.stream169.write')
+external i2.WasmI32 _streamWrite169(
   i2.WasmI32 stream,
   i2.WasmI32 ptr,
   i2.WasmI32 n,
 );
-@pragma('wasm:import', 'component.stream166.drop-readable')
-external i2.WasmVoid _streamDropReadable166(i2.WasmI32 stream);
-@pragma('wasm:import', 'component.stream166.drop-writable')
-external i2.WasmVoid _streamDropWritable166(i2.WasmI32 stream);
+@pragma('wasm:import', 'component.stream169.drop-readable')
+external i2.WasmVoid _streamDropReadable169(i2.WasmI32 stream);
+@pragma('wasm:import', 'component.stream169.drop-writable')
+external i2.WasmVoid _streamDropWritable169(i2.WasmI32 stream);
 
-final class _Vtable166 implements i0.StreamVtable<i4.Uint8List> {
-  const _Vtable166();
+final class _Vtable169 implements i0.StreamVtable<i4.Uint8List> {
+  const _Vtable169();
 
   @override
   int get elementSize => 1;
@@ -1694,20 +1822,20 @@ final class _Vtable166 implements i0.StreamVtable<i4.Uint8List> {
   }
 
   @override
-  int newStream() => _streamNew166().toInt();
+  int newStream() => _streamNew169().toInt();
   @override
   void dropReadable(int stream) {
-    _streamDropReadable166(i2.WasmI32.fromInt(stream));
+    _streamDropReadable169(i2.WasmI32.fromInt(stream));
   }
 
   @override
   void dropWritable(int stream) {
-    _streamDropWritable166(i2.WasmI32.fromInt(stream));
+    _streamDropWritable169(i2.WasmI32.fromInt(stream));
   }
 
   @override
   int read(int stream, int ptr, int n) {
-    return _streamRead166(
+    return _streamRead169(
       i2.WasmI32.fromInt(stream),
       i2.WasmI32.fromInt(ptr),
       i2.WasmI32.fromInt(n),
@@ -1716,7 +1844,7 @@ final class _Vtable166 implements i0.StreamVtable<i4.Uint8List> {
 
   @override
   int write(int stream, int ptr, int n) {
-    return _streamWrite166(
+    return _streamWrite169(
       i2.WasmI32.fromInt(stream),
       i2.WasmI32.fromInt(ptr),
       i2.WasmI32.fromInt(n),
@@ -1724,14 +1852,14 @@ final class _Vtable166 implements i0.StreamVtable<i4.Uint8List> {
   }
 }
 
-@pragma("wasm:import", r"component._import33")
-external i2.WasmI32 _import33(i2.WasmI32 p0, i2.WasmI32 p1);
-@pragma("wasm:import", r"component._import34")
-external i2.WasmI32 _import34(i2.WasmI64 p0, i2.WasmI32 p1, i2.WasmI32 p2);
 @pragma("wasm:import", r"component._import35")
-external i2.WasmI32 _import35(i2.WasmI64 p0, i2.WasmI32 p1);
+external i2.WasmI32 _import35(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import36")
-external i2.WasmI32 _import36(i2.WasmI64 p0, i2.WasmI32 p1);
+external i2.WasmI32 _import36(i2.WasmI64 p0, i2.WasmI32 p1, i2.WasmI32 p2);
+@pragma("wasm:import", r"component._import37")
+external i2.WasmI32 _import37(i2.WasmI64 p0, i2.WasmI32 p1);
+@pragma("wasm:import", r"component._import38")
+external i2.WasmI32 _import38(i2.WasmI64 p0, i2.WasmI32 p1);
 
 final class _Imported$32 implements i8.Process {
   const _Imported$32();
@@ -1923,7 +2051,7 @@ final class _Imported$32 implements i8.Process {
       );
     }
     var tmp21 = i0.mallocAligned(const i2.WasmI32(8), const i2.WasmI32(40));
-    await i0.createSubtask(_import33(tmp0, tmp21)).completion;
+    await i0.createSubtask(_import35(tmp0, tmp21)).completion;
     final tmp22 = i0.memory.loadUint8(tmp21.toIntUnsigned(), offset: 0);
     final i0.Result<i8.TypesOutcome, i8.TypesError> tmp43;
     if (tmp22.toBool()) {
@@ -1950,12 +2078,12 @@ final class _Imported$32 implements i8.Process {
           final tmp25 = i0.memory.loadInt32(tmp21.toIntUnsigned(), offset: 24);
           final tmp26 = i0.ReadableStream(
             tmp25.toIntUnsigned(),
-            const _Vtable166(),
+            const _Vtable169(),
           );
           final tmp27 = i0.memory.loadInt32(tmp21.toIntUnsigned(), offset: 28);
           final tmp28 = i0.ReadableStream(
             tmp27.toIntUnsigned(),
-            const _Vtable166(),
+            const _Vtable169(),
           );
           final tmp29 = (id: tmp24.toInt(), stdout: tmp26, stderr: tmp28);
 
@@ -1999,7 +2127,7 @@ final class _Imported$32 implements i8.Process {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(8), const i2.WasmI32(40));
     await i0
         .createSubtask(
-          _import34(
+          _import36(
             i2.WasmI64.fromInt(approval),
             i2.WasmI32.fromBool(allow),
             tmp0,
@@ -2032,12 +2160,12 @@ final class _Imported$32 implements i8.Process {
           final tmp4 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 24);
           final tmp5 = i0.ReadableStream(
             tmp4.toIntUnsigned(),
-            const _Vtable166(),
+            const _Vtable169(),
           );
           final tmp6 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 28);
           final tmp7 = i0.ReadableStream(
             tmp6.toIntUnsigned(),
-            const _Vtable166(),
+            const _Vtable169(),
           );
           final tmp8 = (id: tmp3.toInt(), stdout: tmp5, stderr: tmp7);
 
@@ -2075,7 +2203,7 @@ final class _Imported$32 implements i8.Process {
   @override
   Future<i0.Result<i8.TypesExit, i8.TypesError>> wait({required int id}) async {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(16));
-    await i0.createSubtask(_import35(i2.WasmI64.fromInt(id), tmp0)).completion;
+    await i0.createSubtask(_import37(i2.WasmI64.fromInt(id), tmp0)).completion;
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
     final i0.Result<i8.TypesExit, i8.TypesError> tmp10;
     if (tmp1.toBool()) {
@@ -2120,7 +2248,7 @@ final class _Imported$32 implements i8.Process {
   @override
   Future<i0.Result<void, i8.TypesError>> kill({required int id}) async {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(16));
-    await i0.createSubtask(_import36(i2.WasmI64.fromInt(id), tmp0)).completion;
+    await i0.createSubtask(_import38(i2.WasmI64.fromInt(id), tmp0)).completion;
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
     final i0.Result<void, i8.TypesError> tmp6;
     if (tmp1.toBool()) {
@@ -2147,19 +2275,19 @@ final class _Imported$32 implements i8.Process {
   }
 }
 
-@pragma("wasm:import", r"component._import37")
-external i2.WasmVoid _import37(i2.WasmI32 p0);
-@pragma("wasm:import", r"component._import38")
-external i2.WasmVoid _import38(i2.WasmI32 p0);
 @pragma("wasm:import", r"component._import39")
 external i2.WasmVoid _import39(i2.WasmI32 p0);
+@pragma("wasm:import", r"component._import40")
+external i2.WasmVoid _import40(i2.WasmI32 p0);
+@pragma("wasm:import", r"component._import41")
+external i2.WasmVoid _import41(i2.WasmI32 p0);
 
 final class _Imported$17 implements i9.Environment {
   const _Imported$17();
   @override
   List<(String, String)> getEnvironment() {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(8));
-    _import37(tmp0);
+    _import39(tmp0);
     final tmp1 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 0);
     final tmp2 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 4);
 
@@ -2185,7 +2313,7 @@ final class _Imported$17 implements i9.Environment {
   @override
   List<String> getArguments() {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(8));
-    _import38(tmp0);
+    _import40(tmp0);
     final tmp1 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 0);
     final tmp2 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 4);
 
@@ -2205,7 +2333,7 @@ final class _Imported$17 implements i9.Environment {
   @override
   i0.Option<String> getInitialCwd() {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(12));
-    _import39(tmp0);
+    _import41(tmp0);
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
     final i0.Option<String> tmp4;
     if (tmp1.toBool()) {
@@ -2222,10 +2350,10 @@ final class _Imported$17 implements i9.Environment {
   }
 }
 
-@pragma("wasm:import", r"component._import40")
-external i2.WasmVoid _import40(i2.WasmI32 p0);
-@pragma("wasm:import", r"component._import41")
-external i2.WasmVoid _import41(i2.WasmI32 p0);
+@pragma("wasm:import", r"component._import42")
+external i2.WasmVoid _import42(i2.WasmI32 p0);
+@pragma("wasm:import", r"component._import43")
+external i2.WasmVoid _import43(i2.WasmI32 p0);
 
 final class _Imported$18 implements i9.Exit {
   const _Imported$18();
@@ -2239,12 +2367,12 @@ final class _Imported$18 implements i9.Exit {
       case i0.ErrorResult(:final value):
         tmp0 = const i2.WasmI32(1);
     }
-    _import40(tmp0);
+    _import42(tmp0);
   }
 
   @override
   void exitWithCode({required int statusCode}) {
-    _import41(i2.WasmI32.uint8FromInt(statusCode));
+    _import43(i2.WasmI32.uint8FromInt(statusCode));
   }
 }
 
@@ -2252,27 +2380,27 @@ final class _Imported$20 implements i9.Types {
   const _Imported$20();
 }
 
-@pragma('wasm:import', 'component.stream133.new')
-external i2.WasmI64 _streamNew133();
-@pragma('wasm:import', 'component.stream133.read')
-external i2.WasmI32 _streamRead133(
+@pragma('wasm:import', 'component.stream136.new')
+external i2.WasmI64 _streamNew136();
+@pragma('wasm:import', 'component.stream136.read')
+external i2.WasmI32 _streamRead136(
   i2.WasmI32 stream,
   i2.WasmI32 ptr,
   i2.WasmI32 n,
 );
-@pragma('wasm:import', 'component.stream133.write')
-external i2.WasmI32 _streamWrite133(
+@pragma('wasm:import', 'component.stream136.write')
+external i2.WasmI32 _streamWrite136(
   i2.WasmI32 stream,
   i2.WasmI32 ptr,
   i2.WasmI32 n,
 );
-@pragma('wasm:import', 'component.stream133.drop-readable')
-external i2.WasmVoid _streamDropReadable133(i2.WasmI32 stream);
-@pragma('wasm:import', 'component.stream133.drop-writable')
-external i2.WasmVoid _streamDropWritable133(i2.WasmI32 stream);
+@pragma('wasm:import', 'component.stream136.drop-readable')
+external i2.WasmVoid _streamDropReadable136(i2.WasmI32 stream);
+@pragma('wasm:import', 'component.stream136.drop-writable')
+external i2.WasmVoid _streamDropWritable136(i2.WasmI32 stream);
 
-final class _Vtable133 implements i0.StreamVtable<i4.Uint8List> {
-  const _Vtable133();
+final class _Vtable136 implements i0.StreamVtable<i4.Uint8List> {
+  const _Vtable136();
 
   @override
   int get elementSize => 1;
@@ -2318,20 +2446,20 @@ final class _Vtable133 implements i0.StreamVtable<i4.Uint8List> {
   }
 
   @override
-  int newStream() => _streamNew133().toInt();
+  int newStream() => _streamNew136().toInt();
   @override
   void dropReadable(int stream) {
-    _streamDropReadable133(i2.WasmI32.fromInt(stream));
+    _streamDropReadable136(i2.WasmI32.fromInt(stream));
   }
 
   @override
   void dropWritable(int stream) {
-    _streamDropWritable133(i2.WasmI32.fromInt(stream));
+    _streamDropWritable136(i2.WasmI32.fromInt(stream));
   }
 
   @override
   int read(int stream, int ptr, int n) {
-    return _streamRead133(
+    return _streamRead136(
       i2.WasmI32.fromInt(stream),
       i2.WasmI32.fromInt(ptr),
       i2.WasmI32.fromInt(n),
@@ -2340,7 +2468,7 @@ final class _Vtable133 implements i0.StreamVtable<i4.Uint8List> {
 
   @override
   int write(int stream, int ptr, int n) {
-    return _streamWrite133(
+    return _streamWrite136(
       i2.WasmI32.fromInt(stream),
       i2.WasmI32.fromInt(ptr),
       i2.WasmI32.fromInt(n),
@@ -2348,27 +2476,27 @@ final class _Vtable133 implements i0.StreamVtable<i4.Uint8List> {
   }
 }
 
-@pragma('wasm:import', 'component.future135.new')
-external i2.WasmI64 _futureNew135();
-@pragma('wasm:import', 'component.future135.write')
-external i2.WasmI32 _futureWrite135(i2.WasmI32 future, i2.WasmI32 ptr);
-@pragma('wasm:import', 'component.future135.read')
-external i2.WasmI32 _futureRead135(i2.WasmI32 future, i2.WasmI32 ptr);
-@pragma('wasm:import', 'component.future135.drop-readable')
-external i2.WasmVoid _futureDropReadable135(i2.WasmI32 future);
-@pragma('wasm:import', 'component.future135.drop-writable')
-external i2.WasmVoid _futureDropWritable135(i2.WasmI32 future);
+@pragma('wasm:import', 'component.future138.new')
+external i2.WasmI64 _futureNew138();
+@pragma('wasm:import', 'component.future138.write')
+external i2.WasmI32 _futureWrite138(i2.WasmI32 future, i2.WasmI32 ptr);
+@pragma('wasm:import', 'component.future138.read')
+external i2.WasmI32 _futureRead138(i2.WasmI32 future, i2.WasmI32 ptr);
+@pragma('wasm:import', 'component.future138.drop-readable')
+external i2.WasmVoid _futureDropReadable138(i2.WasmI32 future);
+@pragma('wasm:import', 'component.future138.drop-writable')
+external i2.WasmVoid _futureDropWritable138(i2.WasmI32 future);
 
-final class _Vtable135
+final class _Vtable138
     implements i0.FutureVtable<i0.Result<void, i9.TypesErrorCode>> {
-  const _Vtable135();
+  const _Vtable138();
 
   @override
-  int newFuture() => _futureNew135().toInt();
+  int newFuture() => _futureNew138().toInt();
 
   @override
   int read(int future, int buffer) {
-    return _futureRead135(
+    return _futureRead138(
       i2.WasmI32.fromInt(future),
       i2.WasmI32.fromInt(buffer),
     ).toIntUnsigned();
@@ -2376,7 +2504,7 @@ final class _Vtable135
 
   @override
   int write(int future, int buffer) {
-    return _futureWrite135(
+    return _futureWrite138(
       i2.WasmI32.fromInt(future),
       i2.WasmI32.fromInt(buffer),
     ).toIntUnsigned();
@@ -2384,12 +2512,12 @@ final class _Vtable135
 
   @override
   void dropRead(int future) {
-    _futureDropReadable135(i2.WasmI32.fromInt(future));
+    _futureDropReadable138(i2.WasmI32.fromInt(future));
   }
 
   @override
   void dropWrite(int future) {
-    _futureDropWritable135(i2.WasmI32.fromInt(future));
+    _futureDropWritable138(i2.WasmI32.fromInt(future));
   }
 
   @override
@@ -2448,8 +2576,8 @@ final class _Vtable135
   }
 }
 
-@pragma("wasm:import", r"component._import52")
-external i2.WasmVoid _import52(i2.WasmI32 p0);
+@pragma("wasm:import", r"component._import54")
+external i2.WasmVoid _import54(i2.WasmI32 p0);
 
 final class _Imported$21 implements i9.Stdin {
   const _Imported$21();
@@ -2457,130 +2585,14 @@ final class _Imported$21 implements i9.Stdin {
   (Stream<i4.Uint8List>, Future<i0.Result<void, i9.TypesErrorCode>>)
   readViaStream() {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(8));
-    _import52(tmp0);
+    _import54(tmp0);
     final tmp1 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 0);
-    final tmp2 = i0.ReadableStream(tmp1.toIntUnsigned(), const _Vtable133());
+    final tmp2 = i0.ReadableStream(tmp1.toIntUnsigned(), const _Vtable136());
     final tmp3 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 4);
-    final tmp4 = i0.readFuture(const _Vtable135(), tmp3.toIntUnsigned());
+    final tmp4 = i0.readFuture(const _Vtable138(), tmp3.toIntUnsigned());
     final tmp5 = (tmp2, tmp4);
     i0.dartFree(tmp0, const i2.WasmI32(8), const i2.WasmI32(4));
     return tmp5;
-  }
-}
-
-@pragma('wasm:import', 'component.future139.new')
-external i2.WasmI64 _futureNew139();
-@pragma('wasm:import', 'component.future139.write')
-external i2.WasmI32 _futureWrite139(i2.WasmI32 future, i2.WasmI32 ptr);
-@pragma('wasm:import', 'component.future139.read')
-external i2.WasmI32 _futureRead139(i2.WasmI32 future, i2.WasmI32 ptr);
-@pragma('wasm:import', 'component.future139.drop-readable')
-external i2.WasmVoid _futureDropReadable139(i2.WasmI32 future);
-@pragma('wasm:import', 'component.future139.drop-writable')
-external i2.WasmVoid _futureDropWritable139(i2.WasmI32 future);
-
-final class _Vtable139
-    implements i0.FutureVtable<i0.Result<void, i9.TypesErrorCode>> {
-  const _Vtable139();
-
-  @override
-  int newFuture() => _futureNew139().toInt();
-
-  @override
-  int read(int future, int buffer) {
-    return _futureRead139(
-      i2.WasmI32.fromInt(future),
-      i2.WasmI32.fromInt(buffer),
-    ).toIntUnsigned();
-  }
-
-  @override
-  int write(int future, int buffer) {
-    return _futureWrite139(
-      i2.WasmI32.fromInt(future),
-      i2.WasmI32.fromInt(buffer),
-    ).toIntUnsigned();
-  }
-
-  @override
-  void dropRead(int future) {
-    _futureDropReadable139(i2.WasmI32.fromInt(future));
-  }
-
-  @override
-  void dropWrite(int future) {
-    _futureDropWritable139(i2.WasmI32.fromInt(future));
-  }
-
-  @override
-  int allocateBuffer() {
-    return i0
-        .mallocAligned(const i2.WasmI32(1), const i2.WasmI32(2))
-        .toIntUnsigned();
-  }
-
-  @override
-  void freeBuffer(int address, {required bool containsValue}) {
-    i0.dartFree(address.toWasmI32(), const i2.WasmI32(2), const i2.WasmI32(1));
-  }
-
-  @override
-  void store(int address, i0.Result<void, i9.TypesErrorCode> value) {
-    final wasmAddress = i2.WasmI32.fromInt(address);
-
-    switch (value) {
-      case i0.OkResult(:final value):
-        i0.memory.storeInt8(
-          wasmAddress.toIntUnsigned(),
-          const i2.WasmI32(0),
-          offset: 0,
-        );
-
-      case i0.ErrorResult(:final value):
-        i0.memory.storeInt8(
-          wasmAddress.toIntUnsigned(),
-          const i2.WasmI32(1),
-          offset: 0,
-        );
-        i0.memory.storeInt8(
-          wasmAddress.toIntUnsigned(),
-          value.index.toWasmI32(),
-          offset: 1,
-        );
-    }
-  }
-
-  @override
-  i0.Result<void, i9.TypesErrorCode> load(int address) {
-    final wasmAddress = i2.WasmI32.fromInt(address);
-
-    final tmp0 = i0.memory.loadUint8(wasmAddress.toIntUnsigned(), offset: 0);
-    final i0.Result<void, i9.TypesErrorCode> tmp2;
-    if (tmp0.toBool()) {
-      final tmp1 = i0.memory.loadUint8(wasmAddress.toIntUnsigned(), offset: 1);
-
-      tmp2 = .error(i9.TypesErrorCode.values[tmp1.toIntUnsigned()]);
-    } else {
-      tmp2 = .ok(null);
-    }
-
-    return tmp2;
-  }
-}
-
-@pragma("wasm:import", r"component._import58")
-external i2.WasmI32 _import58(i2.WasmI32 p0);
-
-final class _Imported$22 implements i9.Stdout {
-  const _Imported$22();
-  @override
-  Future<i0.Result<void, i9.TypesErrorCode>> writeViaStream({
-    required Stream<i4.Uint8List> data,
-  }) {
-    final tmp0 = i0.newReadableStream(const _Vtable133(), data).toWasmI32();
-    final tmp1 = _import58(tmp0);
-    final tmp2 = i0.readFuture(const _Vtable139(), tmp1.toIntUnsigned());
-    return tmp2;
   }
 }
 
@@ -2684,8 +2696,124 @@ final class _Vtable142
   }
 }
 
-@pragma("wasm:import", r"component._import64")
-external i2.WasmI32 _import64(i2.WasmI32 p0);
+@pragma("wasm:import", r"component._import60")
+external i2.WasmI32 _import60(i2.WasmI32 p0);
+
+final class _Imported$22 implements i9.Stdout {
+  const _Imported$22();
+  @override
+  Future<i0.Result<void, i9.TypesErrorCode>> writeViaStream({
+    required Stream<i4.Uint8List> data,
+  }) {
+    final tmp0 = i0.newReadableStream(const _Vtable136(), data).toWasmI32();
+    final tmp1 = _import60(tmp0);
+    final tmp2 = i0.readFuture(const _Vtable142(), tmp1.toIntUnsigned());
+    return tmp2;
+  }
+}
+
+@pragma('wasm:import', 'component.future145.new')
+external i2.WasmI64 _futureNew145();
+@pragma('wasm:import', 'component.future145.write')
+external i2.WasmI32 _futureWrite145(i2.WasmI32 future, i2.WasmI32 ptr);
+@pragma('wasm:import', 'component.future145.read')
+external i2.WasmI32 _futureRead145(i2.WasmI32 future, i2.WasmI32 ptr);
+@pragma('wasm:import', 'component.future145.drop-readable')
+external i2.WasmVoid _futureDropReadable145(i2.WasmI32 future);
+@pragma('wasm:import', 'component.future145.drop-writable')
+external i2.WasmVoid _futureDropWritable145(i2.WasmI32 future);
+
+final class _Vtable145
+    implements i0.FutureVtable<i0.Result<void, i9.TypesErrorCode>> {
+  const _Vtable145();
+
+  @override
+  int newFuture() => _futureNew145().toInt();
+
+  @override
+  int read(int future, int buffer) {
+    return _futureRead145(
+      i2.WasmI32.fromInt(future),
+      i2.WasmI32.fromInt(buffer),
+    ).toIntUnsigned();
+  }
+
+  @override
+  int write(int future, int buffer) {
+    return _futureWrite145(
+      i2.WasmI32.fromInt(future),
+      i2.WasmI32.fromInt(buffer),
+    ).toIntUnsigned();
+  }
+
+  @override
+  void dropRead(int future) {
+    _futureDropReadable145(i2.WasmI32.fromInt(future));
+  }
+
+  @override
+  void dropWrite(int future) {
+    _futureDropWritable145(i2.WasmI32.fromInt(future));
+  }
+
+  @override
+  int allocateBuffer() {
+    return i0
+        .mallocAligned(const i2.WasmI32(1), const i2.WasmI32(2))
+        .toIntUnsigned();
+  }
+
+  @override
+  void freeBuffer(int address, {required bool containsValue}) {
+    i0.dartFree(address.toWasmI32(), const i2.WasmI32(2), const i2.WasmI32(1));
+  }
+
+  @override
+  void store(int address, i0.Result<void, i9.TypesErrorCode> value) {
+    final wasmAddress = i2.WasmI32.fromInt(address);
+
+    switch (value) {
+      case i0.OkResult(:final value):
+        i0.memory.storeInt8(
+          wasmAddress.toIntUnsigned(),
+          const i2.WasmI32(0),
+          offset: 0,
+        );
+
+      case i0.ErrorResult(:final value):
+        i0.memory.storeInt8(
+          wasmAddress.toIntUnsigned(),
+          const i2.WasmI32(1),
+          offset: 0,
+        );
+        i0.memory.storeInt8(
+          wasmAddress.toIntUnsigned(),
+          value.index.toWasmI32(),
+          offset: 1,
+        );
+    }
+  }
+
+  @override
+  i0.Result<void, i9.TypesErrorCode> load(int address) {
+    final wasmAddress = i2.WasmI32.fromInt(address);
+
+    final tmp0 = i0.memory.loadUint8(wasmAddress.toIntUnsigned(), offset: 0);
+    final i0.Result<void, i9.TypesErrorCode> tmp2;
+    if (tmp0.toBool()) {
+      final tmp1 = i0.memory.loadUint8(wasmAddress.toIntUnsigned(), offset: 1);
+
+      tmp2 = .error(i9.TypesErrorCode.values[tmp1.toIntUnsigned()]);
+    } else {
+      tmp2 = .ok(null);
+    }
+
+    return tmp2;
+  }
+}
+
+@pragma("wasm:import", r"component._import66")
+external i2.WasmI32 _import66(i2.WasmI32 p0);
 
 final class _Imported$23 implements i9.Stderr {
   const _Imported$23();
@@ -2693,9 +2821,9 @@ final class _Imported$23 implements i9.Stderr {
   Future<i0.Result<void, i9.TypesErrorCode>> writeViaStream({
     required Stream<i4.Uint8List> data,
   }) {
-    final tmp0 = i0.newReadableStream(const _Vtable133(), data).toWasmI32();
-    final tmp1 = _import64(tmp0);
-    final tmp2 = i0.readFuture(const _Vtable142(), tmp1.toIntUnsigned());
+    final tmp0 = i0.newReadableStream(const _Vtable136(), data).toWasmI32();
+    final tmp1 = _import66(tmp0);
+    final tmp2 = i0.readFuture(const _Vtable145(), tmp1.toIntUnsigned());
     return tmp2;
   }
 }
@@ -2708,40 +2836,6 @@ final class _Imported$25 implements i9.TerminalOutput {
   const _Imported$25();
 }
 
-@pragma('wasm:import', r'component._drop$145')
-external i2.WasmVoid _drop$145Raw(i2.WasmI32 handle);
-
-void _drop$145(int handle) {
-  _drop$145Raw(i2.WasmI32.fromInt(handle));
-}
-
-@pragma("wasm:import", r"component._import65")
-external i2.WasmVoid _import65(i2.WasmI32 p0);
-
-final class _Imported$26 implements i9.TerminalStdin {
-  const _Imported$26();
-  @override
-  i0.Option<i0.Owned<i9.TerminalInputTerminalInput>> getTerminalStdin() {
-    var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(8));
-    _import65(tmp0);
-    final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
-    final i0.Option<i0.Owned<i9.TerminalInputTerminalInput>> tmp4;
-    if (tmp1.toBool()) {
-      final tmp2 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 4);
-      final tmp3 = i0.Owned<i9.TerminalInputTerminalInput>(
-        tmp2.toIntUnsigned(),
-        _drop$145,
-      );
-      tmp4 = .some(tmp3);
-    } else {
-      tmp4 = .none;
-    }
-
-    i0.dartFree(tmp0, const i2.WasmI32(8), const i2.WasmI32(4));
-    return tmp4;
-  }
-}
-
 @pragma('wasm:import', r'component._drop$148')
 external i2.WasmVoid _drop$148Raw(i2.WasmI32 handle);
 
@@ -2752,17 +2846,17 @@ void _drop$148(int handle) {
 @pragma("wasm:import", r"component._import67")
 external i2.WasmVoid _import67(i2.WasmI32 p0);
 
-final class _Imported$27 implements i9.TerminalStdout {
-  const _Imported$27();
+final class _Imported$26 implements i9.TerminalStdin {
+  const _Imported$26();
   @override
-  i0.Option<i0.Owned<i9.TerminalOutputTerminalOutput>> getTerminalStdout() {
+  i0.Option<i0.Owned<i9.TerminalInputTerminalInput>> getTerminalStdin() {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(8));
     _import67(tmp0);
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
-    final i0.Option<i0.Owned<i9.TerminalOutputTerminalOutput>> tmp4;
+    final i0.Option<i0.Owned<i9.TerminalInputTerminalInput>> tmp4;
     if (tmp1.toBool()) {
       final tmp2 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 4);
-      final tmp3 = i0.Owned<i9.TerminalOutputTerminalOutput>(
+      final tmp3 = i0.Owned<i9.TerminalInputTerminalInput>(
         tmp2.toIntUnsigned(),
         _drop$148,
       );
@@ -2786,10 +2880,10 @@ void _drop$151(int handle) {
 @pragma("wasm:import", r"component._import69")
 external i2.WasmVoid _import69(i2.WasmI32 p0);
 
-final class _Imported$28 implements i9.TerminalStderr {
-  const _Imported$28();
+final class _Imported$27 implements i9.TerminalStdout {
+  const _Imported$27();
   @override
-  i0.Option<i0.Owned<i9.TerminalOutputTerminalOutput>> getTerminalStderr() {
+  i0.Option<i0.Owned<i9.TerminalOutputTerminalOutput>> getTerminalStdout() {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(8));
     _import69(tmp0);
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
@@ -2810,55 +2904,89 @@ final class _Imported$28 implements i9.TerminalStderr {
   }
 }
 
+@pragma('wasm:import', r'component._drop$154')
+external i2.WasmVoid _drop$154Raw(i2.WasmI32 handle);
+
+void _drop$154(int handle) {
+  _drop$154Raw(i2.WasmI32.fromInt(handle));
+}
+
+@pragma("wasm:import", r"component._import71")
+external i2.WasmVoid _import71(i2.WasmI32 p0);
+
+final class _Imported$28 implements i9.TerminalStderr {
+  const _Imported$28();
+  @override
+  i0.Option<i0.Owned<i9.TerminalOutputTerminalOutput>> getTerminalStderr() {
+    var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(8));
+    _import71(tmp0);
+    final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
+    final i0.Option<i0.Owned<i9.TerminalOutputTerminalOutput>> tmp4;
+    if (tmp1.toBool()) {
+      final tmp2 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 4);
+      final tmp3 = i0.Owned<i9.TerminalOutputTerminalOutput>(
+        tmp2.toIntUnsigned(),
+        _drop$154,
+      );
+      tmp4 = .some(tmp3);
+    } else {
+      tmp4 = .none;
+    }
+
+    i0.dartFree(tmp0, const i2.WasmI32(8), const i2.WasmI32(4));
+    return tmp4;
+  }
+}
+
 final class _Imported$6 implements i10.Types {
   const _Imported$6();
 }
 
-@pragma("wasm:import", r"component._import71")
-external i2.WasmI64 _import71();
-@pragma("wasm:import", r"component._import72")
-external i2.WasmI64 _import72();
 @pragma("wasm:import", r"component._import73")
-external i2.WasmI32 _import73(i2.WasmI64 p0);
+external i2.WasmI64 _import73();
 @pragma("wasm:import", r"component._import74")
-external i2.WasmI32 _import74(i2.WasmI64 p0);
+external i2.WasmI64 _import74();
+@pragma("wasm:import", r"component._import75")
+external i2.WasmI32 _import75(i2.WasmI64 p0);
+@pragma("wasm:import", r"component._import76")
+external i2.WasmI32 _import76(i2.WasmI64 p0);
 
 final class _Imported$7 implements i10.MonotonicClock {
   const _Imported$7();
   @override
   int now() {
-    final tmp0 = _import71();
+    final tmp0 = _import73();
     return tmp0.toInt();
   }
 
   @override
   int getResolution() {
-    final tmp0 = _import72();
+    final tmp0 = _import74();
     return tmp0.toInt();
   }
 
   @override
   Future<void> waitUntil({required int when}) async {
-    await i0.createSubtask(_import73(i2.WasmI64.fromInt(when))).completion;
+    await i0.createSubtask(_import75(i2.WasmI64.fromInt(when))).completion;
   }
 
   @override
   Future<void> waitFor({required int howLong}) async {
-    await i0.createSubtask(_import74(i2.WasmI64.fromInt(howLong))).completion;
+    await i0.createSubtask(_import76(i2.WasmI64.fromInt(howLong))).completion;
   }
 }
 
-@pragma("wasm:import", r"component._import75")
-external i2.WasmVoid _import75(i2.WasmI32 p0);
-@pragma("wasm:import", r"component._import76")
-external i2.WasmI64 _import76();
+@pragma("wasm:import", r"component._import77")
+external i2.WasmVoid _import77(i2.WasmI32 p0);
+@pragma("wasm:import", r"component._import78")
+external i2.WasmI64 _import78();
 
 final class _Imported$8 implements i10.SystemClock {
   const _Imported$8();
   @override
   ({int seconds, int nanoseconds}) now() {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(8), const i2.WasmI32(16));
-    _import75(tmp0);
+    _import77(tmp0);
     final tmp1 = i0.memory.loadInt64(tmp0.toIntUnsigned(), offset: 0);
     final tmp2 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 8);
     final tmp3 = (seconds: tmp1.toInt(), nanoseconds: tmp2.toIntUnsigned());
@@ -2868,32 +2996,32 @@ final class _Imported$8 implements i10.SystemClock {
 
   @override
   int getResolution() {
-    final tmp0 = _import76();
+    final tmp0 = _import78();
     return tmp0.toInt();
   }
 }
 
-@pragma('wasm:import', 'component.stream69.new')
-external i2.WasmI64 _streamNew69();
-@pragma('wasm:import', 'component.stream69.read')
-external i2.WasmI32 _streamRead69(
+@pragma('wasm:import', 'component.stream72.new')
+external i2.WasmI64 _streamNew72();
+@pragma('wasm:import', 'component.stream72.read')
+external i2.WasmI32 _streamRead72(
   i2.WasmI32 stream,
   i2.WasmI32 ptr,
   i2.WasmI32 n,
 );
-@pragma('wasm:import', 'component.stream69.write')
-external i2.WasmI32 _streamWrite69(
+@pragma('wasm:import', 'component.stream72.write')
+external i2.WasmI32 _streamWrite72(
   i2.WasmI32 stream,
   i2.WasmI32 ptr,
   i2.WasmI32 n,
 );
-@pragma('wasm:import', 'component.stream69.drop-readable')
-external i2.WasmVoid _streamDropReadable69(i2.WasmI32 stream);
-@pragma('wasm:import', 'component.stream69.drop-writable')
-external i2.WasmVoid _streamDropWritable69(i2.WasmI32 stream);
+@pragma('wasm:import', 'component.stream72.drop-readable')
+external i2.WasmVoid _streamDropReadable72(i2.WasmI32 stream);
+@pragma('wasm:import', 'component.stream72.drop-writable')
+external i2.WasmVoid _streamDropWritable72(i2.WasmI32 stream);
 
-final class _Vtable69 implements i0.StreamVtable<i4.Uint8List> {
-  const _Vtable69();
+final class _Vtable72 implements i0.StreamVtable<i4.Uint8List> {
+  const _Vtable72();
 
   @override
   int get elementSize => 1;
@@ -2939,20 +3067,20 @@ final class _Vtable69 implements i0.StreamVtable<i4.Uint8List> {
   }
 
   @override
-  int newStream() => _streamNew69().toInt();
+  int newStream() => _streamNew72().toInt();
   @override
   void dropReadable(int stream) {
-    _streamDropReadable69(i2.WasmI32.fromInt(stream));
+    _streamDropReadable72(i2.WasmI32.fromInt(stream));
   }
 
   @override
   void dropWritable(int stream) {
-    _streamDropWritable69(i2.WasmI32.fromInt(stream));
+    _streamDropWritable72(i2.WasmI32.fromInt(stream));
   }
 
   @override
   int read(int stream, int ptr, int n) {
-    return _streamRead69(
+    return _streamRead72(
       i2.WasmI32.fromInt(stream),
       i2.WasmI32.fromInt(ptr),
       i2.WasmI32.fromInt(n),
@@ -2961,7 +3089,7 @@ final class _Vtable69 implements i0.StreamVtable<i4.Uint8List> {
 
   @override
   int write(int stream, int ptr, int n) {
-    return _streamWrite69(
+    return _streamWrite72(
       i2.WasmI32.fromInt(stream),
       i2.WasmI32.fromInt(ptr),
       i2.WasmI32.fromInt(n),
@@ -2969,27 +3097,27 @@ final class _Vtable69 implements i0.StreamVtable<i4.Uint8List> {
   }
 }
 
-@pragma('wasm:import', 'component.future71.new')
-external i2.WasmI64 _futureNew71();
-@pragma('wasm:import', 'component.future71.write')
-external i2.WasmI32 _futureWrite71(i2.WasmI32 future, i2.WasmI32 ptr);
-@pragma('wasm:import', 'component.future71.read')
-external i2.WasmI32 _futureRead71(i2.WasmI32 future, i2.WasmI32 ptr);
-@pragma('wasm:import', 'component.future71.drop-readable')
-external i2.WasmVoid _futureDropReadable71(i2.WasmI32 future);
-@pragma('wasm:import', 'component.future71.drop-writable')
-external i2.WasmVoid _futureDropWritable71(i2.WasmI32 future);
+@pragma('wasm:import', 'component.future74.new')
+external i2.WasmI64 _futureNew74();
+@pragma('wasm:import', 'component.future74.write')
+external i2.WasmI32 _futureWrite74(i2.WasmI32 future, i2.WasmI32 ptr);
+@pragma('wasm:import', 'component.future74.read')
+external i2.WasmI32 _futureRead74(i2.WasmI32 future, i2.WasmI32 ptr);
+@pragma('wasm:import', 'component.future74.drop-readable')
+external i2.WasmVoid _futureDropReadable74(i2.WasmI32 future);
+@pragma('wasm:import', 'component.future74.drop-writable')
+external i2.WasmVoid _futureDropWritable74(i2.WasmI32 future);
 
-final class _Vtable71
+final class _Vtable74
     implements i0.FutureVtable<i0.Result<void, i11.TypesErrorCode>> {
-  const _Vtable71();
+  const _Vtable74();
 
   @override
-  int newFuture() => _futureNew71().toInt();
+  int newFuture() => _futureNew74().toInt();
 
   @override
   int read(int future, int buffer) {
-    return _futureRead71(
+    return _futureRead74(
       i2.WasmI32.fromInt(future),
       i2.WasmI32.fromInt(buffer),
     ).toIntUnsigned();
@@ -2997,7 +3125,7 @@ final class _Vtable71
 
   @override
   int write(int future, int buffer) {
-    return _futureWrite71(
+    return _futureWrite74(
       i2.WasmI32.fromInt(future),
       i2.WasmI32.fromInt(buffer),
     ).toIntUnsigned();
@@ -3005,12 +3133,12 @@ final class _Vtable71
 
   @override
   void dropRead(int future) {
-    _futureDropReadable71(i2.WasmI32.fromInt(future));
+    _futureDropReadable74(i2.WasmI32.fromInt(future));
   }
 
   @override
   void dropWrite(int future) {
-    _futureDropWritable71(i2.WasmI32.fromInt(future));
+    _futureDropWritable74(i2.WasmI32.fromInt(future));
   }
 
   @override
@@ -3553,29 +3681,29 @@ final class _Vtable71
   }
 }
 
-@pragma('wasm:import', 'component.stream75.new')
-external i2.WasmI64 _streamNew75();
-@pragma('wasm:import', 'component.stream75.read')
-external i2.WasmI32 _streamRead75(
+@pragma('wasm:import', 'component.stream78.new')
+external i2.WasmI64 _streamNew78();
+@pragma('wasm:import', 'component.stream78.read')
+external i2.WasmI32 _streamRead78(
   i2.WasmI32 stream,
   i2.WasmI32 ptr,
   i2.WasmI32 n,
 );
-@pragma('wasm:import', 'component.stream75.write')
-external i2.WasmI32 _streamWrite75(
+@pragma('wasm:import', 'component.stream78.write')
+external i2.WasmI32 _streamWrite78(
   i2.WasmI32 stream,
   i2.WasmI32 ptr,
   i2.WasmI32 n,
 );
-@pragma('wasm:import', 'component.stream75.drop-readable')
-external i2.WasmVoid _streamDropReadable75(i2.WasmI32 stream);
-@pragma('wasm:import', 'component.stream75.drop-writable')
-external i2.WasmVoid _streamDropWritable75(i2.WasmI32 stream);
+@pragma('wasm:import', 'component.stream78.drop-readable')
+external i2.WasmVoid _streamDropReadable78(i2.WasmI32 stream);
+@pragma('wasm:import', 'component.stream78.drop-writable')
+external i2.WasmVoid _streamDropWritable78(i2.WasmI32 stream);
 
-final class _Vtable75
+final class _Vtable78
     implements
         i0.StreamVtable<List<({i11.TypesDescriptorType type, String name})>> {
-  const _Vtable75();
+  const _Vtable78();
 
   @override
   int get elementSize => 24;
@@ -3782,20 +3910,20 @@ final class _Vtable75
   }
 
   @override
-  int newStream() => _streamNew75().toInt();
+  int newStream() => _streamNew78().toInt();
   @override
   void dropReadable(int stream) {
-    _streamDropReadable75(i2.WasmI32.fromInt(stream));
+    _streamDropReadable78(i2.WasmI32.fromInt(stream));
   }
 
   @override
   void dropWritable(int stream) {
-    _streamDropWritable75(i2.WasmI32.fromInt(stream));
+    _streamDropWritable78(i2.WasmI32.fromInt(stream));
   }
 
   @override
   int read(int stream, int ptr, int n) {
-    return _streamRead75(
+    return _streamRead78(
       i2.WasmI32.fromInt(stream),
       i2.WasmI32.fromInt(ptr),
       i2.WasmI32.fromInt(n),
@@ -3804,7 +3932,7 @@ final class _Vtable75
 
   @override
   int write(int stream, int ptr, int n) {
-    return _streamWrite75(
+    return _streamWrite78(
       i2.WasmI32.fromInt(stream),
       i2.WasmI32.fromInt(ptr),
       i2.WasmI32.fromInt(n),
@@ -3812,41 +3940,32 @@ final class _Vtable75
   }
 }
 
-@pragma("wasm:import", r"component._import92")
-external i2.WasmVoid _import92(i2.WasmI32 p0, i2.WasmI64 p1, i2.WasmI32 p2);
-@pragma("wasm:import", r"component._import93")
-external i2.WasmI32 _import93(i2.WasmI32 p0, i2.WasmI32 p1, i2.WasmI64 p2);
 @pragma("wasm:import", r"component._import94")
-external i2.WasmI32 _import94(i2.WasmI32 p0, i2.WasmI32 p1);
+external i2.WasmVoid _import94(i2.WasmI32 p0, i2.WasmI64 p1, i2.WasmI32 p2);
 @pragma("wasm:import", r"component._import95")
-external i2.WasmI32 _import95(
+external i2.WasmI32 _import95(i2.WasmI32 p0, i2.WasmI32 p1, i2.WasmI64 p2);
+@pragma("wasm:import", r"component._import96")
+external i2.WasmI32 _import96(i2.WasmI32 p0, i2.WasmI32 p1);
+@pragma("wasm:import", r"component._import97")
+external i2.WasmI32 _import97(
   i2.WasmI32 p0,
   i2.WasmI64 p1,
   i2.WasmI64 p2,
   i2.WasmI32 p3,
   i2.WasmI32 p4,
 );
-@pragma("wasm:import", r"component._import96")
-external i2.WasmI32 _import96(i2.WasmI32 p0, i2.WasmI32 p1);
-@pragma("wasm:import", r"component._import97")
-external i2.WasmI32 _import97(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import98")
 external i2.WasmI32 _import98(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import99")
-external i2.WasmI32 _import99(i2.WasmI32 p0, i2.WasmI64 p1, i2.WasmI32 p2);
+external i2.WasmI32 _import99(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import100")
 external i2.WasmI32 _import100(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import101")
-external i2.WasmVoid _import101(i2.WasmI32 p0, i2.WasmI32 p1);
+external i2.WasmI32 _import101(i2.WasmI32 p0, i2.WasmI64 p1, i2.WasmI32 p2);
 @pragma("wasm:import", r"component._import102")
 external i2.WasmI32 _import102(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import103")
-external i2.WasmI32 _import103(
-  i2.WasmI32 p0,
-  i2.WasmI32 p1,
-  i2.WasmI32 p2,
-  i2.WasmI32 p3,
-);
+external i2.WasmVoid _import103(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import104")
 external i2.WasmI32 _import104(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import105")
@@ -3855,53 +3974,62 @@ external i2.WasmI32 _import105(
   i2.WasmI32 p1,
   i2.WasmI32 p2,
   i2.WasmI32 p3,
-  i2.WasmI32 p4,
 );
 @pragma("wasm:import", r"component._import106")
 external i2.WasmI32 _import106(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import107")
-external i2.WasmI32 _import107(i2.WasmI32 p0, i2.WasmI32 p1);
-
-@pragma('wasm:import', r'component._drop$67')
-external i2.WasmVoid _drop$67Raw(i2.WasmI32 handle);
-
-void _drop$67(int handle) {
-  _drop$67Raw(i2.WasmI32.fromInt(handle));
-}
-
+external i2.WasmI32 _import107(
+  i2.WasmI32 p0,
+  i2.WasmI32 p1,
+  i2.WasmI32 p2,
+  i2.WasmI32 p3,
+  i2.WasmI32 p4,
+);
 @pragma("wasm:import", r"component._import108")
 external i2.WasmI32 _import108(i2.WasmI32 p0, i2.WasmI32 p1);
+@pragma("wasm:import", r"component._import109")
+external i2.WasmI32 _import109(i2.WasmI32 p0, i2.WasmI32 p1);
+
+@pragma('wasm:import', r'component._drop$70')
+external i2.WasmVoid _drop$70Raw(i2.WasmI32 handle);
+
+void _drop$70(int handle) {
+  _drop$70Raw(i2.WasmI32.fromInt(handle));
+}
+
 @pragma("wasm:import", r"component._import110")
-external i2.WasmI32 _import110(
-  i2.WasmI32 p0,
-  i2.WasmI32 p1,
-  i2.WasmI32 p2,
-  i2.WasmI32 p3,
-);
-@pragma("wasm:import", r"component._import111")
-external i2.WasmI32 _import111(
-  i2.WasmI32 p0,
-  i2.WasmI32 p1,
-  i2.WasmI32 p2,
-  i2.WasmI32 p3,
-);
+external i2.WasmI32 _import110(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import112")
-external i2.WasmI32 _import112(i2.WasmI32 p0, i2.WasmI32 p1);
-@pragma("wasm:import", r"component._import113")
-external i2.WasmI32 _import113(i2.WasmI32 p0, i2.WasmI32 p1);
-@pragma("wasm:import", r"component._import114")
-external i2.WasmI32 _import114(
+external i2.WasmI32 _import112(
   i2.WasmI32 p0,
   i2.WasmI32 p1,
   i2.WasmI32 p2,
   i2.WasmI32 p3,
 );
+@pragma("wasm:import", r"component._import113")
+external i2.WasmI32 _import113(
+  i2.WasmI32 p0,
+  i2.WasmI32 p1,
+  i2.WasmI32 p2,
+  i2.WasmI32 p3,
+);
+@pragma("wasm:import", r"component._import114")
+external i2.WasmI32 _import114(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import115")
-external i2.WasmI32 _import115(i2.WasmI32 p0, i2.WasmI32 p1, i2.WasmI32 p2);
+external i2.WasmI32 _import115(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import116")
-external i2.WasmI32 _import116(i2.WasmI32 p0, i2.WasmI32 p1);
+external i2.WasmI32 _import116(
+  i2.WasmI32 p0,
+  i2.WasmI32 p1,
+  i2.WasmI32 p2,
+  i2.WasmI32 p3,
+);
 @pragma("wasm:import", r"component._import117")
-external i2.WasmI32 _import117(
+external i2.WasmI32 _import117(i2.WasmI32 p0, i2.WasmI32 p1, i2.WasmI32 p2);
+@pragma("wasm:import", r"component._import118")
+external i2.WasmI32 _import118(i2.WasmI32 p0, i2.WasmI32 p1);
+@pragma("wasm:import", r"component._import119")
+external i2.WasmI32 _import119(
   i2.WasmI32 p0,
   i2.WasmI32 p1,
   i2.WasmI32 p2,
@@ -3918,15 +4046,15 @@ final class _Imported$10 implements i11.Types {
     required int offset,
   }) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(8));
-    _import92(
+    _import94(
       i2.WasmI32.fromInt(self.handle),
       i2.WasmI64.fromInt(offset),
       tmp0,
     );
     final tmp1 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 0);
-    final tmp2 = i0.ReadableStream(tmp1.toIntUnsigned(), const _Vtable69());
+    final tmp2 = i0.ReadableStream(tmp1.toIntUnsigned(), const _Vtable72());
     final tmp3 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 4);
-    final tmp4 = i0.readFuture(const _Vtable71(), tmp3.toIntUnsigned());
+    final tmp4 = i0.readFuture(const _Vtable74(), tmp3.toIntUnsigned());
     final tmp5 = (tmp2, tmp4);
     i0.dartFree(tmp0, const i2.WasmI32(8), const i2.WasmI32(4));
     return tmp5;
@@ -3938,13 +4066,13 @@ final class _Imported$10 implements i11.Types {
     required Stream<i4.Uint8List> data,
     required int offset,
   }) {
-    final tmp0 = i0.newReadableStream(const _Vtable69(), data).toWasmI32();
-    final tmp1 = _import93(
+    final tmp0 = i0.newReadableStream(const _Vtable72(), data).toWasmI32();
+    final tmp1 = _import95(
       i2.WasmI32.fromInt(self.handle),
       tmp0,
       i2.WasmI64.fromInt(offset),
     );
-    final tmp2 = i0.readFuture(const _Vtable71(), tmp1.toIntUnsigned());
+    final tmp2 = i0.readFuture(const _Vtable74(), tmp1.toIntUnsigned());
     return tmp2;
   }
 
@@ -3953,9 +4081,9 @@ final class _Imported$10 implements i11.Types {
     required i0.Borrowed<i11.TypesDescriptor> self,
     required Stream<i4.Uint8List> data,
   }) {
-    final tmp0 = i0.newReadableStream(const _Vtable69(), data).toWasmI32();
-    final tmp1 = _import94(i2.WasmI32.fromInt(self.handle), tmp0);
-    final tmp2 = i0.readFuture(const _Vtable71(), tmp1.toIntUnsigned());
+    final tmp0 = i0.newReadableStream(const _Vtable72(), data).toWasmI32();
+    final tmp1 = _import96(i2.WasmI32.fromInt(self.handle), tmp0);
+    final tmp2 = i0.readFuture(const _Vtable74(), tmp1.toIntUnsigned());
     return tmp2;
   }
 
@@ -3969,7 +4097,7 @@ final class _Imported$10 implements i11.Types {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
     await i0
         .createSubtask(
-          _import95(
+          _import97(
             i2.WasmI32.fromInt(self.handle),
             i2.WasmI64.fromInt(offset),
             i2.WasmI64.fromInt(length),
@@ -4089,7 +4217,7 @@ final class _Imported$10 implements i11.Types {
   }) async {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
     await i0
-        .createSubtask(_import96(i2.WasmI32.fromInt(self.handle), tmp0))
+        .createSubtask(_import98(i2.WasmI32.fromInt(self.handle), tmp0))
         .completion;
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
     final i0.Result<void, i11.TypesErrorCode> tmp8;
@@ -4203,7 +4331,7 @@ final class _Imported$10 implements i11.Types {
   }) async {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
     await i0
-        .createSubtask(_import97(i2.WasmI32.fromInt(self.handle), tmp0))
+        .createSubtask(_import99(i2.WasmI32.fromInt(self.handle), tmp0))
         .completion;
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
     final i0.Result<i11.TypesDescriptorFlags, i11.TypesErrorCode> tmp10;
@@ -4320,7 +4448,7 @@ final class _Imported$10 implements i11.Types {
   }) async {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
     await i0
-        .createSubtask(_import98(i2.WasmI32.fromInt(self.handle), tmp0))
+        .createSubtask(_import100(i2.WasmI32.fromInt(self.handle), tmp0))
         .completion;
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
     final i0.Result<i11.TypesDescriptorType, i11.TypesErrorCode> tmp14;
@@ -4470,7 +4598,7 @@ final class _Imported$10 implements i11.Types {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
     await i0
         .createSubtask(
-          _import99(
+          _import101(
             i2.WasmI32.fromInt(self.handle),
             i2.WasmI64.fromInt(size),
             tmp0,
@@ -4659,7 +4787,7 @@ final class _Imported$10 implements i11.Types {
         );
     }
     var tmp1 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    await i0.createSubtask(_import100(tmp0, tmp1)).completion;
+    await i0.createSubtask(_import102(tmp0, tmp1)).completion;
     final tmp2 = i0.memory.loadUint8(tmp1.toIntUnsigned(), offset: 0);
     final i0.Result<void, i11.TypesErrorCode> tmp9;
     if (tmp2.toBool()) {
@@ -4775,11 +4903,11 @@ final class _Imported$10 implements i11.Types {
     required i0.Borrowed<i11.TypesDescriptor> self,
   }) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(8));
-    _import101(i2.WasmI32.fromInt(self.handle), tmp0);
+    _import103(i2.WasmI32.fromInt(self.handle), tmp0);
     final tmp1 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 0);
-    final tmp2 = i0.ReadableStream(tmp1.toIntUnsigned(), const _Vtable75());
+    final tmp2 = i0.ReadableStream(tmp1.toIntUnsigned(), const _Vtable78());
     final tmp3 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 4);
-    final tmp4 = i0.readFuture(const _Vtable71(), tmp3.toIntUnsigned());
+    final tmp4 = i0.readFuture(const _Vtable74(), tmp3.toIntUnsigned());
     final tmp5 = (tmp2, tmp4);
     i0.dartFree(tmp0, const i2.WasmI32(8), const i2.WasmI32(4));
     return tmp5;
@@ -4791,7 +4919,7 @@ final class _Imported$10 implements i11.Types {
   }) async {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
     await i0
-        .createSubtask(_import102(i2.WasmI32.fromInt(self.handle), tmp0))
+        .createSubtask(_import104(i2.WasmI32.fromInt(self.handle), tmp0))
         .completion;
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
     final i0.Result<void, i11.TypesErrorCode> tmp8;
@@ -4908,7 +5036,7 @@ final class _Imported$10 implements i11.Types {
     var tmp1 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
     await i0
         .createSubtask(
-          _import103(
+          _import105(
             i2.WasmI32.fromInt(self.handle),
             tmp0.ptr,
             tmp0.packedLength,
@@ -5038,7 +5166,7 @@ final class _Imported$10 implements i11.Types {
   methodDescriptorStat({required i0.Borrowed<i11.TypesDescriptor> self}) async {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(8), const i2.WasmI32(112));
     await i0
-        .createSubtask(_import104(i2.WasmI32.fromInt(self.handle), tmp0))
+        .createSubtask(_import106(i2.WasmI32.fromInt(self.handle), tmp0))
         .completion;
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
     final i0.Result<
@@ -5269,7 +5397,7 @@ final class _Imported$10 implements i11.Types {
     var tmp1 = i0.mallocAligned(const i2.WasmI32(8), const i2.WasmI32(112));
     await i0
         .createSubtask(
-          _import105(
+          _import107(
             i2.WasmI32.fromInt(self.handle),
             pathFlags.toWasmI32(),
             tmp0.ptr,
@@ -5579,7 +5707,7 @@ final class _Imported$10 implements i11.Types {
         );
     }
     var tmp2 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    await i0.createSubtask(_import106(tmp0, tmp2)).completion;
+    await i0.createSubtask(_import108(tmp0, tmp2)).completion;
     final tmp3 = i0.memory.loadUint8(tmp2.toIntUnsigned(), offset: 0);
     final i0.Result<void, i11.TypesErrorCode> tmp10;
     if (tmp3.toBool()) {
@@ -5733,7 +5861,7 @@ final class _Imported$10 implements i11.Types {
       offset: 0,
     );
     var tmp3 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    await i0.createSubtask(_import107(tmp0, tmp3)).completion;
+    await i0.createSubtask(_import109(tmp0, tmp3)).completion;
     final tmp4 = i0.memory.loadUint8(tmp3.toIntUnsigned(), offset: 0);
     final i0.Result<void, i11.TypesErrorCode> tmp11;
     if (tmp4.toBool()) {
@@ -5882,7 +6010,7 @@ final class _Imported$10 implements i11.Types {
       offset: 0,
     );
     var tmp2 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    await i0.createSubtask(_import108(tmp0, tmp2)).completion;
+    await i0.createSubtask(_import110(tmp0, tmp2)).completion;
     final tmp3 = i0.memory.loadUint8(tmp2.toIntUnsigned(), offset: 0);
     final i0.Result<i0.Owned<i11.TypesDescriptor>, i11.TypesErrorCode> tmp12;
     if (tmp3.toBool()) {
@@ -5984,7 +6112,7 @@ final class _Imported$10 implements i11.Types {
       final tmp4 = i0.memory.loadInt32(tmp2.toIntUnsigned(), offset: 4);
       final tmp5 = i0.Owned<i11.TypesDescriptor>(
         tmp4.toIntUnsigned(),
-        _drop$67,
+        _drop$70,
       );
       tmp12 = .ok(tmp5);
     }
@@ -6003,7 +6131,7 @@ final class _Imported$10 implements i11.Types {
     var tmp1 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
     await i0
         .createSubtask(
-          _import110(
+          _import112(
             i2.WasmI32.fromInt(self.handle),
             tmp0.ptr,
             tmp0.packedLength,
@@ -6129,7 +6257,7 @@ final class _Imported$10 implements i11.Types {
     var tmp1 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
     await i0
         .createSubtask(
-          _import111(
+          _import113(
             i2.WasmI32.fromInt(self.handle),
             tmp0.ptr,
             tmp0.packedLength,
@@ -6283,7 +6411,7 @@ final class _Imported$10 implements i11.Types {
       offset: 0,
     );
     var tmp3 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    await i0.createSubtask(_import112(tmp0, tmp3)).completion;
+    await i0.createSubtask(_import114(tmp0, tmp3)).completion;
     final tmp4 = i0.memory.loadUint8(tmp3.toIntUnsigned(), offset: 0);
     final i0.Result<void, i11.TypesErrorCode> tmp11;
     if (tmp4.toBool()) {
@@ -6425,7 +6553,7 @@ final class _Imported$10 implements i11.Types {
       offset: 0,
     );
     var tmp3 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    await i0.createSubtask(_import113(tmp0, tmp3)).completion;
+    await i0.createSubtask(_import115(tmp0, tmp3)).completion;
     final tmp4 = i0.memory.loadUint8(tmp3.toIntUnsigned(), offset: 0);
     final i0.Result<void, i11.TypesErrorCode> tmp11;
     if (tmp4.toBool()) {
@@ -6541,7 +6669,7 @@ final class _Imported$10 implements i11.Types {
     var tmp1 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
     await i0
         .createSubtask(
-          _import114(
+          _import116(
             i2.WasmI32.fromInt(self.handle),
             tmp0.ptr,
             tmp0.packedLength,
@@ -6662,7 +6790,7 @@ final class _Imported$10 implements i11.Types {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(1), const i2.WasmI32(1));
     await i0
         .createSubtask(
-          _import115(
+          _import117(
             i2.WasmI32.fromInt(self.handle),
             i2.WasmI32.fromInt(other.handle),
             tmp0,
@@ -6681,7 +6809,7 @@ final class _Imported$10 implements i11.Types {
   }) async {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(8), const i2.WasmI32(24));
     await i0
-        .createSubtask(_import116(i2.WasmI32.fromInt(self.handle), tmp0))
+        .createSubtask(_import118(i2.WasmI32.fromInt(self.handle), tmp0))
         .completion;
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
     final i0.Result<({int lower, int upper}), i11.TypesErrorCode> tmp11;
@@ -6803,7 +6931,7 @@ final class _Imported$10 implements i11.Types {
     var tmp1 = i0.mallocAligned(const i2.WasmI32(8), const i2.WasmI32(24));
     await i0
         .createSubtask(
-          _import117(
+          _import119(
             i2.WasmI32.fromInt(self.handle),
             pathFlags.toWasmI32(),
             tmp0.ptr,
@@ -6922,22 +7050,22 @@ final class _Imported$10 implements i11.Types {
   }
 }
 
-@pragma('wasm:import', r'component._drop$82')
-external i2.WasmVoid _drop$82Raw(i2.WasmI32 handle);
+@pragma('wasm:import', r'component._drop$85')
+external i2.WasmVoid _drop$85Raw(i2.WasmI32 handle);
 
-void _drop$82(int handle) {
-  _drop$82Raw(i2.WasmI32.fromInt(handle));
+void _drop$85(int handle) {
+  _drop$85Raw(i2.WasmI32.fromInt(handle));
 }
 
-@pragma("wasm:import", r"component._import118")
-external i2.WasmVoid _import118(i2.WasmI32 p0);
+@pragma("wasm:import", r"component._import120")
+external i2.WasmVoid _import120(i2.WasmI32 p0);
 
 final class _Imported$11 implements i11.Preopens {
   const _Imported$11();
   @override
   List<(i0.Owned<i11.TypesDescriptor>, String)> getDirectories() {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(8));
-    _import118(tmp0);
+    _import120(tmp0);
     final tmp1 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 0);
     final tmp2 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 4);
 
@@ -6947,7 +7075,7 @@ final class _Imported$11 implements i11.Preopens {
       final tmp3 = i0.memory.loadInt32(elementPtr.toIntUnsigned(), offset: 0);
       final tmp4 = i0.Owned<i11.TypesDescriptor>(
         tmp3.toIntUnsigned(),
-        _drop$82,
+        _drop$85,
       );
       final tmp5 = i0.memory.loadInt32(elementPtr.toIntUnsigned(), offset: 4);
       final tmp6 = i0.memory.loadInt32(elementPtr.toIntUnsigned(), offset: 8);
@@ -6961,35 +7089,35 @@ final class _Imported$11 implements i11.Preopens {
   }
 }
 
-@pragma('wasm:import', r'component._drop$96')
-external i2.WasmVoid _drop$96Raw(i2.WasmI32 handle);
+@pragma('wasm:import', r'component._drop$99')
+external i2.WasmVoid _drop$99Raw(i2.WasmI32 handle);
 
-void _drop$96(int handle) {
-  _drop$96Raw(i2.WasmI32.fromInt(handle));
+void _drop$99(int handle) {
+  _drop$99Raw(i2.WasmI32.fromInt(handle));
 }
 
-@pragma('wasm:import', 'component.stream102.new')
-external i2.WasmI64 _streamNew102();
-@pragma('wasm:import', 'component.stream102.read')
-external i2.WasmI32 _streamRead102(
+@pragma('wasm:import', 'component.stream105.new')
+external i2.WasmI64 _streamNew105();
+@pragma('wasm:import', 'component.stream105.read')
+external i2.WasmI32 _streamRead105(
   i2.WasmI32 stream,
   i2.WasmI32 ptr,
   i2.WasmI32 n,
 );
-@pragma('wasm:import', 'component.stream102.write')
-external i2.WasmI32 _streamWrite102(
+@pragma('wasm:import', 'component.stream105.write')
+external i2.WasmI32 _streamWrite105(
   i2.WasmI32 stream,
   i2.WasmI32 ptr,
   i2.WasmI32 n,
 );
-@pragma('wasm:import', 'component.stream102.drop-readable')
-external i2.WasmVoid _streamDropReadable102(i2.WasmI32 stream);
-@pragma('wasm:import', 'component.stream102.drop-writable')
-external i2.WasmVoid _streamDropWritable102(i2.WasmI32 stream);
+@pragma('wasm:import', 'component.stream105.drop-readable')
+external i2.WasmVoid _streamDropReadable105(i2.WasmI32 stream);
+@pragma('wasm:import', 'component.stream105.drop-writable')
+external i2.WasmVoid _streamDropWritable105(i2.WasmI32 stream);
 
-final class _Vtable102
+final class _Vtable105
     implements i0.StreamVtable<List<i0.Owned<i12.TypesTcpSocket>>> {
-  const _Vtable102();
+  const _Vtable105();
 
   @override
   int get elementSize => 4;
@@ -7005,7 +7133,7 @@ final class _Vtable102
     for (var i = start; i < end; i++) {
       final ptr = i2.WasmI32.fromInt(address + i * 4);
       final tmp0 = i0.memory.loadInt32(ptr.toIntUnsigned(), offset: 0);
-      final tmp1 = i0.Owned<i12.TypesTcpSocket>(tmp0.toIntUnsigned(), _drop$96);
+      final tmp1 = i0.Owned<i12.TypesTcpSocket>(tmp0.toIntUnsigned(), _drop$99);
       tmp1.drop();
     }
 
@@ -7034,26 +7162,26 @@ final class _Vtable102
     return List.generate(count, (i) {
       final ptr = i2.WasmI32.fromInt(address + i * 4);
       final tmp0 = i0.memory.loadInt32(ptr.toIntUnsigned(), offset: 0);
-      final tmp1 = i0.Owned<i12.TypesTcpSocket>(tmp0.toIntUnsigned(), _drop$96);
+      final tmp1 = i0.Owned<i12.TypesTcpSocket>(tmp0.toIntUnsigned(), _drop$99);
       return tmp1;
     });
   }
 
   @override
-  int newStream() => _streamNew102().toInt();
+  int newStream() => _streamNew105().toInt();
   @override
   void dropReadable(int stream) {
-    _streamDropReadable102(i2.WasmI32.fromInt(stream));
+    _streamDropReadable105(i2.WasmI32.fromInt(stream));
   }
 
   @override
   void dropWritable(int stream) {
-    _streamDropWritable102(i2.WasmI32.fromInt(stream));
+    _streamDropWritable105(i2.WasmI32.fromInt(stream));
   }
 
   @override
   int read(int stream, int ptr, int n) {
-    return _streamRead102(
+    return _streamRead105(
       i2.WasmI32.fromInt(stream),
       i2.WasmI32.fromInt(ptr),
       i2.WasmI32.fromInt(n),
@@ -7062,7 +7190,7 @@ final class _Vtable102
 
   @override
   int write(int stream, int ptr, int n) {
-    return _streamWrite102(
+    return _streamWrite105(
       i2.WasmI32.fromInt(stream),
       i2.WasmI32.fromInt(ptr),
       i2.WasmI32.fromInt(n),
@@ -7070,27 +7198,27 @@ final class _Vtable102
   }
 }
 
-@pragma('wasm:import', 'component.stream104.new')
-external i2.WasmI64 _streamNew104();
-@pragma('wasm:import', 'component.stream104.read')
-external i2.WasmI32 _streamRead104(
+@pragma('wasm:import', 'component.stream107.new')
+external i2.WasmI64 _streamNew107();
+@pragma('wasm:import', 'component.stream107.read')
+external i2.WasmI32 _streamRead107(
   i2.WasmI32 stream,
   i2.WasmI32 ptr,
   i2.WasmI32 n,
 );
-@pragma('wasm:import', 'component.stream104.write')
-external i2.WasmI32 _streamWrite104(
+@pragma('wasm:import', 'component.stream107.write')
+external i2.WasmI32 _streamWrite107(
   i2.WasmI32 stream,
   i2.WasmI32 ptr,
   i2.WasmI32 n,
 );
-@pragma('wasm:import', 'component.stream104.drop-readable')
-external i2.WasmVoid _streamDropReadable104(i2.WasmI32 stream);
-@pragma('wasm:import', 'component.stream104.drop-writable')
-external i2.WasmVoid _streamDropWritable104(i2.WasmI32 stream);
+@pragma('wasm:import', 'component.stream107.drop-readable')
+external i2.WasmVoid _streamDropReadable107(i2.WasmI32 stream);
+@pragma('wasm:import', 'component.stream107.drop-writable')
+external i2.WasmVoid _streamDropWritable107(i2.WasmI32 stream);
 
-final class _Vtable104 implements i0.StreamVtable<i4.Uint8List> {
-  const _Vtable104();
+final class _Vtable107 implements i0.StreamVtable<i4.Uint8List> {
+  const _Vtable107();
 
   @override
   int get elementSize => 1;
@@ -7136,20 +7264,20 @@ final class _Vtable104 implements i0.StreamVtable<i4.Uint8List> {
   }
 
   @override
-  int newStream() => _streamNew104().toInt();
+  int newStream() => _streamNew107().toInt();
   @override
   void dropReadable(int stream) {
-    _streamDropReadable104(i2.WasmI32.fromInt(stream));
+    _streamDropReadable107(i2.WasmI32.fromInt(stream));
   }
 
   @override
   void dropWritable(int stream) {
-    _streamDropWritable104(i2.WasmI32.fromInt(stream));
+    _streamDropWritable107(i2.WasmI32.fromInt(stream));
   }
 
   @override
   int read(int stream, int ptr, int n) {
-    return _streamRead104(
+    return _streamRead107(
       i2.WasmI32.fromInt(stream),
       i2.WasmI32.fromInt(ptr),
       i2.WasmI32.fromInt(n),
@@ -7158,7 +7286,7 @@ final class _Vtable104 implements i0.StreamVtable<i4.Uint8List> {
 
   @override
   int write(int stream, int ptr, int n) {
-    return _streamWrite104(
+    return _streamWrite107(
       i2.WasmI32.fromInt(stream),
       i2.WasmI32.fromInt(ptr),
       i2.WasmI32.fromInt(n),
@@ -7166,27 +7294,27 @@ final class _Vtable104 implements i0.StreamVtable<i4.Uint8List> {
   }
 }
 
-@pragma('wasm:import', 'component.future105.new')
-external i2.WasmI64 _futureNew105();
-@pragma('wasm:import', 'component.future105.write')
-external i2.WasmI32 _futureWrite105(i2.WasmI32 future, i2.WasmI32 ptr);
-@pragma('wasm:import', 'component.future105.read')
-external i2.WasmI32 _futureRead105(i2.WasmI32 future, i2.WasmI32 ptr);
-@pragma('wasm:import', 'component.future105.drop-readable')
-external i2.WasmVoid _futureDropReadable105(i2.WasmI32 future);
-@pragma('wasm:import', 'component.future105.drop-writable')
-external i2.WasmVoid _futureDropWritable105(i2.WasmI32 future);
+@pragma('wasm:import', 'component.future108.new')
+external i2.WasmI64 _futureNew108();
+@pragma('wasm:import', 'component.future108.write')
+external i2.WasmI32 _futureWrite108(i2.WasmI32 future, i2.WasmI32 ptr);
+@pragma('wasm:import', 'component.future108.read')
+external i2.WasmI32 _futureRead108(i2.WasmI32 future, i2.WasmI32 ptr);
+@pragma('wasm:import', 'component.future108.drop-readable')
+external i2.WasmVoid _futureDropReadable108(i2.WasmI32 future);
+@pragma('wasm:import', 'component.future108.drop-writable')
+external i2.WasmVoid _futureDropWritable108(i2.WasmI32 future);
 
-final class _Vtable105
+final class _Vtable108
     implements i0.FutureVtable<i0.Result<void, i12.TypesErrorCode>> {
-  const _Vtable105();
+  const _Vtable108();
 
   @override
-  int newFuture() => _futureNew105().toInt();
+  int newFuture() => _futureNew108().toInt();
 
   @override
   int read(int future, int buffer) {
-    return _futureRead105(
+    return _futureRead108(
       i2.WasmI32.fromInt(future),
       i2.WasmI32.fromInt(buffer),
     ).toIntUnsigned();
@@ -7194,7 +7322,7 @@ final class _Vtable105
 
   @override
   int write(int future, int buffer) {
-    return _futureWrite105(
+    return _futureWrite108(
       i2.WasmI32.fromInt(future),
       i2.WasmI32.fromInt(buffer),
     ).toIntUnsigned();
@@ -7202,12 +7330,12 @@ final class _Vtable105
 
   @override
   void dropRead(int future) {
-    _futureDropReadable105(i2.WasmI32.fromInt(future));
+    _futureDropReadable108(i2.WasmI32.fromInt(future));
   }
 
   @override
   void dropWrite(int future) {
-    _futureDropWritable105(i2.WasmI32.fromInt(future));
+    _futureDropWritable108(i2.WasmI32.fromInt(future));
   }
 
   @override
@@ -7508,10 +7636,10 @@ final class _Vtable105
   }
 }
 
-@pragma("wasm:import", r"component._import136")
-external i2.WasmVoid _import136(i2.WasmI32 p0, i2.WasmI32 p1);
-@pragma("wasm:import", r"component._import137")
-external i2.WasmVoid _import137(
+@pragma("wasm:import", r"component._import138")
+external i2.WasmVoid _import138(i2.WasmI32 p0, i2.WasmI32 p1);
+@pragma("wasm:import", r"component._import139")
+external i2.WasmVoid _import139(
   i2.WasmI32 p0,
   i2.WasmI32 p1,
   i2.WasmI32 p2,
@@ -7527,32 +7655,28 @@ external i2.WasmVoid _import137(
   i2.WasmI32 p12,
   i2.WasmI32 p13,
 );
-@pragma("wasm:import", r"component._import138")
-external i2.WasmI32 _import138(i2.WasmI32 p0, i2.WasmI32 p1);
-@pragma("wasm:import", r"component._import139")
-external i2.WasmVoid _import139(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import140")
 external i2.WasmI32 _import140(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import141")
 external i2.WasmVoid _import141(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import142")
-external i2.WasmVoid _import142(i2.WasmI32 p0, i2.WasmI32 p1);
+external i2.WasmI32 _import142(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import143")
 external i2.WasmVoid _import143(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import144")
-external i2.WasmI32 _import144(i2.WasmI32 p0);
+external i2.WasmVoid _import144(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import145")
-external i2.WasmI32 _import145(i2.WasmI32 p0);
+external i2.WasmVoid _import145(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import146")
-external i2.WasmVoid _import146(i2.WasmI32 p0, i2.WasmI64 p1, i2.WasmI32 p2);
+external i2.WasmI32 _import146(i2.WasmI32 p0);
 @pragma("wasm:import", r"component._import147")
-external i2.WasmVoid _import147(i2.WasmI32 p0, i2.WasmI32 p1);
+external i2.WasmI32 _import147(i2.WasmI32 p0);
 @pragma("wasm:import", r"component._import148")
-external i2.WasmVoid _import148(i2.WasmI32 p0, i2.WasmI32 p1, i2.WasmI32 p2);
+external i2.WasmVoid _import148(i2.WasmI32 p0, i2.WasmI64 p1, i2.WasmI32 p2);
 @pragma("wasm:import", r"component._import149")
 external i2.WasmVoid _import149(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import150")
-external i2.WasmVoid _import150(i2.WasmI32 p0, i2.WasmI64 p1, i2.WasmI32 p2);
+external i2.WasmVoid _import150(i2.WasmI32 p0, i2.WasmI32 p1, i2.WasmI32 p2);
 @pragma("wasm:import", r"component._import151")
 external i2.WasmVoid _import151(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import152")
@@ -7560,7 +7684,7 @@ external i2.WasmVoid _import152(i2.WasmI32 p0, i2.WasmI64 p1, i2.WasmI32 p2);
 @pragma("wasm:import", r"component._import153")
 external i2.WasmVoid _import153(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import154")
-external i2.WasmVoid _import154(i2.WasmI32 p0, i2.WasmI32 p1, i2.WasmI32 p2);
+external i2.WasmVoid _import154(i2.WasmI32 p0, i2.WasmI64 p1, i2.WasmI32 p2);
 @pragma("wasm:import", r"component._import155")
 external i2.WasmVoid _import155(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import156")
@@ -7568,79 +7692,83 @@ external i2.WasmVoid _import156(i2.WasmI32 p0, i2.WasmI32 p1, i2.WasmI32 p2);
 @pragma("wasm:import", r"component._import157")
 external i2.WasmVoid _import157(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import158")
-external i2.WasmVoid _import158(i2.WasmI32 p0, i2.WasmI64 p1, i2.WasmI32 p2);
+external i2.WasmVoid _import158(i2.WasmI32 p0, i2.WasmI32 p1, i2.WasmI32 p2);
 @pragma("wasm:import", r"component._import159")
 external i2.WasmVoid _import159(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import160")
 external i2.WasmVoid _import160(i2.WasmI32 p0, i2.WasmI64 p1, i2.WasmI32 p2);
-
-@pragma('wasm:import', r'component._drop$97')
-external i2.WasmVoid _drop$97Raw(i2.WasmI32 handle);
-
-void _drop$97(int handle) {
-  _drop$97Raw(i2.WasmI32.fromInt(handle));
-}
-
 @pragma("wasm:import", r"component._import161")
 external i2.WasmVoid _import161(i2.WasmI32 p0, i2.WasmI32 p1);
+@pragma("wasm:import", r"component._import162")
+external i2.WasmVoid _import162(i2.WasmI32 p0, i2.WasmI64 p1, i2.WasmI32 p2);
+
+@pragma('wasm:import', r'component._drop$100')
+external i2.WasmVoid _drop$100Raw(i2.WasmI32 handle);
+
+void _drop$100(int handle) {
+  _drop$100Raw(i2.WasmI32.fromInt(handle));
+}
+
 @pragma("wasm:import", r"component._import163")
-external i2.WasmVoid _import163(
-  i2.WasmI32 p0,
-  i2.WasmI32 p1,
-  i2.WasmI32 p2,
-  i2.WasmI32 p3,
-  i2.WasmI32 p4,
-  i2.WasmI32 p5,
-  i2.WasmI32 p6,
-  i2.WasmI32 p7,
-  i2.WasmI32 p8,
-  i2.WasmI32 p9,
-  i2.WasmI32 p10,
-  i2.WasmI32 p11,
-  i2.WasmI32 p12,
-  i2.WasmI32 p13,
-);
-@pragma("wasm:import", r"component._import164")
-external i2.WasmVoid _import164(
-  i2.WasmI32 p0,
-  i2.WasmI32 p1,
-  i2.WasmI32 p2,
-  i2.WasmI32 p3,
-  i2.WasmI32 p4,
-  i2.WasmI32 p5,
-  i2.WasmI32 p6,
-  i2.WasmI32 p7,
-  i2.WasmI32 p8,
-  i2.WasmI32 p9,
-  i2.WasmI32 p10,
-  i2.WasmI32 p11,
-  i2.WasmI32 p12,
-  i2.WasmI32 p13,
-);
+external i2.WasmVoid _import163(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import165")
-external i2.WasmVoid _import165(i2.WasmI32 p0, i2.WasmI32 p1);
+external i2.WasmVoid _import165(
+  i2.WasmI32 p0,
+  i2.WasmI32 p1,
+  i2.WasmI32 p2,
+  i2.WasmI32 p3,
+  i2.WasmI32 p4,
+  i2.WasmI32 p5,
+  i2.WasmI32 p6,
+  i2.WasmI32 p7,
+  i2.WasmI32 p8,
+  i2.WasmI32 p9,
+  i2.WasmI32 p10,
+  i2.WasmI32 p11,
+  i2.WasmI32 p12,
+  i2.WasmI32 p13,
+);
 @pragma("wasm:import", r"component._import166")
-external i2.WasmI32 _import166(i2.WasmI32 p0, i2.WasmI32 p1);
+external i2.WasmVoid _import166(
+  i2.WasmI32 p0,
+  i2.WasmI32 p1,
+  i2.WasmI32 p2,
+  i2.WasmI32 p3,
+  i2.WasmI32 p4,
+  i2.WasmI32 p5,
+  i2.WasmI32 p6,
+  i2.WasmI32 p7,
+  i2.WasmI32 p8,
+  i2.WasmI32 p9,
+  i2.WasmI32 p10,
+  i2.WasmI32 p11,
+  i2.WasmI32 p12,
+  i2.WasmI32 p13,
+);
 @pragma("wasm:import", r"component._import167")
-external i2.WasmI32 _import167(i2.WasmI32 p0, i2.WasmI32 p1);
+external i2.WasmVoid _import167(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import168")
-external i2.WasmVoid _import168(i2.WasmI32 p0, i2.WasmI32 p1);
+external i2.WasmI32 _import168(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import169")
-external i2.WasmVoid _import169(i2.WasmI32 p0, i2.WasmI32 p1);
+external i2.WasmI32 _import169(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import170")
-external i2.WasmI32 _import170(i2.WasmI32 p0);
+external i2.WasmVoid _import170(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import171")
 external i2.WasmVoid _import171(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import172")
-external i2.WasmVoid _import172(i2.WasmI32 p0, i2.WasmI32 p1, i2.WasmI32 p2);
+external i2.WasmI32 _import172(i2.WasmI32 p0);
 @pragma("wasm:import", r"component._import173")
 external i2.WasmVoid _import173(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import174")
-external i2.WasmVoid _import174(i2.WasmI32 p0, i2.WasmI64 p1, i2.WasmI32 p2);
+external i2.WasmVoid _import174(i2.WasmI32 p0, i2.WasmI32 p1, i2.WasmI32 p2);
 @pragma("wasm:import", r"component._import175")
 external i2.WasmVoid _import175(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import176")
 external i2.WasmVoid _import176(i2.WasmI32 p0, i2.WasmI64 p1, i2.WasmI32 p2);
+@pragma("wasm:import", r"component._import177")
+external i2.WasmVoid _import177(i2.WasmI32 p0, i2.WasmI32 p1);
+@pragma("wasm:import", r"component._import178")
+external i2.WasmVoid _import178(i2.WasmI32 p0, i2.WasmI64 p1, i2.WasmI32 p2);
 
 final class _Imported$12 implements i12.Types {
   const _Imported$12();
@@ -7648,7 +7776,7 @@ final class _Imported$12 implements i12.Types {
   i0.Result<i0.Owned<i12.TypesTcpSocket>, i12.TypesErrorCode>
   staticTcpSocketCreate({required i12.TypesIpAddressFamily addressFamily}) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    _import136(addressFamily.index.toWasmI32(), tmp0);
+    _import138(addressFamily.index.toWasmI32(), tmp0);
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
     final i0.Result<i0.Owned<i12.TypesTcpSocket>, i12.TypesErrorCode> tmp10;
     if (tmp1.toBool()) {
@@ -7704,7 +7832,7 @@ final class _Imported$12 implements i12.Types {
       tmp10 = .error(tmp9);
     } else {
       final tmp2 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 4);
-      final tmp3 = i0.Owned<i12.TypesTcpSocket>(tmp2.toIntUnsigned(), _drop$96);
+      final tmp3 = i0.Owned<i12.TypesTcpSocket>(tmp2.toIntUnsigned(), _drop$99);
       tmp10 = .ok(tmp3);
     }
 
@@ -7759,7 +7887,7 @@ final class _Imported$12 implements i12.Types {
         tmp11 = i2.WasmI32.fromInt(value.scopeId);
     }
     var tmp12 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    _import137(
+    _import139(
       i2.WasmI32.fromInt(self.handle),
       tmp0,
       tmp1,
@@ -7949,7 +8077,7 @@ final class _Imported$12 implements i12.Types {
         );
     }
     var tmp1 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    await i0.createSubtask(_import138(tmp0, tmp1)).completion;
+    await i0.createSubtask(_import140(tmp0, tmp1)).completion;
     final tmp2 = i0.memory.loadUint8(tmp1.toIntUnsigned(), offset: 0);
     final i0.Result<void, i12.TypesErrorCode> tmp9;
     if (tmp2.toBool()) {
@@ -8016,7 +8144,7 @@ final class _Imported$12 implements i12.Types {
   i0.Result<Stream<List<i0.Owned<i12.TypesTcpSocket>>>, i12.TypesErrorCode>
   methodTcpSocketListen({required i0.Borrowed<i12.TypesTcpSocket> self}) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    _import139(i2.WasmI32.fromInt(self.handle), tmp0);
+    _import141(i2.WasmI32.fromInt(self.handle), tmp0);
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
     final i0.Result<
       Stream<List<i0.Owned<i12.TypesTcpSocket>>>,
@@ -8076,7 +8204,7 @@ final class _Imported$12 implements i12.Types {
       tmp10 = .error(tmp9);
     } else {
       final tmp2 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 4);
-      final tmp3 = i0.ReadableStream(tmp2.toIntUnsigned(), const _Vtable102());
+      final tmp3 = i0.ReadableStream(tmp2.toIntUnsigned(), const _Vtable105());
 
       tmp10 = .ok(tmp3);
     }
@@ -8090,9 +8218,9 @@ final class _Imported$12 implements i12.Types {
     required i0.Borrowed<i12.TypesTcpSocket> self,
     required Stream<i4.Uint8List> data,
   }) {
-    final tmp0 = i0.newReadableStream(const _Vtable104(), data).toWasmI32();
-    final tmp1 = _import140(i2.WasmI32.fromInt(self.handle), tmp0);
-    final tmp2 = i0.readFuture(const _Vtable105(), tmp1.toIntUnsigned());
+    final tmp0 = i0.newReadableStream(const _Vtable107(), data).toWasmI32();
+    final tmp1 = _import142(i2.WasmI32.fromInt(self.handle), tmp0);
+    final tmp2 = i0.readFuture(const _Vtable108(), tmp1.toIntUnsigned());
     return tmp2;
   }
 
@@ -8100,11 +8228,11 @@ final class _Imported$12 implements i12.Types {
   (Stream<i4.Uint8List>, Future<i0.Result<void, i12.TypesErrorCode>>)
   methodTcpSocketReceive({required i0.Borrowed<i12.TypesTcpSocket> self}) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(8));
-    _import141(i2.WasmI32.fromInt(self.handle), tmp0);
+    _import143(i2.WasmI32.fromInt(self.handle), tmp0);
     final tmp1 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 0);
-    final tmp2 = i0.ReadableStream(tmp1.toIntUnsigned(), const _Vtable104());
+    final tmp2 = i0.ReadableStream(tmp1.toIntUnsigned(), const _Vtable107());
     final tmp3 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 4);
-    final tmp4 = i0.readFuture(const _Vtable105(), tmp3.toIntUnsigned());
+    final tmp4 = i0.readFuture(const _Vtable108(), tmp3.toIntUnsigned());
     final tmp5 = (tmp2, tmp4);
     i0.dartFree(tmp0, const i2.WasmI32(8), const i2.WasmI32(4));
     return tmp5;
@@ -8116,7 +8244,7 @@ final class _Imported$12 implements i12.Types {
     required i0.Borrowed<i12.TypesTcpSocket> self,
   }) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(36));
-    _import142(i2.WasmI32.fromInt(self.handle), tmp0);
+    _import144(i2.WasmI32.fromInt(self.handle), tmp0);
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
     final i0.Result<i12.TypesIpSocketAddress, i12.TypesErrorCode> tmp30;
     if (tmp1.toBool()) {
@@ -8237,7 +8365,7 @@ final class _Imported$12 implements i12.Types {
     required i0.Borrowed<i12.TypesTcpSocket> self,
   }) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(36));
-    _import143(i2.WasmI32.fromInt(self.handle), tmp0);
+    _import145(i2.WasmI32.fromInt(self.handle), tmp0);
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
     final i0.Result<i12.TypesIpSocketAddress, i12.TypesErrorCode> tmp30;
     if (tmp1.toBool()) {
@@ -8356,7 +8484,7 @@ final class _Imported$12 implements i12.Types {
   bool methodTcpSocketGetIsListening({
     required i0.Borrowed<i12.TypesTcpSocket> self,
   }) {
-    final tmp0 = _import144(i2.WasmI32.fromInt(self.handle));
+    final tmp0 = _import146(i2.WasmI32.fromInt(self.handle));
     return tmp0.toBool();
   }
 
@@ -8364,7 +8492,7 @@ final class _Imported$12 implements i12.Types {
   i12.TypesIpAddressFamily methodTcpSocketGetAddressFamily({
     required i0.Borrowed<i12.TypesTcpSocket> self,
   }) {
-    final tmp0 = _import145(i2.WasmI32.fromInt(self.handle));
+    final tmp0 = _import147(i2.WasmI32.fromInt(self.handle));
     return i12.TypesIpAddressFamily.values[tmp0.toIntUnsigned()];
   }
 
@@ -8374,7 +8502,7 @@ final class _Imported$12 implements i12.Types {
     required int value,
   }) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    _import146(
+    _import148(
       i2.WasmI32.fromInt(self.handle),
       i2.WasmI64.fromInt(value),
       tmp0,
@@ -8445,7 +8573,7 @@ final class _Imported$12 implements i12.Types {
     required i0.Borrowed<i12.TypesTcpSocket> self,
   }) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    _import147(i2.WasmI32.fromInt(self.handle), tmp0);
+    _import149(i2.WasmI32.fromInt(self.handle), tmp0);
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
     final i0.Result<bool, i12.TypesErrorCode> tmp9;
     if (tmp1.toBool()) {
@@ -8515,7 +8643,7 @@ final class _Imported$12 implements i12.Types {
     required bool value,
   }) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    _import148(
+    _import150(
       i2.WasmI32.fromInt(self.handle),
       i2.WasmI32.fromBool(value),
       tmp0,
@@ -8586,147 +8714,6 @@ final class _Imported$12 implements i12.Types {
     required i0.Borrowed<i12.TypesTcpSocket> self,
   }) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(8), const i2.WasmI32(24));
-    _import149(i2.WasmI32.fromInt(self.handle), tmp0);
-    final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
-    final i0.Result<int, i12.TypesErrorCode> tmp9;
-    if (tmp1.toBool()) {
-      final tmp3 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 8);
-      final i12.TypesErrorCode tmp8;
-      switch (tmp3.toIntUnsigned()) {
-        case 0:
-          tmp8 = i12.TypesErrorCodeAccessDenied();
-        case 1:
-          tmp8 = i12.TypesErrorCodeNotSupported();
-        case 2:
-          tmp8 = i12.TypesErrorCodeInvalidArgument();
-        case 3:
-          tmp8 = i12.TypesErrorCodeOutOfMemory();
-        case 4:
-          tmp8 = i12.TypesErrorCodeTimeout();
-        case 5:
-          tmp8 = i12.TypesErrorCodeInvalidState();
-        case 6:
-          tmp8 = i12.TypesErrorCodeAddressNotBindable();
-        case 7:
-          tmp8 = i12.TypesErrorCodeAddressInUse();
-        case 8:
-          tmp8 = i12.TypesErrorCodeRemoteUnreachable();
-        case 9:
-          tmp8 = i12.TypesErrorCodeConnectionRefused();
-        case 10:
-          tmp8 = i12.TypesErrorCodeConnectionBroken();
-        case 11:
-          tmp8 = i12.TypesErrorCodeConnectionReset();
-        case 12:
-          tmp8 = i12.TypesErrorCodeConnectionAborted();
-        case 13:
-          tmp8 = i12.TypesErrorCodeDatagramTooLarge();
-        case 14:
-          final tmp4 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 12);
-          final i0.Option<String> tmp7;
-          if (tmp4.toBool()) {
-            final tmp5 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 16);
-            final tmp6 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 20);
-
-            tmp7 = .some(i0.AllocatedString.read(tmp5, tmp6));
-          } else {
-            tmp7 = .none;
-          }
-
-          tmp8 = i12.TypesErrorCodeOther(tmp7);
-
-        default:
-          throw ArgumentError('Invalid discrimant value for variant');
-      }
-
-      tmp9 = .error(tmp8);
-    } else {
-      final tmp2 = i0.memory.loadInt64(tmp0.toIntUnsigned(), offset: 8);
-
-      tmp9 = .ok(tmp2.toInt());
-    }
-
-    i0.dartFree(tmp0, const i2.WasmI32(24), const i2.WasmI32(8));
-    return tmp9;
-  }
-
-  @override
-  i0.Result<void, i12.TypesErrorCode> methodTcpSocketSetKeepAliveIdleTime({
-    required i0.Borrowed<i12.TypesTcpSocket> self,
-    required int value,
-  }) {
-    var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    _import150(
-      i2.WasmI32.fromInt(self.handle),
-      i2.WasmI64.fromInt(value),
-      tmp0,
-    );
-    final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
-    final i0.Result<void, i12.TypesErrorCode> tmp8;
-    if (tmp1.toBool()) {
-      final tmp2 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 4);
-      final i12.TypesErrorCode tmp7;
-      switch (tmp2.toIntUnsigned()) {
-        case 0:
-          tmp7 = i12.TypesErrorCodeAccessDenied();
-        case 1:
-          tmp7 = i12.TypesErrorCodeNotSupported();
-        case 2:
-          tmp7 = i12.TypesErrorCodeInvalidArgument();
-        case 3:
-          tmp7 = i12.TypesErrorCodeOutOfMemory();
-        case 4:
-          tmp7 = i12.TypesErrorCodeTimeout();
-        case 5:
-          tmp7 = i12.TypesErrorCodeInvalidState();
-        case 6:
-          tmp7 = i12.TypesErrorCodeAddressNotBindable();
-        case 7:
-          tmp7 = i12.TypesErrorCodeAddressInUse();
-        case 8:
-          tmp7 = i12.TypesErrorCodeRemoteUnreachable();
-        case 9:
-          tmp7 = i12.TypesErrorCodeConnectionRefused();
-        case 10:
-          tmp7 = i12.TypesErrorCodeConnectionBroken();
-        case 11:
-          tmp7 = i12.TypesErrorCodeConnectionReset();
-        case 12:
-          tmp7 = i12.TypesErrorCodeConnectionAborted();
-        case 13:
-          tmp7 = i12.TypesErrorCodeDatagramTooLarge();
-        case 14:
-          final tmp3 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 8);
-          final i0.Option<String> tmp6;
-          if (tmp3.toBool()) {
-            final tmp4 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 12);
-            final tmp5 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 16);
-
-            tmp6 = .some(i0.AllocatedString.read(tmp4, tmp5));
-          } else {
-            tmp6 = .none;
-          }
-
-          tmp7 = i12.TypesErrorCodeOther(tmp6);
-
-        default:
-          throw ArgumentError('Invalid discrimant value for variant');
-      }
-
-      tmp8 = .error(tmp7);
-    } else {
-      tmp8 = .ok(null);
-    }
-
-    i0.dartFree(tmp0, const i2.WasmI32(20), const i2.WasmI32(4));
-    return tmp8;
-  }
-
-  @override
-  i0.Result<int, i12.TypesErrorCode> methodTcpSocketGetKeepAliveInterval({
-    required i0.Borrowed<i12.TypesTcpSocket> self,
-  }) {
-    var tmp0 = i0.mallocAligned(const i2.WasmI32(8), const i2.WasmI32(24));
     _import151(i2.WasmI32.fromInt(self.handle), tmp0);
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
     final i0.Result<int, i12.TypesErrorCode> tmp9;
@@ -8792,7 +8779,7 @@ final class _Imported$12 implements i12.Types {
   }
 
   @override
-  i0.Result<void, i12.TypesErrorCode> methodTcpSocketSetKeepAliveInterval({
+  i0.Result<void, i12.TypesErrorCode> methodTcpSocketSetKeepAliveIdleTime({
     required i0.Borrowed<i12.TypesTcpSocket> self,
     required int value,
   }) {
@@ -8864,11 +8851,152 @@ final class _Imported$12 implements i12.Types {
   }
 
   @override
+  i0.Result<int, i12.TypesErrorCode> methodTcpSocketGetKeepAliveInterval({
+    required i0.Borrowed<i12.TypesTcpSocket> self,
+  }) {
+    var tmp0 = i0.mallocAligned(const i2.WasmI32(8), const i2.WasmI32(24));
+    _import153(i2.WasmI32.fromInt(self.handle), tmp0);
+    final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
+    final i0.Result<int, i12.TypesErrorCode> tmp9;
+    if (tmp1.toBool()) {
+      final tmp3 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 8);
+      final i12.TypesErrorCode tmp8;
+      switch (tmp3.toIntUnsigned()) {
+        case 0:
+          tmp8 = i12.TypesErrorCodeAccessDenied();
+        case 1:
+          tmp8 = i12.TypesErrorCodeNotSupported();
+        case 2:
+          tmp8 = i12.TypesErrorCodeInvalidArgument();
+        case 3:
+          tmp8 = i12.TypesErrorCodeOutOfMemory();
+        case 4:
+          tmp8 = i12.TypesErrorCodeTimeout();
+        case 5:
+          tmp8 = i12.TypesErrorCodeInvalidState();
+        case 6:
+          tmp8 = i12.TypesErrorCodeAddressNotBindable();
+        case 7:
+          tmp8 = i12.TypesErrorCodeAddressInUse();
+        case 8:
+          tmp8 = i12.TypesErrorCodeRemoteUnreachable();
+        case 9:
+          tmp8 = i12.TypesErrorCodeConnectionRefused();
+        case 10:
+          tmp8 = i12.TypesErrorCodeConnectionBroken();
+        case 11:
+          tmp8 = i12.TypesErrorCodeConnectionReset();
+        case 12:
+          tmp8 = i12.TypesErrorCodeConnectionAborted();
+        case 13:
+          tmp8 = i12.TypesErrorCodeDatagramTooLarge();
+        case 14:
+          final tmp4 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 12);
+          final i0.Option<String> tmp7;
+          if (tmp4.toBool()) {
+            final tmp5 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 16);
+            final tmp6 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 20);
+
+            tmp7 = .some(i0.AllocatedString.read(tmp5, tmp6));
+          } else {
+            tmp7 = .none;
+          }
+
+          tmp8 = i12.TypesErrorCodeOther(tmp7);
+
+        default:
+          throw ArgumentError('Invalid discrimant value for variant');
+      }
+
+      tmp9 = .error(tmp8);
+    } else {
+      final tmp2 = i0.memory.loadInt64(tmp0.toIntUnsigned(), offset: 8);
+
+      tmp9 = .ok(tmp2.toInt());
+    }
+
+    i0.dartFree(tmp0, const i2.WasmI32(24), const i2.WasmI32(8));
+    return tmp9;
+  }
+
+  @override
+  i0.Result<void, i12.TypesErrorCode> methodTcpSocketSetKeepAliveInterval({
+    required i0.Borrowed<i12.TypesTcpSocket> self,
+    required int value,
+  }) {
+    var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
+    _import154(
+      i2.WasmI32.fromInt(self.handle),
+      i2.WasmI64.fromInt(value),
+      tmp0,
+    );
+    final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
+    final i0.Result<void, i12.TypesErrorCode> tmp8;
+    if (tmp1.toBool()) {
+      final tmp2 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 4);
+      final i12.TypesErrorCode tmp7;
+      switch (tmp2.toIntUnsigned()) {
+        case 0:
+          tmp7 = i12.TypesErrorCodeAccessDenied();
+        case 1:
+          tmp7 = i12.TypesErrorCodeNotSupported();
+        case 2:
+          tmp7 = i12.TypesErrorCodeInvalidArgument();
+        case 3:
+          tmp7 = i12.TypesErrorCodeOutOfMemory();
+        case 4:
+          tmp7 = i12.TypesErrorCodeTimeout();
+        case 5:
+          tmp7 = i12.TypesErrorCodeInvalidState();
+        case 6:
+          tmp7 = i12.TypesErrorCodeAddressNotBindable();
+        case 7:
+          tmp7 = i12.TypesErrorCodeAddressInUse();
+        case 8:
+          tmp7 = i12.TypesErrorCodeRemoteUnreachable();
+        case 9:
+          tmp7 = i12.TypesErrorCodeConnectionRefused();
+        case 10:
+          tmp7 = i12.TypesErrorCodeConnectionBroken();
+        case 11:
+          tmp7 = i12.TypesErrorCodeConnectionReset();
+        case 12:
+          tmp7 = i12.TypesErrorCodeConnectionAborted();
+        case 13:
+          tmp7 = i12.TypesErrorCodeDatagramTooLarge();
+        case 14:
+          final tmp3 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 8);
+          final i0.Option<String> tmp6;
+          if (tmp3.toBool()) {
+            final tmp4 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 12);
+            final tmp5 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 16);
+
+            tmp6 = .some(i0.AllocatedString.read(tmp4, tmp5));
+          } else {
+            tmp6 = .none;
+          }
+
+          tmp7 = i12.TypesErrorCodeOther(tmp6);
+
+        default:
+          throw ArgumentError('Invalid discrimant value for variant');
+      }
+
+      tmp8 = .error(tmp7);
+    } else {
+      tmp8 = .ok(null);
+    }
+
+    i0.dartFree(tmp0, const i2.WasmI32(20), const i2.WasmI32(4));
+    return tmp8;
+  }
+
+  @override
   i0.Result<int, i12.TypesErrorCode> methodTcpSocketGetKeepAliveCount({
     required i0.Borrowed<i12.TypesTcpSocket> self,
   }) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    _import153(i2.WasmI32.fromInt(self.handle), tmp0);
+    _import155(i2.WasmI32.fromInt(self.handle), tmp0);
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
     final i0.Result<int, i12.TypesErrorCode> tmp9;
     if (tmp1.toBool()) {
@@ -8938,7 +9066,7 @@ final class _Imported$12 implements i12.Types {
     required int value,
   }) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    _import154(
+    _import156(
       i2.WasmI32.fromInt(self.handle),
       i2.WasmI32.fromInt(value),
       tmp0,
@@ -9009,7 +9137,7 @@ final class _Imported$12 implements i12.Types {
     required i0.Borrowed<i12.TypesTcpSocket> self,
   }) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    _import155(i2.WasmI32.fromInt(self.handle), tmp0);
+    _import157(i2.WasmI32.fromInt(self.handle), tmp0);
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
     final i0.Result<int, i12.TypesErrorCode> tmp9;
     if (tmp1.toBool()) {
@@ -9079,7 +9207,7 @@ final class _Imported$12 implements i12.Types {
     required int value,
   }) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    _import156(
+    _import158(
       i2.WasmI32.fromInt(self.handle),
       i2.WasmI32.uint8FromInt(value),
       tmp0,
@@ -9150,147 +9278,6 @@ final class _Imported$12 implements i12.Types {
     required i0.Borrowed<i12.TypesTcpSocket> self,
   }) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(8), const i2.WasmI32(24));
-    _import157(i2.WasmI32.fromInt(self.handle), tmp0);
-    final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
-    final i0.Result<int, i12.TypesErrorCode> tmp9;
-    if (tmp1.toBool()) {
-      final tmp3 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 8);
-      final i12.TypesErrorCode tmp8;
-      switch (tmp3.toIntUnsigned()) {
-        case 0:
-          tmp8 = i12.TypesErrorCodeAccessDenied();
-        case 1:
-          tmp8 = i12.TypesErrorCodeNotSupported();
-        case 2:
-          tmp8 = i12.TypesErrorCodeInvalidArgument();
-        case 3:
-          tmp8 = i12.TypesErrorCodeOutOfMemory();
-        case 4:
-          tmp8 = i12.TypesErrorCodeTimeout();
-        case 5:
-          tmp8 = i12.TypesErrorCodeInvalidState();
-        case 6:
-          tmp8 = i12.TypesErrorCodeAddressNotBindable();
-        case 7:
-          tmp8 = i12.TypesErrorCodeAddressInUse();
-        case 8:
-          tmp8 = i12.TypesErrorCodeRemoteUnreachable();
-        case 9:
-          tmp8 = i12.TypesErrorCodeConnectionRefused();
-        case 10:
-          tmp8 = i12.TypesErrorCodeConnectionBroken();
-        case 11:
-          tmp8 = i12.TypesErrorCodeConnectionReset();
-        case 12:
-          tmp8 = i12.TypesErrorCodeConnectionAborted();
-        case 13:
-          tmp8 = i12.TypesErrorCodeDatagramTooLarge();
-        case 14:
-          final tmp4 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 12);
-          final i0.Option<String> tmp7;
-          if (tmp4.toBool()) {
-            final tmp5 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 16);
-            final tmp6 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 20);
-
-            tmp7 = .some(i0.AllocatedString.read(tmp5, tmp6));
-          } else {
-            tmp7 = .none;
-          }
-
-          tmp8 = i12.TypesErrorCodeOther(tmp7);
-
-        default:
-          throw ArgumentError('Invalid discrimant value for variant');
-      }
-
-      tmp9 = .error(tmp8);
-    } else {
-      final tmp2 = i0.memory.loadInt64(tmp0.toIntUnsigned(), offset: 8);
-
-      tmp9 = .ok(tmp2.toInt());
-    }
-
-    i0.dartFree(tmp0, const i2.WasmI32(24), const i2.WasmI32(8));
-    return tmp9;
-  }
-
-  @override
-  i0.Result<void, i12.TypesErrorCode> methodTcpSocketSetReceiveBufferSize({
-    required i0.Borrowed<i12.TypesTcpSocket> self,
-    required int value,
-  }) {
-    var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    _import158(
-      i2.WasmI32.fromInt(self.handle),
-      i2.WasmI64.fromInt(value),
-      tmp0,
-    );
-    final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
-    final i0.Result<void, i12.TypesErrorCode> tmp8;
-    if (tmp1.toBool()) {
-      final tmp2 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 4);
-      final i12.TypesErrorCode tmp7;
-      switch (tmp2.toIntUnsigned()) {
-        case 0:
-          tmp7 = i12.TypesErrorCodeAccessDenied();
-        case 1:
-          tmp7 = i12.TypesErrorCodeNotSupported();
-        case 2:
-          tmp7 = i12.TypesErrorCodeInvalidArgument();
-        case 3:
-          tmp7 = i12.TypesErrorCodeOutOfMemory();
-        case 4:
-          tmp7 = i12.TypesErrorCodeTimeout();
-        case 5:
-          tmp7 = i12.TypesErrorCodeInvalidState();
-        case 6:
-          tmp7 = i12.TypesErrorCodeAddressNotBindable();
-        case 7:
-          tmp7 = i12.TypesErrorCodeAddressInUse();
-        case 8:
-          tmp7 = i12.TypesErrorCodeRemoteUnreachable();
-        case 9:
-          tmp7 = i12.TypesErrorCodeConnectionRefused();
-        case 10:
-          tmp7 = i12.TypesErrorCodeConnectionBroken();
-        case 11:
-          tmp7 = i12.TypesErrorCodeConnectionReset();
-        case 12:
-          tmp7 = i12.TypesErrorCodeConnectionAborted();
-        case 13:
-          tmp7 = i12.TypesErrorCodeDatagramTooLarge();
-        case 14:
-          final tmp3 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 8);
-          final i0.Option<String> tmp6;
-          if (tmp3.toBool()) {
-            final tmp4 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 12);
-            final tmp5 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 16);
-
-            tmp6 = .some(i0.AllocatedString.read(tmp4, tmp5));
-          } else {
-            tmp6 = .none;
-          }
-
-          tmp7 = i12.TypesErrorCodeOther(tmp6);
-
-        default:
-          throw ArgumentError('Invalid discrimant value for variant');
-      }
-
-      tmp8 = .error(tmp7);
-    } else {
-      tmp8 = .ok(null);
-    }
-
-    i0.dartFree(tmp0, const i2.WasmI32(20), const i2.WasmI32(4));
-    return tmp8;
-  }
-
-  @override
-  i0.Result<int, i12.TypesErrorCode> methodTcpSocketGetSendBufferSize({
-    required i0.Borrowed<i12.TypesTcpSocket> self,
-  }) {
-    var tmp0 = i0.mallocAligned(const i2.WasmI32(8), const i2.WasmI32(24));
     _import159(i2.WasmI32.fromInt(self.handle), tmp0);
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
     final i0.Result<int, i12.TypesErrorCode> tmp9;
@@ -9356,7 +9343,7 @@ final class _Imported$12 implements i12.Types {
   }
 
   @override
-  i0.Result<void, i12.TypesErrorCode> methodTcpSocketSetSendBufferSize({
+  i0.Result<void, i12.TypesErrorCode> methodTcpSocketSetReceiveBufferSize({
     required i0.Borrowed<i12.TypesTcpSocket> self,
     required int value,
   }) {
@@ -9428,10 +9415,151 @@ final class _Imported$12 implements i12.Types {
   }
 
   @override
+  i0.Result<int, i12.TypesErrorCode> methodTcpSocketGetSendBufferSize({
+    required i0.Borrowed<i12.TypesTcpSocket> self,
+  }) {
+    var tmp0 = i0.mallocAligned(const i2.WasmI32(8), const i2.WasmI32(24));
+    _import161(i2.WasmI32.fromInt(self.handle), tmp0);
+    final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
+    final i0.Result<int, i12.TypesErrorCode> tmp9;
+    if (tmp1.toBool()) {
+      final tmp3 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 8);
+      final i12.TypesErrorCode tmp8;
+      switch (tmp3.toIntUnsigned()) {
+        case 0:
+          tmp8 = i12.TypesErrorCodeAccessDenied();
+        case 1:
+          tmp8 = i12.TypesErrorCodeNotSupported();
+        case 2:
+          tmp8 = i12.TypesErrorCodeInvalidArgument();
+        case 3:
+          tmp8 = i12.TypesErrorCodeOutOfMemory();
+        case 4:
+          tmp8 = i12.TypesErrorCodeTimeout();
+        case 5:
+          tmp8 = i12.TypesErrorCodeInvalidState();
+        case 6:
+          tmp8 = i12.TypesErrorCodeAddressNotBindable();
+        case 7:
+          tmp8 = i12.TypesErrorCodeAddressInUse();
+        case 8:
+          tmp8 = i12.TypesErrorCodeRemoteUnreachable();
+        case 9:
+          tmp8 = i12.TypesErrorCodeConnectionRefused();
+        case 10:
+          tmp8 = i12.TypesErrorCodeConnectionBroken();
+        case 11:
+          tmp8 = i12.TypesErrorCodeConnectionReset();
+        case 12:
+          tmp8 = i12.TypesErrorCodeConnectionAborted();
+        case 13:
+          tmp8 = i12.TypesErrorCodeDatagramTooLarge();
+        case 14:
+          final tmp4 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 12);
+          final i0.Option<String> tmp7;
+          if (tmp4.toBool()) {
+            final tmp5 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 16);
+            final tmp6 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 20);
+
+            tmp7 = .some(i0.AllocatedString.read(tmp5, tmp6));
+          } else {
+            tmp7 = .none;
+          }
+
+          tmp8 = i12.TypesErrorCodeOther(tmp7);
+
+        default:
+          throw ArgumentError('Invalid discrimant value for variant');
+      }
+
+      tmp9 = .error(tmp8);
+    } else {
+      final tmp2 = i0.memory.loadInt64(tmp0.toIntUnsigned(), offset: 8);
+
+      tmp9 = .ok(tmp2.toInt());
+    }
+
+    i0.dartFree(tmp0, const i2.WasmI32(24), const i2.WasmI32(8));
+    return tmp9;
+  }
+
+  @override
+  i0.Result<void, i12.TypesErrorCode> methodTcpSocketSetSendBufferSize({
+    required i0.Borrowed<i12.TypesTcpSocket> self,
+    required int value,
+  }) {
+    var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
+    _import162(
+      i2.WasmI32.fromInt(self.handle),
+      i2.WasmI64.fromInt(value),
+      tmp0,
+    );
+    final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
+    final i0.Result<void, i12.TypesErrorCode> tmp8;
+    if (tmp1.toBool()) {
+      final tmp2 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 4);
+      final i12.TypesErrorCode tmp7;
+      switch (tmp2.toIntUnsigned()) {
+        case 0:
+          tmp7 = i12.TypesErrorCodeAccessDenied();
+        case 1:
+          tmp7 = i12.TypesErrorCodeNotSupported();
+        case 2:
+          tmp7 = i12.TypesErrorCodeInvalidArgument();
+        case 3:
+          tmp7 = i12.TypesErrorCodeOutOfMemory();
+        case 4:
+          tmp7 = i12.TypesErrorCodeTimeout();
+        case 5:
+          tmp7 = i12.TypesErrorCodeInvalidState();
+        case 6:
+          tmp7 = i12.TypesErrorCodeAddressNotBindable();
+        case 7:
+          tmp7 = i12.TypesErrorCodeAddressInUse();
+        case 8:
+          tmp7 = i12.TypesErrorCodeRemoteUnreachable();
+        case 9:
+          tmp7 = i12.TypesErrorCodeConnectionRefused();
+        case 10:
+          tmp7 = i12.TypesErrorCodeConnectionBroken();
+        case 11:
+          tmp7 = i12.TypesErrorCodeConnectionReset();
+        case 12:
+          tmp7 = i12.TypesErrorCodeConnectionAborted();
+        case 13:
+          tmp7 = i12.TypesErrorCodeDatagramTooLarge();
+        case 14:
+          final tmp3 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 8);
+          final i0.Option<String> tmp6;
+          if (tmp3.toBool()) {
+            final tmp4 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 12);
+            final tmp5 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 16);
+
+            tmp6 = .some(i0.AllocatedString.read(tmp4, tmp5));
+          } else {
+            tmp6 = .none;
+          }
+
+          tmp7 = i12.TypesErrorCodeOther(tmp6);
+
+        default:
+          throw ArgumentError('Invalid discrimant value for variant');
+      }
+
+      tmp8 = .error(tmp7);
+    } else {
+      tmp8 = .ok(null);
+    }
+
+    i0.dartFree(tmp0, const i2.WasmI32(20), const i2.WasmI32(4));
+    return tmp8;
+  }
+
+  @override
   i0.Result<i0.Owned<i12.TypesUdpSocket>, i12.TypesErrorCode>
   staticUdpSocketCreate({required i12.TypesIpAddressFamily addressFamily}) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    _import161(addressFamily.index.toWasmI32(), tmp0);
+    _import163(addressFamily.index.toWasmI32(), tmp0);
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
     final i0.Result<i0.Owned<i12.TypesUdpSocket>, i12.TypesErrorCode> tmp10;
     if (tmp1.toBool()) {
@@ -9487,7 +9615,10 @@ final class _Imported$12 implements i12.Types {
       tmp10 = .error(tmp9);
     } else {
       final tmp2 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 4);
-      final tmp3 = i0.Owned<i12.TypesUdpSocket>(tmp2.toIntUnsigned(), _drop$97);
+      final tmp3 = i0.Owned<i12.TypesUdpSocket>(
+        tmp2.toIntUnsigned(),
+        _drop$100,
+      );
       tmp10 = .ok(tmp3);
     }
 
@@ -9542,7 +9673,7 @@ final class _Imported$12 implements i12.Types {
         tmp11 = i2.WasmI32.fromInt(value.scopeId);
     }
     var tmp12 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    _import163(
+    _import165(
       i2.WasmI32.fromInt(self.handle),
       tmp0,
       tmp1,
@@ -9672,7 +9803,7 @@ final class _Imported$12 implements i12.Types {
         tmp11 = i2.WasmI32.fromInt(value.scopeId);
     }
     var tmp12 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    _import164(
+    _import166(
       i2.WasmI32.fromInt(self.handle),
       tmp0,
       tmp1,
@@ -9760,7 +9891,7 @@ final class _Imported$12 implements i12.Types {
     required i0.Borrowed<i12.TypesUdpSocket> self,
   }) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    _import165(i2.WasmI32.fromInt(self.handle), tmp0);
+    _import167(i2.WasmI32.fromInt(self.handle), tmp0);
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
     final i0.Result<void, i12.TypesErrorCode> tmp8;
     if (tmp1.toBool()) {
@@ -9970,7 +10101,7 @@ final class _Imported$12 implements i12.Types {
       );
     }
     var tmp5 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    await i0.createSubtask(_import166(tmp0, tmp5)).completion;
+    await i0.createSubtask(_import168(tmp0, tmp5)).completion;
     final tmp6 = i0.memory.loadUint8(tmp5.toIntUnsigned(), offset: 0);
     final i0.Result<void, i12.TypesErrorCode> tmp13;
     if (tmp6.toBool()) {
@@ -10040,7 +10171,7 @@ final class _Imported$12 implements i12.Types {
   }) async {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(44));
     await i0
-        .createSubtask(_import167(i2.WasmI32.fromInt(self.handle), tmp0))
+        .createSubtask(_import169(i2.WasmI32.fromInt(self.handle), tmp0))
         .completion;
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
     final i0.Result<(List<int>, i12.TypesIpSocketAddress), i12.TypesErrorCode>
@@ -10175,7 +10306,7 @@ final class _Imported$12 implements i12.Types {
     required i0.Borrowed<i12.TypesUdpSocket> self,
   }) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(36));
-    _import168(i2.WasmI32.fromInt(self.handle), tmp0);
+    _import170(i2.WasmI32.fromInt(self.handle), tmp0);
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
     final i0.Result<i12.TypesIpSocketAddress, i12.TypesErrorCode> tmp30;
     if (tmp1.toBool()) {
@@ -10296,7 +10427,7 @@ final class _Imported$12 implements i12.Types {
     required i0.Borrowed<i12.TypesUdpSocket> self,
   }) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(36));
-    _import169(i2.WasmI32.fromInt(self.handle), tmp0);
+    _import171(i2.WasmI32.fromInt(self.handle), tmp0);
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
     final i0.Result<i12.TypesIpSocketAddress, i12.TypesErrorCode> tmp30;
     if (tmp1.toBool()) {
@@ -10415,7 +10546,7 @@ final class _Imported$12 implements i12.Types {
   i12.TypesIpAddressFamily methodUdpSocketGetAddressFamily({
     required i0.Borrowed<i12.TypesUdpSocket> self,
   }) {
-    final tmp0 = _import170(i2.WasmI32.fromInt(self.handle));
+    final tmp0 = _import172(i2.WasmI32.fromInt(self.handle));
     return i12.TypesIpAddressFamily.values[tmp0.toIntUnsigned()];
   }
 
@@ -10424,7 +10555,7 @@ final class _Imported$12 implements i12.Types {
     required i0.Borrowed<i12.TypesUdpSocket> self,
   }) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    _import171(i2.WasmI32.fromInt(self.handle), tmp0);
+    _import173(i2.WasmI32.fromInt(self.handle), tmp0);
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
     final i0.Result<int, i12.TypesErrorCode> tmp9;
     if (tmp1.toBool()) {
@@ -10494,7 +10625,7 @@ final class _Imported$12 implements i12.Types {
     required int value,
   }) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    _import172(
+    _import174(
       i2.WasmI32.fromInt(self.handle),
       i2.WasmI32.uint8FromInt(value),
       tmp0,
@@ -10565,7 +10696,7 @@ final class _Imported$12 implements i12.Types {
     required i0.Borrowed<i12.TypesUdpSocket> self,
   }) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(8), const i2.WasmI32(24));
-    _import173(i2.WasmI32.fromInt(self.handle), tmp0);
+    _import175(i2.WasmI32.fromInt(self.handle), tmp0);
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
     final i0.Result<int, i12.TypesErrorCode> tmp9;
     if (tmp1.toBool()) {
@@ -10635,7 +10766,7 @@ final class _Imported$12 implements i12.Types {
     required int value,
   }) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    _import174(
+    _import176(
       i2.WasmI32.fromInt(self.handle),
       i2.WasmI64.fromInt(value),
       tmp0,
@@ -10706,7 +10837,7 @@ final class _Imported$12 implements i12.Types {
     required i0.Borrowed<i12.TypesUdpSocket> self,
   }) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(8), const i2.WasmI32(24));
-    _import175(i2.WasmI32.fromInt(self.handle), tmp0);
+    _import177(i2.WasmI32.fromInt(self.handle), tmp0);
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
     final i0.Result<int, i12.TypesErrorCode> tmp9;
     if (tmp1.toBool()) {
@@ -10776,7 +10907,7 @@ final class _Imported$12 implements i12.Types {
     required int value,
   }) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    _import176(
+    _import178(
       i2.WasmI32.fromInt(self.handle),
       i2.WasmI64.fromInt(value),
       tmp0,
@@ -10843,8 +10974,8 @@ final class _Imported$12 implements i12.Types {
   }
 }
 
-@pragma("wasm:import", r"component._import177")
-external i2.WasmI32 _import177(i2.WasmI32 p0, i2.WasmI32 p1, i2.WasmI32 p2);
+@pragma("wasm:import", r"component._import179")
+external i2.WasmI32 _import179(i2.WasmI32 p0, i2.WasmI32 p1, i2.WasmI32 p2);
 
 final class _Imported$13 implements i12.IpNameLookup {
   const _Imported$13();
@@ -10854,7 +10985,7 @@ final class _Imported$13 implements i12.IpNameLookup {
     final tmp0 = i0.AllocatedString.allocateUtf16(name);
     var tmp1 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
     await i0
-        .createSubtask(_import177(tmp0.ptr, tmp0.packedLength, tmp1))
+        .createSubtask(_import179(tmp0.ptr, tmp0.packedLength, tmp1))
         .completion;
     final tmp2 = i0.memory.loadUint8(tmp1.toIntUnsigned(), offset: 0);
     final i0.Result<List<i12.TypesIpAddress>, i12.IpNameLookupErrorCode> tmp29;
@@ -10987,48 +11118,15 @@ final class _Imported$13 implements i12.IpNameLookup {
   }
 }
 
-@pragma("wasm:import", r"component._import178")
-external i2.WasmVoid _import178(i2.WasmI64 p0, i2.WasmI32 p1);
-@pragma("wasm:import", r"component._import179")
-external i2.WasmI64 _import179();
-
-final class _Imported$14 implements i13.Random {
-  const _Imported$14();
-  @override
-  List<int> getRandomBytes({required int maxLen}) {
-    var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(8));
-    _import178(i2.WasmI64.fromInt(maxLen), tmp0);
-    final tmp1 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 0);
-    final tmp2 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 4);
-
-    final tmp5 = tmp1.toIntUnsigned();
-    final tmp4 = List.generate(tmp2.toIntUnsigned(), growable: false, (i) {
-      final elementPtr = i2.WasmI32.fromInt(tmp5 + i * 1);
-      final tmp3 = i0.memory.loadUint8(elementPtr.toIntUnsigned(), offset: 0);
-
-      return tmp3.toIntUnsigned();
-    });
-
-    i0.dartFree(tmp0, const i2.WasmI32(8), const i2.WasmI32(4));
-    return tmp4;
-  }
-
-  @override
-  int getRandomU64() {
-    final tmp0 = _import179();
-    return tmp0.toInt();
-  }
-}
-
 @pragma("wasm:import", r"component._import180")
 external i2.WasmVoid _import180(i2.WasmI64 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import181")
 external i2.WasmI64 _import181();
 
-final class _Imported$15 implements i13.Insecure {
-  const _Imported$15();
+final class _Imported$14 implements i13.Random {
+  const _Imported$14();
   @override
-  List<int> getInsecureRandomBytes({required int maxLen}) {
+  List<int> getRandomBytes({required int maxLen}) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(8));
     _import180(i2.WasmI64.fromInt(maxLen), tmp0);
     final tmp1 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 0);
@@ -11047,21 +11145,54 @@ final class _Imported$15 implements i13.Insecure {
   }
 
   @override
-  int getInsecureRandomU64() {
+  int getRandomU64() {
     final tmp0 = _import181();
     return tmp0.toInt();
   }
 }
 
 @pragma("wasm:import", r"component._import182")
-external i2.WasmVoid _import182(i2.WasmI32 p0);
+external i2.WasmVoid _import182(i2.WasmI64 p0, i2.WasmI32 p1);
+@pragma("wasm:import", r"component._import183")
+external i2.WasmI64 _import183();
+
+final class _Imported$15 implements i13.Insecure {
+  const _Imported$15();
+  @override
+  List<int> getInsecureRandomBytes({required int maxLen}) {
+    var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(8));
+    _import182(i2.WasmI64.fromInt(maxLen), tmp0);
+    final tmp1 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 0);
+    final tmp2 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 4);
+
+    final tmp5 = tmp1.toIntUnsigned();
+    final tmp4 = List.generate(tmp2.toIntUnsigned(), growable: false, (i) {
+      final elementPtr = i2.WasmI32.fromInt(tmp5 + i * 1);
+      final tmp3 = i0.memory.loadUint8(elementPtr.toIntUnsigned(), offset: 0);
+
+      return tmp3.toIntUnsigned();
+    });
+
+    i0.dartFree(tmp0, const i2.WasmI32(8), const i2.WasmI32(4));
+    return tmp4;
+  }
+
+  @override
+  int getInsecureRandomU64() {
+    final tmp0 = _import183();
+    return tmp0.toInt();
+  }
+}
+
+@pragma("wasm:import", r"component._import184")
+external i2.WasmVoid _import184(i2.WasmI32 p0);
 
 final class _Imported$16 implements i13.InsecureSeed {
   const _Imported$16();
   @override
   (int, int) getInsecureSeed() {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(8), const i2.WasmI32(16));
-    _import182(tmp0);
+    _import184(tmp0);
     final tmp1 = i0.memory.loadInt64(tmp0.toIntUnsigned(), offset: 0);
     final tmp2 = i0.memory.loadInt64(tmp0.toIntUnsigned(), offset: 8);
     final tmp3 = (tmp1.toInt(), tmp2.toInt());
