@@ -35,6 +35,117 @@ use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
 
+/// The custom-section name the loader validates (the deliberate
+/// tina-specific exception; must not change).
+pub const EMBEDDER_ABI_SECTION: &[u8] = b"tina.embedder-abi";
+
+/// The stamp payload version the loader accepts.
+pub const EMBEDDER_ABI_VERSION: u32 = 1;
+
+/// Appends the loader's embedder-ABI stamp to a Wasm component: one custom
+/// section named `tina.embedder-abi` carrying the version as a
+/// little-endian u32. This is the Rust form of wasm_tools' Dart stamper
+/// (`stampAbiBytes` in pkg/wasm_tools/lib/src/stamp/stamp_bytes.dart) —
+/// the byte layout is identical, so both produce the same file for the
+/// same input (pinned by the byte-equality test against the committed
+/// slice fixture).
+pub fn stamp_embedder_abi(component: &[u8]) -> Result<Vec<u8>, String> {
+    let name = EMBEDDER_ABI_SECTION;
+    if existing_stamp_count(component, name)? != 0 {
+        return Err("input already has an embedder-ABI stamp".into());
+    }
+    let version_bytes = [
+        (EMBEDDER_ABI_VERSION & 0xff) as u8,
+        ((EMBEDDER_ABI_VERSION >> 8) & 0xff) as u8,
+        ((EMBEDDER_ABI_VERSION >> 16) & 0xff) as u8,
+        ((EMBEDDER_ABI_VERSION >> 24) & 0xff) as u8,
+    ];
+    let mut payload = Vec::with_capacity(1 + name.len() + version_bytes.len());
+    payload.extend(uleb(name.len() as u32));
+    payload.extend_from_slice(name);
+    payload.extend_from_slice(&version_bytes);
+    let mut section = Vec::with_capacity(1 + payload.len() + 5);
+    section.push(0); // custom section id
+    section.extend(uleb(payload.len() as u32));
+    section.extend_from_slice(&payload);
+
+    let mut stamped = Vec::with_capacity(component.len() + section.len());
+    stamped.extend_from_slice(component);
+    stamped.extend_from_slice(&section);
+    if existing_stamp_count(&stamped, name)? != 1 {
+        return Err("stamp verification failed".into());
+    }
+    Ok(stamped)
+}
+
+const WASM_HEADER: &[u8] = b"\0asm\r\0\x01\0";
+
+fn uleb(value: u32) -> Vec<u8> {
+    let mut out = Vec::with_capacity(5);
+    let mut remaining = value;
+    while remaining >= 0x80 {
+        out.push(((remaining & 0x7f) | 0x80) as u8);
+        remaining >>= 7;
+    }
+    out.push(remaining as u8);
+    out
+}
+
+fn read_uleb(data: &[u8], pos: &mut usize) -> Result<u32, String> {
+    let mut value: u32 = 0;
+    let mut shift = 0u32;
+    loop {
+        if *pos >= data.len() {
+            return Err("truncated section length".into());
+        }
+        let byte = data[*pos];
+        *pos += 1;
+        if shift > 28 || (shift == 28 && byte > 0x0f) {
+            return Err("oversized section length".into());
+        }
+        value |= u32::from(byte & 0x7f) << shift;
+        if byte < 0x80 {
+            return Ok(value);
+        }
+        shift += 7;
+    }
+}
+
+fn existing_stamp_count(data: &[u8], name: &[u8]) -> Result<usize, String> {
+    if !data.starts_with(WASM_HEADER) {
+        return Err("not a version-1 Wasm component".into());
+    }
+    let mut count = 0usize;
+    let mut pos = WASM_HEADER.len();
+    while pos < data.len() {
+        let section_id = data[pos];
+        pos += 1;
+        let length = read_uleb(data, &mut pos)? as usize;
+        let body = pos;
+        let end = body
+            .checked_add(length)
+            .filter(|end| *end <= data.len())
+            .ok_or_else(|| "section exceeds file".to_string())?;
+        if section_id == 0 {
+            let mut cursor = body;
+            let name_length = read_uleb(data, &mut cursor)? as usize;
+            let name_end = cursor + name_length;
+            if name_end > end {
+                return Err("custom section name exceeds section".into());
+            }
+            if region_equals(data, cursor, name_end, name) {
+                count += 1;
+            }
+        }
+        pos = end;
+    }
+    Ok(count)
+}
+
+fn region_equals(data: &[u8], start: usize, end: usize, other: &[u8]) -> bool {
+    end >= start && end - start == other.len() && data[start..end] == *other
+}
+
 /// How long one subprocess may run before the service kills it.
 pub const DEFAULT_STEP_TIMEOUT: Duration = Duration::from_secs(300);
 
@@ -305,6 +416,10 @@ impl CompileService {
             abi_json.to_string_lossy().into_owned(),
             "--runtime-helpers".into(),
             self.config.runtime_helpers().to_string_lossy().into_owned(),
+            // The component assembles UNSTAMPED; the Rust writer below
+            // appends the section (the Dart stamper stays the
+            // dev/reference form).
+            "--no-stamp-abi".into(),
             "--output".into(),
             output.to_string_lossy().into_owned(),
         ], &work))?;
@@ -316,7 +431,21 @@ impl CompileService {
         if bytes.is_empty() {
             return Err(CompileFailure { step: "verify", detail: "the built component is empty".into() });
         }
-        let sha256 = hex(&Sha256::digest(&bytes));
+        // The embedder-ABI stamp, in Rust (byte-identical to the Dart
+        // stamper; pinned by test).
+        let stamp_started = Instant::now();
+        let stamped = stamp_embedder_abi(&bytes).map_err(|error| {
+            CompileFailure { step: "stamp-abi", detail: error }
+        })?;
+        std::fs::write(output, &stamped).map_err(|e| CompileFailure {
+            step: "stamp-abi",
+            detail: format!("writing the stamped component: {e}"),
+        })?;
+        steps.push(format!(
+            "stamp-abi: {} ms",
+            stamp_started.elapsed().as_millis()
+        ));
+        let sha256 = hex(&Sha256::digest(&stamped));
         Ok(CompileOutcome {
             artifact: output.to_path_buf(),
             sha256,

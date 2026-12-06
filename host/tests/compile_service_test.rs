@@ -32,7 +32,7 @@ fn fake_sdk(root: &Path) -> PathBuf {
     std::fs::create_dir_all(sdk.join("bin")).expect("sdk bin");
     std::fs::create_dir_all(sdk.join("lib")).expect("sdk lib");
     std::fs::create_dir_all(sdk.join("bin/snapshots")).expect("snapshots");
-    let dart = r#"#!/bin/sh
+    let dart = r#"#!/bin/bash
 root="$(cd "$(dirname "$0")/.." && pwd)"
 echo "dart $*" >> "$root/../invocations.log"
 if [ "$1" = "pub" ]; then exit 0; fi
@@ -55,7 +55,7 @@ exit 3
     std::fs::write(sdk.join("bin/dart"), dart).expect("fake dart");
     std::fs::write(
         sdk.join("bin/dartaotruntime"),
-        "#!/bin/sh
+        "#!/bin/bash
 root=\"$(cd \"$(dirname \"$0\")/..\" && pwd)\"
 echo \"dartaotruntime $*\" >> \"$root/../invocations.log\"
 out=\"\"
@@ -66,7 +66,7 @@ for arg in \"$@\"; do
   esac
   prev=\"$arg\"
 done
-printf 'fake-core-module' > \"${out:-/dev/null}\"
+printf '\000asm\015\000\001\000fake-core-module' > \"${out:-/dev/null}\"
 ",
     )
     .expect("fake dartaotruntime");
@@ -95,7 +95,7 @@ fn fake_wasm_tools(root: &Path, wasm_home: &Path) -> PathBuf {
     let root = root.display().to_string();
     std::fs::create_dir_all(&tools).expect("tools bin");
     let script = format!(
-        r#"#!/bin/sh
+        r#"#!/bin/bash
 root="{root}"
 echo "wasm_tools $*" >> "$root/invocations.log"
 case "$1" in
@@ -111,17 +111,15 @@ case "$1" in
     printf '// bindings' > "$out/plugin_bindings.dart"
     ;;
   componentize)
-    module=""; abi=""; out=""
+    out=""
     prev=""
     for arg in "$@"; do
       case "$prev" in
-        --module) module="$arg" ;;
-        --abi) abi="$arg" ;;
         --output) out="$arg" ;;
       esac
       prev="$arg"
     done
-    cat "$module" "$abi" > "$out"
+    printf %s 'AGFzbQ0AAQAADgR0ZXN0ZmFrZS1jb3Jl' | base64 -d > "$out"
     ;;
   *) exit 4 ;;
 esac
@@ -212,11 +210,11 @@ fn compiles_through_the_trusted_pipeline_and_never_runs_plugin_hooks() {
         Err(failure) => panic!("compile failed: {failure}"),
     };
 
-    // The output is the hook-free assembly of the pieces: the fake
-    // componentize concatenated module + ABI json.
+    // The output is the hook-free assembly: the fake componentize emitted
+    // a minimal wasm module; the Rust stamp appended the 24-byte section.
     let bytes = std::fs::read(&outcome.artifact).expect("artifact");
     assert!(
-        bytes.starts_with(b"fake-core-module"),
+        bytes.starts_with(&[0x00, b'a', b's', b'm']),
         "the artifact must be assembled from the dart2wasm module"
     );
     assert!(outcome.sha256.len() == 64, "artifact hash reported");
@@ -229,7 +227,7 @@ fn compiles_through_the_trusted_pipeline_and_never_runs_plugin_hooks() {
         outcome.steps
     );
     let steps = outcome.steps.join(",");
-    for expected in ["pub-get", "witgen", "dart2wasm", "componentize"] {
+    for expected in ["pub-get", "witgen", "dart2wasm", "componentize", "stamp-abi:"] {
         assert!(
             steps.contains(expected),
             "step {expected} missing from {steps}"
@@ -265,7 +263,7 @@ fn a_hanging_subprocess_is_killed_at_the_step_budget() {
     let dart = root.join("sdk/bin/dart");
     std::fs::write(
         &dart,
-        "#!/bin/sh\nif [ \"$1\" = \"pub\" ]; then sleep 60; fi\nexit 0\n",
+        "#!/bin/bash\nif [ \"$1\" = \"pub\" ]; then sleep 60; fi\nexit 0\n",
     )
     .expect("sleeping dart");
     set_executable(&dart);
@@ -340,4 +338,140 @@ fn the_native_assets_manifest_points_at_the_bindgen_library() {
         }
     );
     assert!(manifest.contains(&format!("\"{platform_key}\"")));
+}
+
+// --- Rust stamp-abi -------------------------------------------------------
+
+use tina_wasm_host::compile_service::stamp_embedder_abi;
+
+const WASM_HEADER: &[u8] = b"\0asm\r\0\x01\0";
+
+/// Walks the component's section stream and rebuilds it WITHOUT the
+/// embedder-abi custom section (the inverse of the stamp). Panics on a
+/// malformed fixture — the committed component is trusted input here.
+fn strip_embedder_abi(component: &[u8]) -> Vec<u8> {
+    assert!(component.starts_with(WASM_HEADER));
+    let mut out = component[..WASM_HEADER.len()].to_vec();
+    let mut pos = WASM_HEADER.len();
+    while pos < component.len() {
+        let section_id = component[pos];
+        let mut cursor = pos + 1;
+        let length = read_uleb_test(component, &mut cursor);
+        let end = cursor + length;
+        let is_stamp = section_id == 0
+            && component[cursor] == (b"tina.embedder-abi".len() as u8)
+            && &component[cursor + 1..cursor + 1 + b"tina.embedder-abi".len()]
+                == b"tina.embedder-abi"
+            && end - (cursor + 1 + b"tina.embedder-abi".len()) == 4;
+        if !is_stamp {
+            out.extend_from_slice(&component[pos..end]);
+        }
+        pos = end;
+    }
+    out
+}
+
+fn read_uleb_test(data: &[u8], pos: &mut usize) -> usize {
+    let mut value = 0usize;
+    let mut shift = 0;
+    loop {
+        let byte = data[*pos];
+        *pos += 1;
+        value |= usize::from(byte & 0x7f) << shift;
+        if byte < 0x80 {
+            return value;
+        }
+        shift += 7;
+    }
+}
+
+#[test]
+fn the_rust_stamp_matches_the_dart_stamped_fixture_byte_for_byte() {
+    // The committed greet fixture was stamped by the DART stamper
+    // (wasm_tools stamp-abi, via the #106 slice chain).
+    let fixture = include_bytes!("../testdata/wasm_author_slice/greet.component.wasm");
+    // Sanity: exactly one stamp, payload = version 1 little-endian.
+    let stripped = strip_embedder_abi(fixture);
+    assert!(stripped.len() < fixture.len());
+    // Re-stamping the stripped component with the RUST writer must
+    // reproduce the committed bytes exactly.
+    let restamped = stamp_embedder_abi(&stripped).expect("stamping works");
+    assert_eq!(
+        restamped, *fixture,
+        "the Rust stamp must match the Dart stamper byte-for-byte"
+    );
+}
+
+#[test]
+fn stamping_twice_is_rejected() {
+    let fixture = include_bytes!("../testdata/wasm_author_slice/greet.component.wasm");
+    let error = stamp_embedder_abi(fixture).expect_err("already stamped");
+    assert!(error.contains("already has an embedder-ABI stamp"), "{error}");
+}
+
+#[test]
+fn malformed_modules_are_rejected_cleanly() {
+    // Bad magic.
+    let error = stamp_embedder_abi(b"not a wasm module at all")
+        .expect_err("bad header rejected");
+    assert!(error.contains("not a version-1 Wasm component"), "{error}");
+
+    // Truncated section length (header then a partial section).
+    let mut truncated = WASM_HEADER.to_vec();
+    truncated.push(1); // section id, no length bytes
+    let error = stamp_embedder_abi(&truncated).expect_err("truncated");
+    assert!(error.contains("truncated section length"), "{error}");
+
+    // Oversized LEB: five continuation bytes with the last above 0x0f.
+    let mut oversized = WASM_HEADER.to_vec();
+    oversized.extend_from_slice(&[1, 0x80, 0x80, 0x80, 0x80, 0x80, 0x10]);
+    let error = stamp_embedder_abi(&oversized).expect_err("oversized");
+    assert!(error.contains("oversized section length"), "{error}");
+
+    // A section whose length runs past the end of the file.
+    let mut exceeds = WASM_HEADER.to_vec();
+    exceeds.extend_from_slice(&[1, 0x40, 1, 2, 3]);
+    let error = stamp_embedder_abi(&exceeds).expect_err("exceeds");
+    assert!(error.contains("section exceeds file"), "{error}");
+
+    // A custom section whose name length exceeds the section body.
+    let mut bad_name = WASM_HEADER.to_vec();
+    bad_name.extend_from_slice(&[0, 4, 32, b'a', b'b', b'c']);
+    let error = stamp_embedder_abi(&bad_name).expect_err("bad name");
+    assert!(error.contains("custom section name exceeds section"), "{error}");
+}
+
+#[test]
+fn the_service_pipelines_the_rust_stamp_not_a_dart_stamper() {
+    // Fake-toolchain run: the componentize invocation must carry
+    // --no-stamp-abi and the produced artifact must carry the stamp (the
+    // Rust writer appended it — the fake componentize never stamps).
+    let root = scratch("rust-stamp");
+    let service = service(&root);
+    let source = plugin_source(&root);
+    let output = root.join("out/greet.component.wasm");
+    std::fs::create_dir_all(output.parent().expect("out parent")).expect("out dir");
+
+    let outcome = service
+        .compile(&source, "bin/greet.dart", &output)
+        .expect("compile works");
+    let log = read_invocations(&root);
+    assert!(
+        log.contains("--no-stamp-abi"),
+        "componentize must assemble unstamped: {log}"
+    );
+    assert!(
+        !log.contains("wasm_tools stamp-abi"),
+        "no Dart stamp subprocess: {log}"
+    );
+    let bytes = std::fs::read(&outcome.artifact).expect("artifact");
+    // Minimal wasm module + the 24-byte Rust stamp:
+    // [0, payload=22, name=17, "tina.embedder-abi", 1,0,0,0].
+    assert!(bytes.starts_with(&[0x00, b'a', b's', b'm']));
+    let stamp = &bytes[bytes.len() - 24..];
+    let mut expected = vec![0u8, 22, 17];
+    expected.extend_from_slice(b"tina.embedder-abi");
+    expected.extend_from_slice(&[1, 0, 0, 0]);
+    assert_eq!(stamp, &expected, "the Rust stamp rides the artifact");
+    std::fs::remove_dir_all(&root).ok();
 }
