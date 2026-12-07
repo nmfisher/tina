@@ -107,7 +107,7 @@ final class _FakeRegistryPort implements PluginRegistryPort {
     required String model,
   }) async {
     prompts.add('prompt($id, $sessionId, $model)');
-    return 'fake ${id} section';
+    return 'fake ${id} section (model=$model session=$sessionId)';
   }
 
   @override
@@ -121,6 +121,17 @@ final class _FakeRegistryPort implements PluginRegistryPort {
   Future<RegistryOutcome> unload({required String id}) async {
     unloads.add(id);
     return const RegistryOutcome.ok();
+  }
+
+  @override
+  Future<List<RegistryTool>> listTools() async => const [];
+
+  @override
+  Future<String> executeTool({
+    required String namespacedName,
+    required String argsJson,
+  }) async {
+    throw PluginBuildViaRegistryException('failed');
   }
 
   @override
@@ -373,6 +384,44 @@ void main() {
     expect(port.unloads, ['greet']);
   });
 
+  test('onPrompt runs every mounted plugin through the host prompt with '
+      'the turn session id and live model name', () async {
+    final port = _FakeRegistryPort()
+      ..generationsById = {'greet': 3, 'second': 1};
+    final terminal = _CaptureTerminal();
+    final admin = WasmPluginAdminPlugin(
+      manager: PluginManager(bridge: _RecordingBridge()),
+      terminal: terminal,
+      registry: port,
+      consentPrompt: (_) async => true,
+    );
+    final provider = ScriptedProvider(
+      [scriptedReply('hi')],
+      model: 'claude-opus',
+    );
+    final loop = AgentLoop(provider: provider, plugins: [admin]);
+    loop.mountPlugin(admin);
+    await loop.runTurn(Input('hello', id: 'turn-7'));
+
+    // The live provider model rides every plugin prompt frame — exact
+    // strings, not a shape check: an empty model used to pass vacuously
+    // because the third split part was just the closing paren. The model
+    // reaches the hook through TurnContext.modelName, which the loop's
+    // phase copies must carry.
+    expect(port.prompts, hasLength(2), reason: 'one frame per mounted entry');
+    expect(
+      port.prompts,
+      containsAll([
+        'prompt(greet, turn-7, claude-opus)',
+        'prompt(second, turn-7, claude-opus)',
+      ]),
+    );
+
+    final sections = admin.lastPromptSectionsForTest();
+    expect(sections.any((s) => s.contains('fake greet section')), isTrue);
+    expect(sections.any((s) => s.contains('fake second section')), isTrue);
+  });
+
   test('onPrompt runs every mounted plugin through the host prompt and '
       'adds its section', () async {
     final port = _FakeRegistryPort()
@@ -391,7 +440,13 @@ void main() {
 
     expect(
       port.prompts,
-      containsAll(['prompt(greet, turn-7, )', 'prompt(second, turn-7, )']),
+      // The provider's default model ('scripted') threads through the
+      // phase copies now; an empty frame here would mean the copy lost
+      // modelName.
+      containsAll([
+        'prompt(greet, turn-7, scripted)',
+        'prompt(second, turn-7, scripted)',
+      ]),
     );
     final sections = admin.lastPromptSectionsForTest();
     expect(sections.any((s) => s.contains('fake greet section')), isTrue);

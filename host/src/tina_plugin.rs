@@ -297,6 +297,13 @@ impl PluginRegistry {
         self.entries.get(lease).map(|entry| entry.state)
     }
 
+    /// The live instance handle for [lease] (read-only; no state checks —
+    /// callers gate on `state_of` themselves).
+    #[cfg(test)]
+    fn handle_of(&self, lease: &str) -> Option<PluginId> {
+        self.entries.get(lease).map(|entry| entry.handle)
+    }
+
     fn info_of(&self, lease: &str) -> Option<(String, u64)> {
         self.entries
             .get(lease)
@@ -541,11 +548,121 @@ impl TinaPluginRuntime {
 
     /// Debug/status surface: the plugin id and generation a live lease
     /// resolves to (`None` once the lease is disposed).
+    /// Whether the engine-service store gate is OPEN for [lease]'s
+    /// instance — the `PluginPolicy.allow_engine_service_call` the runtime
+    /// was built with. Debug/verification surface for the grants wiring
+    /// (the registry's `engine-service-call` grant must thread into this
+    /// gate); the gate itself is enforced in the engine-service binding.
+    #[cfg(test)]
+    pub(crate) fn allows_engine_service_call(&self, lease: &str) -> Option<bool> {
+        let handle = {
+            let registry = match self.registry.lock() {
+                Ok(registry) => registry,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            registry.handle_of(lease)?
+        };
+        let boundary = match self.boundary.lock() {
+            Ok(boundary) => boundary,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        boundary.allow_call_of(handle).ok()
+    }
+
     pub fn instance_info(&self, lease: &str) -> Option<(String, u64)> {
         match self.registry.lock() {
             Ok(registry) => registry.info_of(lease),
             Err(poisoned) => poisoned.into_inner().info_of(lease),
         }
+    }
+
+    /// The tools the mounted plugin declares (host-mediated list-tools).
+    /// Blocking; call under spawn_blocking.
+    pub fn boundary_list_tools(
+        &self,
+        lease: &str,
+    ) -> Result<Vec<crate::plugin_loader::PluginTool>, wasmtime::Error> {
+        let mut boundary = self.boundary.lock().map_err(|_| wasmtime::Error::msg("boundary poisoned"))?;
+        self.flush_pending_drains(&mut boundary);
+        let handle = self
+            .registry
+            .lock()
+            .map_err(|_| wasmtime::Error::msg("registry poisoned"))?
+            .dispatch_begin(lease)
+            .map_err(|violation| {
+                wasmtime::Error::msg(format!(
+                    "plugin list-tools: {}",
+                    violation.message.unwrap_or_default()
+                ))
+            })?;
+        let result = boundary.list_tools(handle);
+        let drain_now = self
+            .registry
+            .lock()
+            .map(|mut registry| registry.dispatch_end(lease))
+            .map_err(|_| wasmtime::Error::msg("registry poisoned"))?;
+        // Mirror boundary_execute_tool's settlement: a trapping listing
+        // retires the Store (force_dispose) — no Ready-state lease may
+        // keep pointing at a retired Store — and deferred drains flush
+        // here where the boundary is exclusively held.
+        if result.is_err() {
+            let mut loud_buffer = Vec::new();
+            self.registry
+                .lock()
+                .map(|mut registry| registry.force_dispose(lease, &mut loud_buffer))
+                .map_err(|_| wasmtime::Error::msg("registry poisoned"))?;
+            for message in loud_buffer {
+                self.loud(message);
+            }
+        } else if drain_now {
+            self.complete_drain(&mut boundary, lease);
+        }
+        self.flush_pending_drains(&mut boundary);
+        result
+    }
+
+    /// Executes a plugin-provided tool by its plain name (the host
+    /// namespaces on the loop surface). Blocking; call under
+    /// spawn_blocking.
+    pub fn boundary_execute_tool(
+        &self,
+        lease: &str,
+        name: &str,
+        args_json: &str,
+    ) -> Result<std::result::Result<String, crate::plugin_loader::PluginFailure>, wasmtime::Error> {
+        let mut boundary = self.boundary.lock().map_err(|_| wasmtime::Error::msg("boundary poisoned"))?;
+        self.flush_pending_drains(&mut boundary);
+        let handle = self
+            .registry
+            .lock()
+            .map_err(|_| wasmtime::Error::msg("registry poisoned"))?
+            .dispatch_begin(lease)
+            .map_err(|violation| {
+                wasmtime::Error::msg(format!(
+                    "plugin execute: {}",
+                    violation.message.unwrap_or_default()
+                ))
+            })?;
+        let result = boundary.execute_tool(handle, name, args_json);
+        let drain_now = self
+            .registry
+            .lock()
+            .map(|mut registry| registry.dispatch_end(lease))
+            .map_err(|_| wasmtime::Error::msg("registry poisoned"))?;
+        if result.is_err() {
+            let mut loud_buffer = Vec::new();
+            self.registry
+                .lock()
+                .map(|mut registry| registry.force_dispose(lease, &mut loud_buffer))
+                .map_err(|_| wasmtime::Error::msg("registry poisoned"))?;
+            for message in loud_buffer {
+                self.loud(message);
+            }
+        } else if drain_now {
+            self.complete_drain(&mut boundary, lease);
+        }
+        self.flush_pending_drains(&mut boundary);
+        result
     }
 
     /// Debug/status surface: the generation a disposed lease carried, or
@@ -617,12 +734,16 @@ impl TinaPluginRuntime {
             *bytes = fresh;
         }
         let bytes = self.bytes.lock().map_err(|_| TinaPluginError::Failed)?;
-        let handle = boundary
-            .load(&bytes, self.policy)
-            .map_err(|_| TinaPluginError::Failed)?;
+        let handle = boundary.load(&bytes, self.policy).map_err(|error| {
+            eprintln!("tina-wasm-host: plugin open: admission failed: {error:?}");
+            TinaPluginError::Failed
+        })?;
         let descriptor = match boundary.describe(handle) {
             Ok(descriptor) => descriptor,
-            Err(_) => {
+            Err(error) => {
+                eprintln!(
+                    "tina-wasm-host: plugin open: describe failed: {error:?}"
+                );
                 let _ = boundary.retire(handle);
                 return Err(TinaPluginError::Failed);
             }
@@ -707,7 +828,15 @@ impl TinaPluginRuntime {
         }
         self.flush_pending_drains(&mut boundary);
         match result {
-            Err(_error) => Err(TinaPluginError::Failed),
+            // The trap's own rendering (epoch kill, guest exception, boundary
+            // error) is the only place the CAUSE exists — the session WIT's
+            // error variant is unit-only, so the payload-less `failed` the
+            // engine sees cannot carry it. Loud-log it here so the loss is
+            // the WIT shape's, not the log's.
+            Err(error) => {
+                self.loud(format!("plugin prompt call failed: {error}"));
+                Err(TinaPluginError::Failed)
+            }
             Ok(inner) => {
                 // A close() during the call already drained/disposed the
                 // lease: discard the result rather than return output for a
@@ -720,13 +849,25 @@ impl TinaPluginRuntime {
                     registry.state_of(lease) == Some(InstanceState::Ready)
                 };
                 if !still_ready {
+                    self.loud(format!(
+                        "plugin prompt result discarded: lease {lease} closed \
+                         mid-call"
+                    ));
                     return Err(TinaPluginError::Failed);
                 }
                 match inner {
                     Ok(section) => Ok(section),
                     Err(PluginFailure::ServiceDenied) => Err(TinaPluginError::Denied),
                     Err(PluginFailure::ServiceUnavailable) => Err(TinaPluginError::Unavailable),
-                    Err(PluginFailure::Rejected(_) | PluginFailure::Failed(_)) => {
+                    // The plugin's own rejected/failed text: preserved in the
+                    // loud log; the unit `failed` variant is what the WIT
+                    // shape can carry to the engine.
+                    Err(PluginFailure::Rejected(message)) => {
+                        self.loud(format!("plugin prompt rejected: {message}"));
+                        Err(TinaPluginError::Failed)
+                    }
+                    Err(PluginFailure::Failed(message)) => {
+                        self.loud(format!("plugin prompt failed: {message}"));
                         Err(TinaPluginError::Failed)
                     }
                 }

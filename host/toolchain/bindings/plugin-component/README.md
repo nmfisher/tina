@@ -39,3 +39,29 @@ sha256sum <tina>/host/testdata/plugin_probe/plugin.wit \
 
 A unit test pins `world.sha256` against the source WIT — changing the
 WIT without regenerating fails the suite.
+
+## Grants (plugin-registry design §2)
+
+Mounted plugins carry a grants list; the DEFAULT is none — a plugin
+declaring no grants gets nothing beyond its own prompt hook (deny by
+design). This host build ENFORCES a small vocabulary and REFUSES the
+rest (enforce-or-fail-closed):
+
+- `session.read-context` — enforced at the session broker (context
+  reads). It carries the engine-service CALL authority with it: the
+  context broker sits behind the engine-service import, so a
+  read-context plugin must be able to call that import (the broker
+  still gates the requests themselves).
+- `engine-service-call` — enforced at the engine-service store gate:
+  the stand-alone authority to call the engine service, without any
+  context reads (the broker refuses those without read-context).
+- `engine-service-import` — declared, not callable: the standard plugin
+  world mandates the import, admission pins its exact shape, and the
+  import alone carries no callable authority.
+
+`network`, `filesystem:mode=…` and `session-store:access=…` have NO
+enforcement plumbing in this host build: load REFUSES them (`denied`)
+rather than accepting-but-ignoring — a grant the host cannot enforce
+must not mount as if it had. Unknown or malformed strings fail closed
+the same way. The refused surfaces return as accepted grants when their
+enforcement lands.

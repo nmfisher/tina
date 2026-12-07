@@ -58,11 +58,17 @@ final class TurnContext {
     this.decision = const Decision.allow(),
     this.outcome,
     this.hookFailure,
+    this.modelName = '',
   })  : messages = messages,
         promptSections = promptSections,
         pinnedTools = pinnedTools;
 
   final CancelToken _cancel;
+
+  /// The live model name the provider serves, threaded from the loop's
+  /// provider at context assembly. Empty when unknown (tests, legacy
+  /// compositions). Plugin prompt hooks read it for their frames.
+  final String modelName;
 
   /// Mark the turn cancelled. First call wins.
   void cancel(String why) => _cancel.cancel(why);
@@ -130,7 +136,9 @@ final class TurnContext {
   /// a copy are invisible to the turn until the loop keeps that copy; the
   /// cancellation token and the payload objects are shared (see the class
   /// doc), and the copy starts with a null [hookFailure] — a fresh phase,
-  /// not the previous phase's diagnostic.
+  /// not the previous phase's diagnostic. [modelName] carries: it is the
+  /// turn's read-only frame data, and plugin hooks read it (a copy that
+  /// dropped it made every plugin see an empty model).
   TurnContext copy() => TurnContext(
         _cancel,
         input: input,
@@ -141,5 +149,6 @@ final class TurnContext {
         toolResult: toolResult,
         decision: decision,
         outcome: outcome,
+        modelName: modelName,
       );
 }

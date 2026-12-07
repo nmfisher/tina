@@ -45,8 +45,11 @@ abstract interface class Registry {
   compileCustom({required String sourceDir});
 
   /// Mounts [artifact] under [id]. [grants] are the canonical capability
-  /// strings (plugin-registry design §2); the running host accepts exactly
-  /// 'session.read-context' — anything else is denied (fail closed).
+  /// strings (plugin-registry design §2); the running host accepts
+  /// 'session.read-context' plus the §2 vocabulary — 'network',
+  /// 'filesystem:mode=…,paths=…', 'session-store:access=…'. Unknown
+  /// grants are denied (fail closed). A plugin declaring no grants gets
+  /// nothing beyond prompt/context.
   Future<i0.Result<void, RegistryError>> load({
     required String id,
     required String artifact,
@@ -57,8 +60,8 @@ abstract interface class Registry {
   Future<i0.Result<void, RegistryError>> unload({required String id});
 
   /// Closes the live lease and re-reads the artifact: a fresh component
-  /// instance; this plugin's generation advances by one. In-instance state
-  /// not persisted through the artifact is lost.
+  /// instance; this plugin's generation advances by one. In-instance
+  /// state not persisted through the artifact is lost.
   Future<i0.Result<void, RegistryError>> reload({required String id});
 
   /// Every mounted plugin with its live generation.
@@ -78,6 +81,25 @@ abstract interface class Registry {
     >
   >
   listPlugins();
+
+  /// Every tool the mounted plugins declare, namespaced
+  /// `<plugin-id>__<tool-name>` per entry.
+  Future<
+    i0.Result<
+      List<({String name, String description, String inputSchema})>,
+      RegistryError
+    >
+  >
+  listTools();
+
+  /// Executes a plugin-provided tool by its NAMESPACED loop name.
+  /// args-json is the tool-call arguments object, JSON-encoded. Errors
+  /// are tool-level (isError content), never store traps; outputs are
+  /// bounded by the engine's 256KB cap.
+  Future<i0.Result<String, RegistryError>> executeTool({
+    required String namespacedName,
+    required String argsJson,
+  });
 
   /// Runs the plugin's prompt hook: the host mediates the call into the
   /// plugin's own Store (session.wit on-prompt's shape, per plugin id).

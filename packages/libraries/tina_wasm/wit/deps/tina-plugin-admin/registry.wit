@@ -38,6 +38,18 @@ interface registry {
     artifact-hash: string,
   }
 
+  /// One tool a mounted plugin provides, exactly the JSON shapes the
+  /// engine's ToolSchema carries (description + JSON-Schema parameters).
+  record plugin-tool {
+    /// The tool's NAMESPACED loop name (`<registry-id>__<tool-name>`);
+    /// the loop surface knows tools by this name only.
+    name: string,
+    /// Human-readable description sent to the model.
+    description: string,
+    /// JSON-encoded input schema (JSON Schema, engine shape).
+    input-schema: string,
+  }
+
   /// Compiles a plugin source directory through the trusted service.
   /// Standard worlds (the pinned bindings snapshot) never run witgen;
   /// a non-standard world answers `denied` — the caller may then ask
@@ -52,20 +64,49 @@ interface registry {
   compile-custom: async func(source-dir: string) -> result<compile-outcome, error>;
 
   /// Mounts [artifact] under [id]. [grants] are the canonical capability
-  /// strings (plugin-registry design §2); the running host accepts exactly
-  /// 'session.read-context' — anything else is denied (fail closed).
+  /// strings (plugin-registry design §2) under an enforce-or-fail-closed
+  /// contract: 'session.read-context' (context reads) and
+  /// 'engine-service-call' (the engine-service call gate) are ENFORCED
+  /// here. The keys are tied one way: a read-context plugin also carries
+  /// the call authority, because the context broker sits BEHIND the
+  /// engine-service import — without call authority the read-context
+  /// grant could not deliver its promise. The broker still gates the
+  /// requests themselves. 'engine-service-import' is DECLARED (the world
+  /// mandates the import, admission pins its shape, and it carries no
+  /// callable authority). The 'network', 'filesystem:…' and
+  /// 'session-store:…' surfaces have no enforcement plumbing in this
+  /// host build: they are REFUSED (`denied`) rather than
+  /// accepted-but-ignored, and unknown or malformed strings fail closed
+  /// the same way. DEFAULT: a plugin
+  /// declaring no grants gets nothing beyond prompt/context.
   load: async func(id: string, artifact: string, grants: list<string>) -> result<_, error>;
 
   /// Drops the plugin's live lease and its registry entry.
   unload: async func(id: string) -> result<_, error>;
 
   /// Closes the live lease and re-reads the artifact: a fresh component
-  /// instance; this plugin's generation advances by one. In-instance state
-  /// not persisted through the artifact is lost.
+  /// instance; this plugin's generation advances by one. In-instance
+  /// state not persisted through the artifact is lost.
   reload: async func(id: string) -> result<_, error>;
 
   /// Every mounted plugin with its live generation.
   list-plugins: async func() -> result<list<plugin-entry>, error>;
+
+  /// Every tool the mounted plugins declare, namespaced
+  /// `<registry-id>__<tool-name>` per entry. The `__` separator is
+  /// reserved for the host: registry ids carrying it are refused at
+  /// load, so the first `__` always splits id from tool name even when
+  /// a tool name itself contains `__`.
+  list-tools: async func() -> result<list<plugin-tool>, error>;
+
+  /// Executes a plugin-provided tool by its NAMESPACED loop name.
+  /// args-json is the tool-call arguments object, JSON-encoded. Errors
+  /// are tool-level (isError content), never store traps; outputs are
+  /// bounded by the engine's 256KB cap.
+  execute-tool: async func(
+    namespaced-name: string,
+    args-json: string,
+  ) -> result<string, error>;
 
   /// Runs the plugin's prompt hook: the host mediates the call into the
   /// plugin's own Store (session.wit on-prompt's shape, per plugin id).

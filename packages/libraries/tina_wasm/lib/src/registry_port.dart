@@ -22,6 +22,24 @@ final class RegistryCompile {
   final String sha256;
 }
 
+/// One tool a mounted plugin declares (the engine's ToolSchema shape:
+/// description + JSON-Schema parameters).
+final class RegistryTool {
+  const RegistryTool({
+    required this.namespacedName,
+    required this.name,
+    required this.description,
+    required this.inputSchema,
+  });
+
+  /// The loop-surface name: `<registry-id>__<tool-name>` (collision-proof
+  /// across plugins).
+  final String namespacedName;
+  final String name;
+  final String description;
+  final String inputSchema;
+}
+
 /// One registry entry as `list` reports it.
 final class RegistryEntryStatus {
   const RegistryEntryStatus({
@@ -80,6 +98,16 @@ abstract interface class PluginRegistryPort {
   Future<RegistryOutcome> unload({required String id});
   Future<RegistryOutcome> reload({required String id});
   Future<List<RegistryEntryStatus>> listPlugins();
+
+  /// Every tool the mounted plugins declare (namespaced for the loop).
+  Future<List<RegistryTool>> listTools();
+
+  /// Executes a plugin-provided tool by its namespaced loop name.
+  /// Returns the tool's text output; errors are tool-level content.
+  Future<String> executeTool({
+    required String namespacedName,
+    required String argsJson,
+  });
 
   /// Runs the plugin's prompt hook (the host mediates into the plugin's
   /// own Store). Throws [PluginBuildViaRegistryException] on the WIT

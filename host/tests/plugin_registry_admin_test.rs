@@ -221,6 +221,8 @@ fn compile_through_the_registry_end_to_end_when_the_toolchain_is_present() {
             ),
             allow_custom_wit: false,
             allowed_source_roots: Vec::new(),
+            componentize_bin: std::env::var_os("TINA_COMPONENTIZE_AOT_BIN")
+                .map(PathBuf::from),
         }),
     );
 
@@ -277,6 +279,104 @@ fn copy_dir(from: &Path, to: &Path) {
     }
 }
 
+/// The tool-provision flow (gated): the slice fixture declares one tool
+/// (echo); after load it appears namespaced, executes through the plugin
+/// instance, and disappears after unload.
+#[test]
+fn tool_provision_declare_execute_and_unload_removes() {
+    let home = std::env::var("HOME").unwrap_or_default();
+    let dart_sdk = std::env::var_os("TINA_STABLE_DART_SDK")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(&home).join("stable-sdk/dart-sdk"));
+    let wasm_home = std::env::var_os("TINA_WASM_DART_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(&home).join("wasm.dart"));
+    if !dart_sdk.join("bin/dart").is_file()
+        || !wasm_home
+            .join("pkg/wasm_tools/bin/wasm_tools.dart")
+            .is_file()
+    {
+        eprintln!(
+            "skipping: no authoring toolchain (dart: {:?}, wasm.dart: {:?})",
+            dart_sdk, wasm_home
+        );
+        return;
+    }
+
+    let root = scratch("tools");
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("testdata/wasm_author_slice/plugin");
+    let source = root.join("plugin");
+    std::fs::create_dir_all(&source).expect("plugin dir");
+    copy_dir(&fixture, &source);
+
+    let registry = MultiPluginRegistry::new(
+        root.join("consent.json"),
+        Some(tina_wasm_host::compile_service::CompileServiceConfig {
+            dart_sdk,
+            wasm_home,
+            work_root: root.join("work"),
+            step_timeout: Duration::from_secs(300),
+            bindings_dir: Some(
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("toolchain/bindings/plugin-component"),
+            ),
+            allow_custom_wit: false,
+            allowed_source_roots: Vec::new(),
+            componentize_bin: std::env::var_os("TINA_COMPONENTIZE_AOT_BIN")
+                .map(PathBuf::from),
+        }),
+    );
+
+    let outcome = registry.compile(&source).expect("trusted compile");
+    registry
+        .load("greet", &outcome.artifact, &[], "local")
+        .expect("tool plugin loads");
+
+    // Declare: the namespaced tool is visible.
+    let tools = registry.list_tools().expect("list tools");
+    assert_eq!(tools.len(), 1, "the fixture declares exactly echo");
+    let (namespaced, tool) = &tools[0];
+    assert_eq!(namespaced, "greet__echo");
+    assert_eq!(tool.name, "echo");
+
+    // Invoke: routed back into the plugin instance; result returns.
+    let output = registry
+        .execute_tool(namespaced, r#"{"text":"through the loop"}"#)
+        .expect("execute works")
+        .expect("echo answers ok");
+    assert_eq!(output, "echo: through the loop");
+
+    // Unknown tool on the same plugin: tool-level failure, not a trap.
+    let unknown = registry
+        .execute_tool("greet__absent", "{}")
+        .expect("no trap");
+    assert!(unknown.is_err(), "unknown tool is a tool-level error");
+
+    // A second mount under another id lists BOTH entries' namespaced
+    // tools and execution routes into the owning entry.
+    registry
+        .load("greet-2", &outcome.artifact, &[], "local")
+        .expect("second mount");
+    let tools = registry.list_tools().expect("list tools");
+    let mut names: Vec<&str> = tools.iter().map(|(name, _)| name.as_str()).collect();
+    names.sort_unstable();
+    assert_eq!(names, vec!["greet-2__echo", "greet__echo"], "namespaced");
+    let output = registry
+        .execute_tool("greet-2__echo", r#"{"text":"second"}"#)
+        .expect("no registry error")
+        .expect("second instance answers");
+    assert_eq!(output, "echo: second");
+    registry.unload("greet-2").expect("unload the second mount");
+
+    // Unload removes the tools.
+    registry.unload("greet").expect("unload");
+    let tools = registry.list_tools().expect("list tools");
+    assert!(tools.is_empty(), "unload removes the tools: {tools:?}");
+
+    std::fs::remove_dir_all(&root).ok();
+}
+
 /// Compile-service limits stay applied to registry-driven builds.
 #[test]
 fn registry_respects_plugin_limits() {
@@ -285,3 +385,150 @@ fn registry_respects_plugin_limits() {
     let limits = PluginLimits::default();
     assert!(limits.call_deadline >= Duration::from_secs(1));
 }
+
+/// Group 2: the grant vocabulary beyond session.read-context, under the
+/// enforce-or-fail-closed contract. `engine-service-call` is enforced
+/// (it threads into the store gate); the §2 network/filesystem/
+/// session-store surfaces have no enforcement plumbing in this host
+/// build, so they are REFUSED (`denied`) rather than accepted-but-
+/// ignored; unknown grants fail closed the same way.
+#[test]
+fn grant_vocabulary_enforced_refused_and_unknown() {
+    let root = scratch("grants");
+    let artifact = root.join("greet.component.wasm");
+    std::fs::write(&artifact, fixture_component()).expect("fixture artifact");
+    let registry = registry(&root);
+
+    // The enforced vocabulary mounts.
+    for grants in [
+        vec!["session.read-context".to_string()],
+        vec!["engine-service-call".to_string()],
+        vec![
+            "engine-service-import".to_string(),
+            "engine-service-call".to_string(),
+        ],
+        vec![
+            "session.read-context".to_string(),
+            "engine-service-call".to_string(),
+        ],
+    ] {
+        let id = format!("greet-{}", grants.join("+").replace([':', '=', ','], "-"));
+        registry
+            .load(&id, &artifact, &grants, "local")
+            .unwrap_or_else(|error| {
+                panic!("grants {grants:?} must mount: {error:?}")
+            });
+    }
+
+    // The §2 surfaces without enforcement plumbing are refused, not
+    // accepted-but-ignored: a grant the host cannot enforce must not
+    // mount as if it had.
+    for refused in [
+        "network",
+        "filesystem:mode=ro",
+        "filesystem:mode=rw,paths=workspace",
+        "session-store:access=redacted-read",
+        "session-store:access=read",
+    ] {
+        assert!(
+            matches!(
+                registry.load(
+                    &format!("refused-{refused}"),
+                    &artifact,
+                    &[refused.to_string()],
+                    "local"
+                ),
+                Err(tina_wasm_host::plugin_registry_admin::RegistryError::Denied)
+            ),
+            "unenforceable grant {refused} must be denied"
+        );
+    }
+
+    // Unknown grants fail closed — a typoed grant must not silently mount
+    // as grant-less.
+    for bad in [
+        "netwrok",
+        "filesystem:",
+        "session-store:access=write",
+        "network:*",
+    ] {
+        assert!(
+            matches!(
+                registry.load(
+                    &format!("bad-{bad}"),
+                    &artifact,
+                    &[bad.to_string()],
+                    "local"
+                ),
+                Err(tina_wasm_host::plugin_registry_admin::RegistryError::Denied)
+            ),
+            "unknown grant {bad} must be denied"
+        );
+    }
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// The consent predicate the engine's flow calls before asking the human:
+/// it mirrors load's admission exactly — enforced and declared strings
+/// pass; refused strings (unenforceable surfaces, typos) answer false so
+/// the ask never promises a capability the host would refuse.
+#[test]
+fn grants_are_known_predicate_mirrors_admission() {
+    let root = scratch("known-grants");
+    let registry = registry(&root);
+    assert!(registry.grants_are_known(&[]));
+    assert!(registry.grants_are_known(&["session.read-context".into()]));
+    assert!(registry.grants_are_known(&["engine-service-call".into()]));
+    assert!(registry.grants_are_known(&["engine-service-import".into()]));
+    assert!(!registry.grants_are_known(&["network".into()]));
+    assert!(
+        !registry
+            .grants_are_known(&["filesystem:mode=ro,paths=workspace".into()])
+    );
+    assert!(
+        !registry
+            .grants_are_known(&["session-store:access=redacted-read".into()])
+    );
+    assert!(!registry.grants_are_known(&["netwrok".into()]));
+    assert!(!registry.grants_are_known(&["network:*".into()]));
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// The loop-tool namespace is collision-proof because `load` reserves
+/// `__` in registry ids: the first `__` in `<id>__<tool-name>` always
+/// splits id from tool name. A caller-chosen id carrying the separator
+/// (or an empty id) fails the mount — `Failed`, a naming matter, not a
+/// permissions one.
+#[test]
+fn registry_ids_reserved_separator_and_empty_are_rejected() {
+    let root = scratch("id-collision");
+    let artifact = root.join("greet.component.wasm");
+    std::fs::write(&artifact, fixture_component()).expect("fixture artifact");
+    let registry = registry(&root);
+
+    for id in ["a__b", "__lead", "trail__", ""] {
+        assert!(
+            matches!(
+                registry.load(id, &artifact, &[], "local"),
+                Err(tina_wasm_host::plugin_registry_admin::RegistryError::Failed)
+            ),
+            "registry id {id:?} must be rejected"
+        );
+    }
+    // A single underscore is a legal id character.
+    registry
+        .load("a_b", &artifact, &[], "local")
+        .expect("single underscore ids mount");
+    // execute_tool with an unknown namespace prefix stays `Failed` (no
+    // such entry) — it must never misroute into another entry's tools.
+    let routed = registry.execute_tool("ghost__echo", "{}");
+    assert!(
+        matches!(
+            routed,
+            Err(tina_wasm_host::plugin_registry_admin::RegistryError::Failed)
+        ),
+        "unknown namespace prefix must not route anywhere"
+    );
+    std::fs::remove_dir_all(&root).ok();
+}
+

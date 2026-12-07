@@ -8,9 +8,12 @@
 //! on every close, counters per runtime).
 //!
 //! Grants are the canonical capability strings of the plugin-registry
-//! design (docs/plugin-registry-design.md §2); the running host accepts
-//! exactly `session.read-context` and everything else is denied before
-//! any mount. Local-trust consent is hash-keyed and persisted
+//! design (docs/plugin-registry-design.md §2). The contract is
+//! enforce-or-fail-closed: every string this host accepts is either
+//! ENFORCED at a capability boundary or DECLARED-and-shape-checked;
+//! everything else — including the §2 surfaces whose mediation is not
+//! wired in this host build — is REFUSED (`denied`) rather than
+//! accepted-but-ignored. Local-trust consent is hash-keyed and persisted
 //! (§9), so the engine-side build flow can keep asking once per artifact
 //! hash across sessions.
 
@@ -19,11 +22,75 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use crate::compile_service::{CompileService, CompileServiceConfig};
-use crate::plugin_loader::{PluginCallFrame, PluginLimits};
+use crate::plugin_loader::{
+    PluginCallFrame, PluginLimits, PluginPolicy, PluginTool, PluginFailure,
+};
 use crate::tina_plugin::{TinaPluginError, TinaPluginRuntime};
 
-/// The only grant the running host accepts today (design §2/§4, §7).
+/// The grant the running host enforces for session context reads (design
+/// §2); mapped onto the runtime's allow_read_context.
 pub const ACCEPTED_GRANT: &str = "session.read-context";
+
+/// Enforced: the authority to CALL the engine service. Threads into the
+/// runtime's PluginPolicy.allow_engine_service_call (the store gate the
+/// broker sits behind). This used to ride session.read-context silently;
+/// it is its own grant now.
+pub const ENGINE_SERVICE_CALL_GRANT: &str = "engine-service-call";
+
+/// Declared: the standard plugin world MANDATES the engine-service
+/// import, admission pins its exact shape, and the import alone carries
+/// no callable authority — a plugin cannot exist without it and calling
+/// it is `engine-service-call`. The string is accepted as the manifest's
+/// declaration of that mandatory import.
+pub const ENGINE_SERVICE_IMPORT_GRANT: &str = "engine-service-import";
+
+/// The §2 vocabulary this host build REFUSES (fail closed): shaped
+/// grants whose capability boundary does not exist here yet. A grant the
+/// host cannot enforce must not mount as if it had — `network` would
+/// promise mediated HTTP, `filesystem`/`session-store` would promise
+/// preopens/history reads, and none of that plumbing exists plugin-side
+/// in this build. They come back as accepted grants when their
+/// enforcement lands.
+pub const NETWORK_GRANT: &str = "network";
+pub const FILESYSTEM_GRANT_PREFIX: &str = "filesystem:";
+pub const SESSION_STORE_GRANT_PREFIX: &str = "session-store:";
+
+/// The enforce-or-fail-closed admission decision for one grant string.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum GrantAdmission {
+    /// Enforced by the running host at a capability boundary.
+    Enforced,
+    /// Declared and enforced by admission itself (shape-pinned, inert).
+    Declared,
+    /// Unknown, malformed, or not enforceable in this host build:
+    /// refused (`denied`).
+    Refused,
+}
+
+/// The single predicate `grants_are_known` and `load` both run, so the
+/// consent flow can never offer a string the host would refuse (and the
+/// host can never accept one the flow would not have shown).
+fn grant_admission(grant: &str) -> GrantAdmission {
+    match grant {
+        ACCEPTED_GRANT | ENGINE_SERVICE_CALL_GRANT => GrantAdmission::Enforced,
+        ENGINE_SERVICE_IMPORT_GRANT => GrantAdmission::Declared,
+        NETWORK_GRANT => GrantAdmission::Refused,
+        _ if grant.starts_with(FILESYSTEM_GRANT_PREFIX)
+            && grant.len() > FILESYSTEM_GRANT_PREFIX.len() =>
+        {
+            GrantAdmission::Refused
+        }
+        _ if grant.starts_with(SESSION_STORE_GRANT_PREFIX)
+            && matches!(
+                &grant[SESSION_STORE_GRANT_PREFIX.len()..],
+                "access=redacted-read" | "access=read"
+            ) =>
+        {
+            GrantAdmission::Refused
+        }
+        _ => GrantAdmission::Refused,
+    }
+}
 
 /// Registry capacity: each entry owns an engine + boundary; a bound keeps
 /// a runaway loader from exhausting the machine.
@@ -182,6 +249,18 @@ impl MultiPluginRegistry {
         self.consent.consented(hash)
     }
 
+    /// Whether a grants list is fully admissible to this host (the
+    /// predicate the engine's consent flow calls BEFORE asking the
+    /// human). True means every string is enforced or declared here; a
+    /// refused string (including the §2 surfaces without enforcement
+    /// plumbing) answers false, so the ask never promises a capability
+    /// the host would then refuse at load.
+    pub fn grants_are_known(&self, grants: &[String]) -> bool {
+        grants
+            .iter()
+            .all(|grant| grant_admission(grant) != GrantAdmission::Refused)
+    }
+
     pub fn remember_consent(&self, hash: &str) {
         self.consent.remember(hash);
     }
@@ -193,6 +272,71 @@ impl MultiPluginRegistry {
             artifact: outcome.0,
             sha256: outcome.1,
         })
+    }
+
+    /// Every tool the mounted plugins declare, namespaced `<id>__<name>`
+    /// (the loop surface's collision-proof names).
+    ///
+    /// Fault isolation: entries are snapshotted and called one by one
+    /// OUTSIDE the entries lock, and one entry's failure (a trap retires
+    /// its Store inside the boundary) skips only that entry — loud in the
+    /// host log — instead of failing the whole listing and blinding the
+    /// loop to every other plugin's tools.
+    pub fn list_tools(&self) -> Result<Vec<(String, PluginTool)>, RegistryError> {
+        let snapshot: Vec<(String, Arc<TinaPluginRuntime>, String)> = {
+            let entries = self.entries.lock().map_err(|_| RegistryError::Failed)?;
+            entries
+                .iter()
+                .map(|(id, entry)| (id.clone(), entry.runtime.clone(), entry.lease.clone()))
+                .collect()
+        };
+        let mut tools = Vec::new();
+        for (id, runtime, lease) in snapshot {
+            match runtime.boundary_list_tools(&lease) {
+                Ok(entry_tools) => {
+                    for tool in entry_tools {
+                        tools.push((format!("{id}__{}", tool.name), tool));
+                    }
+                }
+                Err(error) => {
+                    eprintln!(
+                        "tina-wasm-host: plugin {id} list-tools failed (its tools \
+                         are hidden this turn, other plugins unaffected): {error}"
+                    );
+                }
+            }
+        }
+        Ok(tools)
+    }
+
+    /// Executes the namespaced tool: routes back into the entry that owns
+    /// it. Tool-level errors stay content-shaped; a guest trap surfaces as
+    /// `failed`. The namespaced name splits on the FIRST `__`, which is
+    /// unambiguous because `load` reserves `__` in registry ids — a tool
+    /// NAME may still carry `__` freely (the remainder rides after the
+    /// first separator).
+    pub fn execute_tool(
+        &self,
+        namespaced_name: &str,
+        args_json: &str,
+    ) -> Result<std::result::Result<String, PluginFailure>, RegistryError> {
+        let (id, plain_name) = namespaced_name
+            .split_once("__")
+            .ok_or(RegistryError::Failed)?;
+        let runtime = {
+            let entries = self.entries.lock().map_err(|_| RegistryError::Failed)?;
+            entries
+                .get(id)
+                .map(|entry| (entry.runtime.clone(), entry.lease.clone()))
+                .ok_or(RegistryError::Failed)?
+        };
+        let (runtime, lease) = runtime;
+        runtime
+            .boundary_execute_tool(&lease, plain_name, args_json)
+            .map_err(|error| {
+                eprintln!("tina-wasm-host: plugin execute-tool failed: {error}");
+                RegistryError::Failed
+            })
     }
 
     /// The consented rare path for NON-standard WIT worlds: runs witgen.
@@ -271,6 +415,14 @@ impl MultiPluginRegistry {
     /// Mounts [artifact] under [id]. The artifact is re-read from disk on
     /// every open/reload, so a rebuilt file is picked up without a new
     /// `load`.
+    ///
+    /// [id] must not contain `__` (and must not be empty): it is the LEFT
+    /// side of the `<id>__<tool-name>` loop namespace, split on the FIRST
+    /// `__` in `execute_tool`. A caller-chosen id carrying the separator
+    /// would make `a__b` + tool `c` and `a` + tool `b__c` produce the same
+    /// loop name — the separator is therefore reserved for the host, and
+    /// a violating id fails the mount (`Failed`: a naming matter, not a
+    /// permissions one).
     pub fn load(
         &self,
         id: &str,
@@ -278,18 +430,55 @@ impl MultiPluginRegistry {
         grants: &[String],
         origin: &str,
     ) -> Result<PluginEntry, RegistryError> {
+        if id.is_empty() || id.contains("__") {
+            eprintln!(
+                "tina-wasm-host: plugin load: id {id:?} is not a valid registry \
+                 id (must be non-empty and free of \"__\": it namespaces the \
+                 plugin's loop tools)"
+            );
+            return Err(RegistryError::Failed);
+        }
         for grant in grants {
-            if grant != ACCEPTED_GRANT {
-                eprintln!("tina-wasm-host: plugin load: unsupported grant {grant}");
-                return Err(RegistryError::Denied);
+            match grant_admission(grant) {
+                GrantAdmission::Enforced | GrantAdmission::Declared => {}
+                GrantAdmission::Refused => {
+                    eprintln!(
+                        "tina-wasm-host: plugin load: grant {grant:?} refused \
+                         (unknown, malformed, or not enforced by this host \
+                         build — the network/filesystem/session-store \
+                         mediation is not wired plugin-side yet): fail closed"
+                    );
+                    return Err(RegistryError::Denied);
+                }
             }
         }
         let read_context = grants.iter().any(|grant| grant == ACCEPTED_GRANT);
+        // Enforcement at the capability boundaries this build has:
+        // - session.read-context gates the session broker (below);
+        // - engine-service-call gates the engine-service store gate;
+        // - engine-service-import is structural (world-mandated, inert,
+        //   shape-pinned by admission) and always allowed here;
+        // - network/filesystem/session-store never reach this point
+        //   (refused above, not accepted-but-unenforced).
+        let policy = PluginPolicy {
+            allow_engine_service_import: true,
+            // The engine-service store gate opens for the stand-alone
+            // call grant OR for session.read-context: the context broker
+            // sits BEHIND the engine-service import, so a read-context
+            // plugin must be able to call it — the broker still gates
+            // the requests themselves. The boot-time runtime ties these
+            // the same way (TinaPluginRuntime::with_policy); the
+            // registry path must not disagree.
+            allow_engine_service_call: read_context
+                || grants
+                    .iter()
+                    .any(|grant| grant == ENGINE_SERVICE_CALL_GRANT),
+        };
         // The artifact-root gate: `is_within` fails CLOSED (an
         // uncanonicalizable path is never provably inside). It only
         // answers for an artifact that RESOLVES: a missing artifact must
-        // surface as the read failure below (Failed), not as a
-        // permissions answer.
+        // surface as the read failure below (Failed), not a permissions
+        // answer.
         if !self.allowed_artifact_roots.is_empty()
             && artifact.exists()
             && !self.allowed_artifact_roots.iter().any(|root| {
@@ -329,10 +518,11 @@ impl MultiPluginRegistry {
             eprintln!("tina-wasm-host: plugin load: id {id} is already loaded");
             return Err(RegistryError::Failed);
         }
-        let runtime = Arc::new(TinaPluginRuntime::watching_artifact(
+        let runtime = Arc::new(TinaPluginRuntime::watching_with_policy(
             crate::tina_plugin::plugin_engine()
                 .map_err(|_| RegistryError::Failed)?,
             artifact.to_path_buf(),
+            policy,
             read_context,
             PluginLimits::default(),
         )
@@ -493,5 +683,87 @@ impl MultiPluginRegistry {
     fn remove(&self, id: &str) -> Result<Entry, RegistryError> {
         let mut entries = self.entries.lock().map_err(|_| RegistryError::Failed)?;
         entries.remove(id).ok_or(RegistryError::Failed)
+    }
+}
+
+#[cfg(test)]
+mod grants_enforcement {
+    use super::*;
+
+    fn scratch_root(label: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "tina-grants-enforcement-{label}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("scratch dir");
+        dir
+    }
+
+    /// The grant -> PluginPolicy -> store gate wiring: the gate opens for
+    /// the stand-alone `engine-service-call` grant AND for
+    /// `session.read-context` — the context broker sits BEHIND the
+    /// engine-service import, so a read-context plugin must be able to
+    /// call it (the broker still gates the requests themselves; the
+    /// boot-time runtime ties the keys the same way). The meaningful
+    /// negative: NO grants leaves the gate closed. The boundary behavior
+    /// behind the gate (a call with the gate closed answers `denied`
+    /// before the broker is ever consulted) lives in the engine-service
+    /// binding; on toolchain machines the slice e2e exercises it end to
+    /// end, and here the wiring `grants -> PluginPolicy -> store gate` is
+    /// pinned directly.
+    #[test]
+    fn engine_service_call_grant_opens_the_store_gate() {
+        let root = scratch_root("call-gate");
+        let artifact = root.join("greet.component.wasm");
+        std::fs::write(
+            &artifact,
+            include_bytes!("../testdata/wasm_author_slice/greet.component.wasm"),
+        )
+        .expect("fixture artifact");
+        let registry = MultiPluginRegistry::new(root.join("consent.json"), None)
+            .with_allowed_artifact_roots(vec![root.clone()]);
+
+        registry
+            .load(
+                "no-call",
+                &artifact,
+                &["session.read-context".to_string()],
+                "local",
+            )
+            .expect("read-context-only mounts");
+        registry
+            .load(
+                "with-call",
+                &artifact,
+                &[
+                    "session.read-context".to_string(),
+                    "engine-service-call".to_string(),
+                ],
+                "local",
+            )
+            .expect("call grant mounts");
+        registry
+            .load("bare", &artifact, &[], "local")
+            .expect("no grants mounts");
+
+        let entries = registry.entries.lock().expect("entries");
+        for (id, expected) in
+            [("no-call", true), ("with-call", true), ("bare", false)]
+        {
+            let entry = entries.get(id).expect("entry mounted");
+            assert_eq!(
+                entry.runtime.allows_engine_service_call(&entry.lease),
+                Some(expected),
+                "{id}: read-context or the call grant opens the gate; \
+                 no grants keeps it closed"
+            );
+        }
+        drop(entries);
+
+        registry.unload("no-call").ok();
+        registry.unload("with-call").ok();
+        registry.unload("bare").ok();
+        std::fs::remove_dir_all(&root).ok();
     }
 }

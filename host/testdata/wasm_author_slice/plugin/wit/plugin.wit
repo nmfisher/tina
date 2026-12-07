@@ -49,6 +49,21 @@ interface plugin {
   /// Artifacts built before this member exist unload with a host warning.
   /// It takes nothing and returns nothing: teardown signalling only.
   release-plugin: func();
+
+  /// Additive tool-provision members (v0.2.0 evolution): a plugin MAY
+  /// declare tools for the agent loop and execute them when invoked.
+  /// Artifacts without these members simply provide no tools; a plugin
+  /// declaring none gets nothing beyond prompt/context.
+  record tool {
+    name: string,
+    description: string,
+    input-schema: string,
+  }
+
+  list-tools: func() -> list<tool>;
+
+  execute-tool: func(name: string, args-json: string)
+    -> result<string, plugin-error>;
 }
 
 /// In the acyclic baseline the runner owns the call order. This world is

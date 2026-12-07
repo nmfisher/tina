@@ -75,6 +75,11 @@ abstract interface class Plugin {
   /// Artifacts built before this member exist unload with a host warning.
   /// It takes nothing and returns nothing: teardown signalling only.
   void releasePlugin();
+  List<({String name, String description, String inputSchema})> listTools();
+  i0.Result<String, PluginPluginError> executeTool({
+    required String name,
+    required String argsJson,
+  });
 }
 
 final class TokenOwnerToken {}

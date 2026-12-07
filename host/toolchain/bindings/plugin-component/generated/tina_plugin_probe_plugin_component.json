@@ -49,6 +49,41 @@
           "parameters": [],
           "result": 8
         },
+        "execute-tool": {
+          "exported_name": "component_4",
+          "options": {
+            "uses_memory": true,
+            "uses_strings": true,
+            "uses_realloc": true,
+            "is_async": false,
+            "uses_callback": false,
+            "post_return": "component_4_postreturn"
+          },
+          "parameters": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "args-json",
+              "type": "string"
+            }
+          ],
+          "result": 12
+        },
+        "list-tools": {
+          "exported_name": "component_3",
+          "options": {
+            "uses_memory": true,
+            "uses_strings": true,
+            "uses_realloc": true,
+            "is_async": false,
+            "uses_callback": false,
+            "post_return": "component_3_postreturn"
+          },
+          "parameters": [],
+          "result": 13
+        },
         "release-plugin": {
           "exported_name": "component_2",
           "options": {
@@ -74,14 +109,14 @@
           "parameters": [
             {
               "name": "service",
-              "type": 10
+              "type": 11
             },
             {
               "name": "input",
               "type": "string"
             }
           ],
-          "result": 11
+          "result": 12
         }
       }
     }
@@ -192,7 +227,7 @@
             "name": "create",
             "kind": "freestanding",
             "params": [],
-            "result": 15
+            "result": 17
           }
         },
         "docs": {
@@ -231,7 +266,8 @@
           "service": 6,
           "service-error": 7,
           "descriptor": 8,
-          "plugin-error": 9
+          "plugin-error": 9,
+          "tool": 10
         },
         "functions": {
           "run": {
@@ -240,14 +276,14 @@
             "params": [
               {
                 "name": "service",
-                "type": 10
+                "type": 11
               },
               {
                 "name": "input",
                 "type": "string"
               }
             ],
-            "result": 11
+            "result": 12
           },
           "describe": {
             "name": "describe",
@@ -262,6 +298,27 @@
             "docs": {
               "contents": "Additive lifecycle member (v0.1.0 evolution): the host invokes this\nexactly once while draining an instance, before its Store is dropped.\nArtifacts built before this member exist unload with a host warning.\nIt takes nothing and returns nothing: teardown signalling only."
             }
+          },
+          "list-tools": {
+            "name": "list-tools",
+            "kind": "freestanding",
+            "params": [],
+            "result": 13
+          },
+          "execute-tool": {
+            "name": "execute-tool",
+            "kind": "freestanding",
+            "params": [
+              {
+                "name": "name",
+                "type": "string"
+              },
+              {
+                "name": "args-json",
+                "type": "string"
+              }
+            ],
+            "result": 12
           }
         },
         "docs": {
@@ -272,13 +329,13 @@
       {
         "name": "token-owner",
         "types": {
-          "token": 12
+          "token": 14
         },
         "functions": {
           "[constructor]token": {
             "name": "[constructor]token",
             "kind": {
-              "constructor": 12
+              "constructor": 14
             },
             "params": [
               {
@@ -286,7 +343,7 @@
                 "type": "u32"
               }
             ],
-            "result": 16
+            "result": 18
           },
           "inspect": {
             "name": "inspect",
@@ -294,7 +351,7 @@
             "params": [
               {
                 "name": "value",
-                "type": 13
+                "type": 15
               }
             ],
             "result": "u32"
@@ -308,7 +365,7 @@
       {
         "name": "token-relay",
         "types": {
-          "token": 14
+          "token": 16
         },
         "functions": {
           "relay": {
@@ -317,10 +374,10 @@
             "params": [
               {
                 "name": "value",
-                "type": 17
+                "type": 19
               }
             ],
-            "result": 17
+            "result": 19
           }
         },
         "docs": {
@@ -457,6 +514,33 @@
         }
       },
       {
+        "name": "tool",
+        "kind": {
+          "record": {
+            "fields": [
+              {
+                "name": "name",
+                "type": "string"
+              },
+              {
+                "name": "description",
+                "type": "string"
+              },
+              {
+                "name": "input-schema",
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "owner": {
+          "interface": 3
+        },
+        "docs": {
+          "contents": "Additive tool-provision members (v0.2.0 evolution): a plugin MAY\ndeclare tools for the agent loop and execute them when invoked.\nArtifacts without these members simply provide no tools; a plugin\ndeclaring none gets nothing beyond prompt/context."
+        }
+      },
+      {
         "name": null,
         "kind": {
           "handle": {
@@ -476,6 +560,13 @@
         "owner": null
       },
       {
+        "name": null,
+        "kind": {
+          "list": 10
+        },
+        "owner": null
+      },
+      {
         "name": "token",
         "kind": "resource",
         "owner": {
@@ -486,7 +577,7 @@
         "name": null,
         "kind": {
           "handle": {
-            "borrow": 12
+            "borrow": 14
           }
         },
         "owner": null
@@ -494,7 +585,7 @@
       {
         "name": "token",
         "kind": {
-          "type": 12
+          "type": 14
         },
         "owner": {
           "interface": 5
@@ -513,7 +604,7 @@
         "name": null,
         "kind": {
           "handle": {
-            "own": 12
+            "own": 14
           }
         },
         "owner": null
@@ -522,7 +613,7 @@
         "name": null,
         "kind": {
           "handle": {
-            "own": 14
+            "own": 16
           }
         },
         "owner": null

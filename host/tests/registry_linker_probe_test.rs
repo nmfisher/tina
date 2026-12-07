@@ -1,5 +1,5 @@
 //! The linker-admission probe: a component importing the FULL
-//! `tina:plugin-admin/registry@0.1.0` interface (all nine members) plus
+//! `tina:plugin-admin/registry@0.1.0` interface (all eleven members) plus
 //! the full `tina:plugin-host/session@0.1.0` interface must instantiate
 //! through `runner::build_linker`.
 //!
@@ -7,11 +7,13 @@
 //! the WIT declared `list-plugins` while the linker bound
 //! `func_new("list", ...)` — every REBUILT component (whose bindings
 //! import list-plugins) failed instantiation, invisible while only
-//! fixture components from before the registry existed were loaded. The
-//! probe imports every member by its WIT name, so ANY linker-name drift
-//! or missing binding breaks this test immediately. (On #108 the probe
-//! grows to the tool world's eleven members; #107 pins the nine its
-//! runner binds.)
+//! fixture components from before the registry existed were loaded. It
+//! is also the test that would have caught the round-2 blocker: the WIT
+//! grew `list-tools`/`execute-tool` and the multi-registry implemented
+//! them, but `build_linker` bound neither — the same silent gap, one
+//! interface evolution later. The probe imports every member by its WIT
+//! name, so ANY linker-name drift or missing binding breaks this test
+//! immediately.
 //!
 //! The probe pins NAMES, not shapes: the linker's `func_new` bindings
 //! are type-polymorphic (they adapt to the import type the component
@@ -21,7 +23,7 @@
 use wasmtime::component::Component;
 use wasmtime::Store;
 
-/// The nine members of `tina:plugin-admin/registry@0.1.0` with their
+/// The eleven members of `tina:plugin-admin/registry@0.1.0` with their
 /// concurrency: the heavy ops are async (bound with `func_new_concurrent`),
 /// the consent pair is sync (`func_new`). An async linker binding MUST be
 /// imported as an async component function, so the probe's shapes carry
@@ -33,6 +35,8 @@ const REGISTRY_MEMBERS: &[(&str, bool)] = &[
     ("unload", true),
     ("reload", true),
     ("list-plugins", true),
+    ("list-tools", true),
+    ("execute-tool", true),
     ("prompt", true),
     ("consented", false),
     ("remember-consent", false),
@@ -124,7 +128,7 @@ async fn a_component_importing_the_full_admin_surface_instantiates_through_the_l
 /// the probe source itself.
 #[test]
 fn the_probe_imports_every_member_of_both_interfaces() {
-    assert_eq!(REGISTRY_MEMBERS.len(), 9, "registry members drifted");
+    assert_eq!(REGISTRY_MEMBERS.len(), 11, "registry members drifted");
     assert_eq!(SESSION_MEMBERS.len(), 3, "session members drifted");
     for (member, _) in REGISTRY_MEMBERS {
         assert!(

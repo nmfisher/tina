@@ -257,6 +257,11 @@ pub struct GuestFlags {
     /// The durable local-consent book (`--plugin-consent-file=path`);
     /// defaults to ~/.tina/plugins/local-consent.json.
     pub plugin_consent_file: Option<std::path::PathBuf>,
+
+    /// An AOT wasm_tools bundle for componentize
+    /// (`--plugin-compile-componentize-bin=path`); absent falls back to
+    /// the JIT `dart run` form.
+    pub plugin_compile_componentize_bin: Option<std::path::PathBuf>,
 }
 
 /// Parses the shared session flags. `--engine=` and positional paths are
@@ -320,6 +325,12 @@ pub fn parse_flags(args: impl Iterator<Item = String>) -> Result<GuestFlags> {
             flags.plugin_compile_wasm_home = Some(path.into());
         } else if arg == "--plugin-compile-allow-custom-wit" {
             flags.plugin_compile_allow_custom_wit = true;
+        } else if let Some(path) = arg.strip_prefix("--plugin-compile-componentize-bin=") {
+            wasmtime::ensure!(
+                flags.plugin_compile_componentize_bin.is_none(),
+                "--plugin-compile-componentize-bin given more than once"
+            );
+            flags.plugin_compile_componentize_bin = Some(path.into());
         } else if let Some(path) = arg.strip_prefix("--plugin-consent-file=") {
             wasmtime::ensure!(
                 flags.plugin_consent_file.is_none(),
@@ -713,6 +724,9 @@ pub(crate) fn prepare(
                     // binaries — and user machines have no checkout.
                     bindings_dir: None,
                     allow_custom_wit: flags.plugin_compile_allow_custom_wit,
+                    // AOT wasm_tools bundle (--plugin-compile-componentize-bin):
+                    // componentize drops from ~18s to ~25ms when present.
+                    componentize_bin: flags.plugin_compile_componentize_bin.clone(),
                     // Plugin sources must live inside a preopen: the
                     // capability policy's read roots are the honest set.
                     allowed_source_roots: policy
@@ -1341,6 +1355,102 @@ pub fn build_linker(
             admin.remember_consent(&hash);
             Ok(())
         })?;
+        // The tool-provision surface: every mounted plugin's declared
+        // tools, namespaced `<registry-id>__<tool-name>` per entry, and
+        // execution routed back into the owning entry. Both run guest
+        // code, so both ride spawn_blocking like the other heavy ops.
+        let admin = plugin_admin.clone();
+        registry_linker.func_new_concurrent(
+            "list-tools",
+            move |_accessor, _ty, params, results| {
+                let admin = admin.clone();
+                Box::pin(async move {
+                    wasmtime::ensure!(
+                        params.is_empty() && results.len() == 1,
+                        "unexpected registry.list-tools signature"
+                    );
+                    let outcome = tokio::task::spawn_blocking(move || admin.list_tools())
+                        .await
+                        .map_err(plugin_admin_join_failure)
+                        .and_then(|joined| joined);
+                    results[0] = match outcome {
+                        Ok(tools) => {
+                            let items = tools
+                                .into_iter()
+                                .map(|(namespaced, tool)| {
+                                    Val::Record(vec![
+                                        ("name".into(), Val::String(namespaced)),
+                                        (
+                                            "description".into(),
+                                            Val::String(tool.description),
+                                        ),
+                                        (
+                                            "input-schema".into(),
+                                            Val::String(tool.input_schema),
+                                        ),
+                                    ])
+                                })
+                                .collect::<Vec<_>>();
+                            Val::Result(Ok(Some(Box::new(Val::List(items)))))
+                        }
+                        Err(error) => registry_error_val(error),
+                    };
+                    Ok(())
+                })
+            },
+        )?;
+        let admin = plugin_admin.clone();
+        registry_linker.func_new_concurrent(
+            "execute-tool",
+            move |_accessor, _ty, params, results| {
+                let parsed = (|| -> Result<(String, String)> {
+                    wasmtime::ensure!(
+                        params.len() == 2 && results.len() == 1,
+                        "unexpected registry.execute-tool signature"
+                    );
+                    let Val::String(namespaced) = &params[0] else {
+                        wasmtime::bail!("namespaced-name is not a string")
+                    };
+                    let Val::String(args_json) = &params[1] else {
+                        wasmtime::bail!("args-json is not a string")
+                    };
+                    Ok((namespaced.clone(), args_json.clone()))
+                })();
+                let admin = admin.clone();
+                Box::pin(async move {
+                    let (namespaced, args_json) = parsed?;
+                    let outcome = tokio::task::spawn_blocking(move || {
+                        admin.execute_tool(&namespaced, &args_json)
+                    })
+                    .await
+                    .map_err(plugin_admin_join_failure)
+                    .and_then(|joined| joined);
+                    results[0] = match outcome {
+                        // Success: the tool output rides the content side.
+                        Ok(Ok(output)) => {
+                            Val::Result(Ok(Some(Box::new(Val::String(output)))))
+                        }
+                        // Tool-level failure (the plugin's own rejected/
+                        // failed variant): the WIT error side is the
+                        // engine's isError-content path. The registry's
+                        // error variant carries no payload string, so the
+                        // message itself stays in the host log and the
+                        // engine surfaces the failure label — evolve the
+                        // variant's shape (payload) to thread messages.
+                        Ok(Err(failure)) => {
+                            eprintln!(
+                                "tina-wasm-host: plugin tool failed: {failure:?}"
+                            );
+                            registry_error_val(
+                                crate::plugin_registry_admin::RegistryError::Failed,
+                            )
+                        }
+                        Err(error) => registry_error_val(error),
+                    };
+                    Ok(())
+                })
+            },
+        )?;
     }
 
     // The layout bridge (`tina:layout/bridge@1.0.0`): the TUI's solve

@@ -611,6 +611,7 @@ final class AgentLoop {
         messages: List.of(derive().messages),
         promptSections: const [],
         pinnedTools: List.of(pinned),
+        modelName: _provider.model,
       );
 
   /// One plugin phase. The copy rule lives here, in one place: each plugin
@@ -814,7 +815,8 @@ final class AgentLoop {
     try {
       _appendBatch([
         TurnStartedEntry(turnId: turnId, at: _now()),
-        InputRecordedEntry(turnId: turnId, text: raw.text, human: raw.human, at: _now()),
+        InputRecordedEntry(
+            turnId: turnId, text: raw.text, human: raw.human, at: _now()),
       ]);
     } catch (e) {
       _inTurn = false;

@@ -181,6 +181,13 @@ pub struct CompileServiceConfig {
     /// The directories a plugin SOURCE may live in (the workspace
     /// preopens). Empty disables the check (tests).
     pub allowed_source_roots: Vec<PathBuf>,
+
+    /// An AOT-compiled wasm_tools bundle (`dart build cli` in the
+    /// wasm.dart wasm_tools package): the service invokes the bundle's
+    /// `bin/wasm_tools` for componentize instead of a `dart run` JIT
+    /// startup (~25ms vs ~18s). None falls back to the JIT form, so CI
+    /// machines without the prebuilt bundle still compile.
+    pub componentize_bin: Option<PathBuf>,
 }
 
 impl Default for CompileServiceConfig {
@@ -193,6 +200,7 @@ impl Default for CompileServiceConfig {
             bindings_dir: None,
             allow_custom_wit: false,
             allowed_source_roots: Vec::new(),
+            componentize_bin: None,
         }
     }
 }
@@ -698,14 +706,7 @@ impl CompileService {
 
         // 6. Hook-free componentize (standard: pre-generated ABI json; custom:
         // witgen's) + the Rust stamp.
-        run("componentize", self.dart_command(vec![
-            format!(
-                "--packages={}",
-                work.join(".dart_tool/package_config.json").display()
-            ),
-            "run".into(),
-            self.config.wasm_tools_entry().to_string_lossy().into_owned(),
-            "componentize".into(),
+        let componentize_args = vec![
             "--module".into(),
             core_module.to_string_lossy().into_owned(),
             "--abi".into(),
@@ -718,7 +719,63 @@ impl CompileService {
             "--no-stamp-abi".into(),
             "--output".into(),
             output.to_string_lossy().into_owned(),
-        ], &work))?;
+        ];
+        let step_started_componentize = Instant::now();
+        match &self.config.componentize_bin {
+            // AOT bundle: one process, no JIT startup (~25ms vs ~18s).
+            Some(bin) => {
+                let mut command = Command::new(bin);
+                command.arg("componentize");
+                command.args(&componentize_args).current_dir(&work);
+                if let Some(path) = std::env::var_os("PATH") {
+                    command.env("PATH", path);
+                }
+                let output_result =
+                    run_with_timeout(&mut command, timeout).map_err(|e| {
+                        CompileFailure {
+                            step: "componentize",
+                            detail: e,
+                            custom_world_required: false,
+                        }
+                    })?;
+                if !output_result.status.success() {
+                    return Err(CompileFailure {
+                        step: "componentize",
+                        detail: format!(
+                            "exit {:?}\nstdout: {}\nstderr: {}",
+                            output_result.status.code(),
+                            String::from_utf8_lossy(&output_result.stdout),
+                            String::from_utf8_lossy(&output_result.stderr)
+                        ),
+                        custom_world_required: false,
+                    });
+                }
+            }
+            // JIT fallback: `dart run wasm_tools componentize` (CI machines
+            // without the prebuilt bundle).
+            None => {
+                run("componentize", self.dart_command(
+                    {
+                        let mut args = vec![
+                            format!(
+                                "--packages={}",
+                                work.join(".dart_tool/package_config.json").display()
+                            ),
+                            "run".into(),
+                            self.config.wasm_tools_entry().to_string_lossy().into_owned(),
+                            "componentize".into(),
+                        ];
+                        args.extend(componentize_args);
+                        args
+                    },
+                    &work,
+                ))?;
+            }
+        }
+        steps.push(format!(
+            "componentize: {} ms",
+            step_started_componentize.elapsed().as_millis()
+        ));;
 
         let bytes = std::fs::read(output).map_err(|e| CompileFailure {
             custom_world_required: false,

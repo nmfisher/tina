@@ -60,6 +60,40 @@ final class WitPluginRegistryPort implements PluginRegistryPort {
   }
 
   @override
+  Future<List<RegistryTool>> listTools() async {
+    final result = await _registry.listTools();
+    return switch (result) {
+      OkResult(value: final tools) => [
+        for (final tool in tools)
+          RegistryTool(
+            namespacedName: tool.name,
+            name: tool.name,
+            description: tool.description,
+            inputSchema: tool.inputSchema,
+          ),
+      ],
+      ErrorResult() => const [],
+    };
+  }
+
+  @override
+  Future<String> executeTool({
+    required String namespacedName,
+    required String argsJson,
+  }) async {
+    final result = await _registry.executeTool(
+      namespacedName: namespacedName,
+      argsJson: argsJson,
+    );
+    return switch (result) {
+      OkResult(value: final output) => output,
+      ErrorResult(value: final error) => throw PluginBuildViaRegistryException(
+        registryFailureFromWit(error).label,
+      ),
+    };
+  }
+
+  @override
   Future<RegistryOutcome> unload({required String id}) async {
     return _outcome(await _registry.unload(id: id));
   }

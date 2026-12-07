@@ -22,6 +22,9 @@
 /// and discards itself instead of writing through a retired store.
 library;
 
+import 'dart:convert'
+    show jsonDecode, jsonEncode, utf8;
+
 import 'package:tina_core/tina_core.dart'
     show Command, Terminal, ToolResult, ToolSchema;
 import 'package:tina_engine_2/tina_engine_2.dart'
@@ -121,6 +124,16 @@ final class WasmPluginAdminPlugin extends AgentPlugin {
   /// Set by the install when it mounted the fresh bytes itself; the
   /// flow's reload step then skips its own registry bounce.
   bool _freshMount = false;
+
+  /// The loop (saved at mount) so plugin tools can register executors
+  /// dynamically as they come and go.
+  AgentLoop? _loop;
+
+  /// Plugin-declared tools, keyed by their namespaced loop name.
+  /// Refreshed in prepareTurn (before the loop pins the turn's tool
+  /// set); unload removes an entry and the next prepareTurn drops its
+  /// schema.
+  final Map<String, ToolSchema> _pluginToolSchemas = {};
 
   /// The shared commit-24 flow with this plugin's manager bound as the
   /// reload/attached side. Two compositions: a native one supplies
@@ -277,6 +290,9 @@ final class WasmPluginAdminPlugin extends AgentPlugin {
                 artifact: compiled.artifact,
                 // A local build never widens grants: mount with none. The
                 // capability gate stays exactly as for any other plugin.
+                // (Per-grant consent rides the registry design's install
+                // manifest flow — the §2 vocabulary is enforced host-side
+                // at load; the mount ask carries the real requested set.)
                 grants: const [],
               );
         if (outcome.failure case final failure?) {
@@ -303,10 +319,13 @@ final class WasmPluginAdminPlugin extends AgentPlugin {
   String _registryIdFor(String sourcePath) {
     final trimmed = sourcePath.trim().replaceAll(RegExp(r'[/\\]+$'), '');
     final base = trimmed.split(RegExp(r'[/\\]')).last;
-    final sanitized = base.toLowerCase().replaceAll(
-      RegExp(r'[^a-z0-9_-]+'),
-      '-',
-    );
+    final sanitized = base
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9_-]+'), '-')
+        // `__` is the loop-tool namespace separator — the host refuses
+        // registry ids containing it — so collapse underscore runs: a
+        // my__plugin directory must not produce an id load() rejects.
+        .replaceAll(RegExp(r'_{2,}'), '-');
     return sanitized.isEmpty ? 'local-plugin' : sanitized;
   }
 
@@ -393,6 +412,7 @@ final class WasmPluginAdminPlugin extends AgentPlugin {
         'required': ['id'],
       },
     ),
+    ..._pluginToolSchemas.values,
   ];
 
   /// The one capability section (commit 25): the tools exist, when to
@@ -420,6 +440,107 @@ capability/policy gate like any other plugin.
   List<String> lastPromptSectionsForTest() => lastPromptSections;
 
   @override
+  Future<void> prepareTurn(TurnContext context) async {
+    final registry = this.registry;
+    if (registry == null) return;
+    try {
+      final tools = await registry.listTools();
+      final fresh = <String, ToolSchema>{};
+      for (final tool in tools) {
+        // Per-tool validation, deliberately OUTSIDE the outer catch: one
+        // plugin shipping a malformed schema must not abort the whole
+        // listing — an abort would leave _pluginToolSchemas stale, still
+        // carrying schemas for entries unloaded since last turn. Skip
+        // just the bad tool; the map is rebuilt wholesale below either
+        // way.
+        final Object? decoded;
+        try {
+          decoded = jsonDecode(tool.inputSchema);
+        } on FormatException {
+          _terminal.writeln(
+            'plugin tool ${tool.namespacedName}: inputSchema is not '
+            'valid JSON; the tool is skipped this turn',
+          );
+          continue;
+        }
+        if (decoded is! Map<String, Object?>) {
+          _terminal.writeln(
+            'plugin tool ${tool.namespacedName}: inputSchema is not a '
+            'JSON object; the tool is skipped this turn',
+          );
+          continue;
+        }
+        fresh[tool.namespacedName] = ToolSchema(
+          name: tool.namespacedName,
+          description:
+              'Plugin tool (${tool.namespacedName}): '
+              '${tool.description}',
+          inputSchema: decoded,
+        );
+      }
+      // Register executors for names not yet wired (mountOn ran once; the
+      // loop map is additive). Stale names (entry unloaded) fail at
+      // dispatch with a tool-level error and vanish from `tools` — the
+      // model never sees them again.
+      final loop = _loop;
+      if (loop != null) {
+        for (final name in fresh.keys) {
+          if (!_pluginToolSchemas.containsKey(name)) {
+            loop.registerExecutor(name, (input) => _runPluginTool(name, input));
+          }
+        }
+      }
+      _pluginToolSchemas
+        ..clear()
+        ..addAll(fresh);
+    } on PluginBuildViaRegistryException {
+      // Registry unavailable: native tools only this turn.
+    } on Object {
+      // A listing failure must not break the turn.
+    }
+  }
+
+  /// Executes a plugin-declared tool: routes through the host registry
+  /// into the plugin instance that owns it. Output is bounded (the same
+  /// 256KB cap the outline carries); errors stay tool-level content.
+  Future<ToolResult> _runPluginTool(
+    String namespacedName,
+    Map<String, Object?> input,
+  ) async {
+    final registry = this.registry;
+    if (registry == null) {
+      return ToolResult(
+        'plugin tools need the host registry (this composition has none)',
+        isError: true,
+      );
+    }
+    const outputCap = 256 * 1024;
+    try {
+      final output = await registry.executeTool(
+        namespacedName: namespacedName,
+        argsJson: jsonEncode(input),
+      );
+      final encoded = utf8.encode(output);
+      if (encoded.length > outputCap) {
+        final truncated = utf8.decode(
+          encoded.sublist(0, outputCap),
+          allowMalformed: true,
+        );
+        return ToolResult(
+          '$truncated\n[plugin tool output truncated at '
+          '${outputCap ~/ 1024}KB]',
+        );
+      }
+      return ToolResult(output);
+    } on PluginBuildViaRegistryException catch (error) {
+      return ToolResult(
+        'plugin tool $namespacedName failed: ${error.label}',
+        isError: true,
+      );
+    }
+  }
+
+  @override
   Future<void> onPrompt(TurnContext c) async {
     c.promptSections.add(pluginLifecycleSection);
     // Loaded plugins run on turns: every mounted registry entry gets its
@@ -434,9 +555,7 @@ capability/policy gate like any other plugin.
     final registry = this.registry;
     if (registry == null) return;
     final sessionId = c.input.id;
-    // The engine context does not carry the live model name; the host
-    // frame records what it can (an empty model degrades gracefully).
-    const model = '';
+    final model = c.modelName;
     try {
       final entries = await registry.listPlugins();
       for (final entry in entries.where((entry) => entry.open)) {
@@ -466,6 +585,7 @@ capability/policy gate like any other plugin.
 
   @override
   void mountOn(AgentLoop loop) {
+    _loop = loop;
     loop.registerContextExecutor(pluginBuildTool, _runBuild);
     loop.registerContextExecutor(pluginLoadTool, _runLoad);
     loop.registerContextExecutor(pluginUnloadTool, _runUnload);
