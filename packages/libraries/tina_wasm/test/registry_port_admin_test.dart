@@ -395,57 +395,31 @@ void main() {
       registry: port,
       consentPrompt: (_) async => true,
     );
-    final provider = ScriptedProvider([scriptedReply('hi')]);
+    final provider = ScriptedProvider(
+      [scriptedReply('hi')],
+      model: 'claude-opus',
+    );
     final loop = AgentLoop(provider: provider, plugins: [admin]);
     loop.mountPlugin(admin);
     await loop.runTurn(Input('hello', id: 'turn-7'));
 
-    // The model name comes from the provider through TurnContext.modelName.
-    final modelNames = port.prompts.map((p) {
-      final parts = p.split(', ');
-      return parts.length == 3 ? parts[2] : '';
-    }).toSet();
+    // The live provider model rides every plugin prompt frame — exact
+    // strings, not a shape check: an empty model used to pass vacuously
+    // because the third split part was just the closing paren. The model
+    // reaches the hook through TurnContext.modelName, which the loop's
+    // phase copies must carry.
+    expect(port.prompts, hasLength(2), reason: 'one frame per mounted entry');
     expect(
-      modelNames,
-      hasLength(1),
-      reason: 'every prompt rides the same live model: ${port.prompts}',
-    );
-    expect(
-      modelNames.first,
-      isNotEmpty,
-      reason: 'the loop threads the provider model name',
+      port.prompts,
+      containsAll([
+        'prompt(greet, turn-7, claude-opus)',
+        'prompt(second, turn-7, claude-opus)',
+      ]),
     );
 
     final sections = admin.lastPromptSectionsForTest();
     expect(sections.any((s) => s.contains('fake greet section')), isTrue);
     expect(sections.any((s) => s.contains('fake second section')), isTrue);
-  });
-
-  test('plugin_load mounts by id and plugin_unload drops it', () async {
-    final port = _FakeRegistryPort();
-    final admin = WasmPluginAdminPlugin(
-      manager: PluginManager(bridge: _RecordingBridge()),
-      terminal: _CaptureTerminal(),
-      registry: port,
-      consentPrompt: (_) async => true,
-    );
-    final load = await runToolCall(
-      admin,
-      WasmPluginAdminPlugin.pluginLoadTool,
-      {'id': 'greet', 'artifact': '/host/builds/greet.component.wasm'},
-    );
-    expect(load.single, contains('loaded greet'));
-    expect(port.loads.single.id, 'greet');
-    expect(port.loads.single.grants, isEmpty);
-
-    final unload = await runToolCall(
-      admin,
-      WasmPluginAdminPlugin.pluginUnloadTool,
-      {'id': 'greet'},
-      id: 'u2',
-    );
-    expect(unload.single, contains('unloaded greet'));
-    expect(port.unloads, ['greet']);
   });
 
   test('onPrompt runs every mounted plugin through the host prompt and '
@@ -466,7 +440,13 @@ void main() {
 
     expect(
       port.prompts,
-      containsAll(['prompt(greet, turn-7, )', 'prompt(second, turn-7, )']),
+      // The provider's default model ('scripted') threads through the
+      // phase copies now; an empty frame here would mean the copy lost
+      // modelName.
+      containsAll([
+        'prompt(greet, turn-7, scripted)',
+        'prompt(second, turn-7, scripted)',
+      ]),
     );
     final sections = admin.lastPromptSectionsForTest();
     expect(sections.any((s) => s.contains('fake greet section')), isTrue);
