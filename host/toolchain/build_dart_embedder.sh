@@ -1,0 +1,351 @@
+#!/bin/sh
+# Build the version-pinned Dart AOT embedder bundle: the static archives PR 3
+# links into libtina_dart_compiler (the Dart VM as a precompiled runtime +
+# dart:io/bin natives), the embedder headers, and the dart2wasm snapshot +
+# platform dill the compile service runs on top of it.
+#
+# Why this exists: PR 1 left the compile path with one external process
+# (dartaotruntime + dart2wasm_product.snapshot). PR 3 replaces that process
+# with the VM linked into the cdylib, which needs libdart built from the
+# SAME Dart SDK tag as the snapshot it loads (the VM rejects snapshots whose
+# version hash or feature string differs). Compiling the VM takes ~7 minutes
+# on 4 cores and ~7 GB of depot_tools/cipd downloads, so it is NOT part of
+# normal tina CI: .github/workflows/dart-embedder.yml runs this script
+# natively per target and publishes the bundle as release assets under
+# dart-embedder-<tag> (the durable copy; see dart_embedder/README.md) as
+# libtina_dart_compiler-deps-<tag>-<target>.tar.gz (+ .sha256).
+#
+# What gets built — the configuration the SHIPPED bin/dartaotruntime has:
+#   tools/gn.py --mode=product --arch=<x64|arm64>
+#   ninja dartaotruntime_product obj/runtime/engine/engine_aot_set.engine.o
+#         obj/runtime/engine/engine_aot_set.dart_engine_impl.o
+# The VM refuses snapshots whose feature string differs, and the official
+# dart2wasm_product.snapshot (like every AOT snapshot the released SDK ships)
+# was produced by a PRODUCT gen_snapshot: a --mode=release runtime fails with
+# "the snapshot requires 'product ...' but the VM has 'release ...'" (seen on
+# the first linux-x64 build here). sdk/BUILD.gn ships runtime/bin:dartaotruntime_product
+# as bin/dartaotruntime, so that is the target; --mode=product makes EVERY
+# unit PRODUCT (the *_product targets alone would leave //runtime/engine's
+# units release-compiled, and PRODUCT and non-PRODUCT VM objects must not be
+# mixed: Isolate/Thread layouts differ). It also defines DART_DISABLE_TIMELINE
+# on Linux, which strips timeline/profiler code but is not part of the
+# snapshot version hash or feature string.
+#   dartaotruntime_product links //runtime:libdart_aotruntime_product
+#   (dart_api_impl, native_api_impl, analyze_snapshot_api_impl, version), the
+#   libdart_vm / libdart_lib / libdart_platform source sets compiled as a
+#   precompiled runtime, //runtime/bin:common_embedder_dart_io_product
+#   (dart:io + io_natives + builtin), libdart_builtin_product,
+#   shared_object_loaders_product (Dart_LoadELF), native_assets_api_product,
+#   icudtl_cc, and the third_party source sets (boringssl, icu, zlib,
+#   perfetto, double-conversion). The two engine units add the DartEngine_*
+#   C API the SDK's own samples/embedder uses — without them an embedder
+#   cannot reach DartUtils::SetupCoreLibraries (print does not work without
+#   it) from C or Rust. dart_embedder/assemble_bundle.sh archives exactly
+#   those link inputs, minus dartaotruntime_product's six CLI units.
+# One patch to the checkout (-fPIC instead of -fPIE, see below): the archive
+# must link into a shared object, and PIE code's thread-local relocations
+# cannot.
+#
+# Usage:
+#   host/toolchain/build_dart_embedder.sh [--sdk-version 3.14.0]
+#       [--target linux-x64|macos-arm64] [--output-dir DIR] [--sdk-root DIR]
+#       [--dart-sdk DIR] [--depot-tools DIR] [--jobs N] [--skip-sync]
+#       [--skip-build] [--skip-smoke]
+# Env (flags win): DART_SDK_VERSION, TINA_EMBEDDER_TARGET, OUTPUT_DIR,
+#   DART_SDK_SOURCE_ROOT, DART_SDK_DIR, DEPOT_TOOLS_DIR, JOBS,
+#   TINA_EMBEDDER_CACHE (default ~/.cache/tina/dart-embedder).
+#
+# --sdk-root is a gclient root (a .gclient beside an sdk/ checkout); it is
+# created on first use and reused, so a second build only pays the ninja
+# increment. --skip-sync reuses a synced root without touching the network.
+# The bundle's snapshot and platform dill come from --dart-sdk: an OFFICIAL
+# SDK at --sdk-version (default: the dart on PATH when its version matches,
+# else ~/stable-sdk/dart-sdk). The script refuses any other version.
+#
+# Disk: the first sync pulls ~7 GB (clang, sysroots, third_party); the build
+# adds ~3 GB of objects. The script checks 25 GB are free before starting.
+set -eu
+cd "$(dirname "$0")/../.."
+ROOT="$PWD"
+TOOLCHAIN="$ROOT/host/toolchain"
+EMBEDDER="$TOOLCHAIN/dart_embedder"
+CACHE="${TINA_EMBEDDER_CACHE:-$HOME/.cache/tina/dart-embedder}"
+
+SDK_VERSION="${DART_SDK_VERSION:-3.14.0}"
+TARGET="${TINA_EMBEDDER_TARGET:-}"
+OUTPUT_DIR="${OUTPUT_DIR:-$ROOT/build/dart-embedder}"
+SDK_ROOT="${DART_SDK_SOURCE_ROOT:-$CACHE/dart-$SDK_VERSION}"
+DART_SDK="${DART_SDK_DIR:-}"
+DEPOT_TOOLS="${DEPOT_TOOLS_DIR:-$CACHE/depot_tools}"
+JOBS="${JOBS:-}"
+SKIP_SYNC=0
+SKIP_BUILD=0
+SKIP_SMOKE=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --sdk-version) SDK_VERSION="$2"; shift 2 ;;
+    --target) TARGET="$2"; shift 2 ;;
+    --output-dir) OUTPUT_DIR="$2"; shift 2 ;;
+    --sdk-root) SDK_ROOT="$2"; shift 2 ;;
+    --dart-sdk) DART_SDK="$2"; shift 2 ;;
+    --depot-tools) DEPOT_TOOLS="$2"; shift 2 ;;
+    --jobs) JOBS="$2"; shift 2 ;;
+    --skip-sync) SKIP_SYNC=1; shift ;;
+    --skip-build) SKIP_BUILD=1; shift ;;
+    --skip-smoke) SKIP_SMOKE=1; shift ;;
+    *) echo "unknown flag: $1" >&2; exit 2 ;;
+  esac
+done
+case "$SDK_VERSION" in
+  [0-9].[0-9]*.[0-9]) ;;
+  *) echo "--sdk-version must be MAJOR.MINOR.PATCH (got '$SDK_VERSION')" >&2; exit 2 ;;
+esac
+case "$SDK_VERSION" in
+  3.14.*) ;;
+  *) echo "refusing: this recipe is validated against Dart 3.14.x only (got $SDK_VERSION);" \
+        "re-check the gn targets in runtime/bin/BUILD.gn and runtime/engine/BUILD.gn first" >&2
+     exit 2 ;;
+esac
+case "$OUTPUT_DIR" in /*) ;; *) OUTPUT_DIR="$ROOT/$OUTPUT_DIR" ;; esac
+case "$SDK_ROOT" in /*) ;; *) SDK_ROOT="$ROOT/$SDK_ROOT" ;; esac
+case "$DEPOT_TOOLS" in /*) ;; *) DEPOT_TOOLS="$ROOT/$DEPOT_TOOLS" ;; esac
+
+# --- target: native only (no cross builds; the gn config for the Mac runner
+# is the Linux one with --arch=arm64 and an xcodebuild/ output root) --------
+OS="$(uname -s)"
+MACHINE="$(uname -m)"
+case "$MACHINE" in
+  x86_64|amd64) MACHINE=x86_64 ;;
+  aarch64|arm64) MACHINE=aarch64 ;;
+esac
+if [ -z "$TARGET" ]; then
+  case "$OS:$MACHINE" in
+    Linux:x86_64) TARGET=linux-x64 ;;
+    Darwin:aarch64) TARGET=macos-arm64 ;;
+    *) echo "cannot infer --target from $OS/$MACHINE; pass --target" >&2; exit 2 ;;
+  esac
+fi
+case "$TARGET" in
+  linux-x64)
+    ARCH=x64
+    [ "$OS" = Linux ] && [ "$MACHINE" = x86_64 ] ||
+      { echo "--target linux-x64 needs a Linux x86_64 host (here: $OS $MACHINE)" >&2; exit 2; }
+    ;;
+  macos-arm64)
+    ARCH=arm64
+    [ "$OS" = Darwin ] && [ "$MACHINE" = aarch64 ] ||
+      { echo "--target macos-arm64 needs an Apple-silicon Mac (here: $OS $MACHINE)" >&2; exit 2; }
+    ;;
+  *) echo "unknown --target '$TARGET' (linux-x64 | macos-arm64)" >&2; exit 2 ;;
+esac
+if [ -z "$JOBS" ]; then
+  if command -v nproc >/dev/null 2>&1; then JOBS="$(nproc)"
+  else JOBS="$(sysctl -n hw.ncpu)"; fi
+fi
+command -v python3 >/dev/null 2>&1 || { echo "python3 is required (gclient, gn.py)" >&2; exit 1; }
+command -v git >/dev/null 2>&1 || { echo "git is required" >&2; exit 1; }
+command -v ar >/dev/null 2>&1 || { echo "ar is required" >&2; exit 1; }
+
+TAG="$SDK_VERSION"                                  # bundle tag = the Dart SDK tag
+BUNDLE_NAME="libtina_dart_compiler-deps-$TAG-$TARGET"
+BUNDLE="$OUTPUT_DIR/$BUNDLE_NAME"
+
+echo "=== Dart embedder bundle: $BUNDLE_NAME"
+echo "=== sdk root: $SDK_ROOT   dart sdk: ${DART_SDK:-<detect>}   jobs: $JOBS"
+
+# --- disk guard --------------------------------------------------------------
+free_gb() {
+  df -Pk "$1" | awk 'NR == 2 { printf "%d", $4 / 1024 / 1024 }'
+}
+mkdir -p "$(dirname "$SDK_ROOT")"
+FREE="$(free_gb "$(dirname "$SDK_ROOT")")"
+echo "=== free space under $(dirname "$SDK_ROOT"): ${FREE} GB"
+if [ "$SKIP_SYNC" = 0 ] && [ "$FREE" -lt 25 ]; then
+  echo "refusing: the first sync pulls ~7 GB and the build adds ~3 GB; need 25 GB free, have $FREE GB." \
+       "Free space or point --sdk-root at a roomier disk." >&2
+  exit 1
+fi
+
+# --- depot_tools (gclient): build-time only, never shipped -------------------
+if [ ! -x "$DEPOT_TOOLS/gclient" ]; then
+  echo "=== cloning depot_tools -> $DEPOT_TOOLS"
+  mkdir -p "$(dirname "$DEPOT_TOOLS")"
+  git clone --depth 1 https://chromium.googlesource.com/chromium/tools/depot_tools.git \
+    "$DEPOT_TOOLS"
+fi
+PATH="$DEPOT_TOOLS:$PATH"
+export PATH
+# depot_tools' wrapper scripts must not try to self-update under a read-only
+# HOME on CI runners.
+export DEPOT_TOOLS_UPDATE=0
+command -v gclient >/dev/null 2>&1 || { echo "gclient not runnable from $DEPOT_TOOLS" >&2; exit 1; }
+
+# --- SDK source at the tag ----------------------------------------------------
+# A gclient root is <root>/.gclient + <root>/sdk. DEPS names the checkout
+# "sdk" (Var("dart_root")), so the directory name is not optional.
+SDK="$SDK_ROOT/sdk"
+mkdir -p "$SDK_ROOT"
+if [ ! -d "$SDK/.git" ]; then
+  echo "=== cloning dart-lang/sdk @ $SDK_VERSION -> $SDK"
+  git clone --depth 1 --branch "$SDK_VERSION" https://github.com/dart-lang/sdk.git "$SDK"
+fi
+SDK_HEAD="$(git -C "$SDK" rev-parse HEAD)"
+SDK_TAG_COMMIT="$(git -C "$SDK" rev-parse "$SDK_VERSION^{commit}" 2>/dev/null || true)"
+if [ -z "$SDK_TAG_COMMIT" ]; then
+  git -C "$SDK" fetch --depth 1 origin "refs/tags/$SDK_VERSION:refs/tags/$SDK_VERSION"
+  SDK_TAG_COMMIT="$(git -C "$SDK" rev-parse "$SDK_VERSION^{commit}")"
+fi
+if [ "$SDK_HEAD" != "$SDK_TAG_COMMIT" ]; then
+  echo "refusing: $SDK is at $SDK_HEAD, not the $SDK_VERSION tag commit $SDK_TAG_COMMIT" >&2
+  exit 1
+fi
+# tools/VERSION is what the build bakes into the VM; the tag alone is not
+# proof the checkout is the release (a moved tag would be).
+CHANNEL="$(sed -n 's/^CHANNEL //p' "$SDK/tools/VERSION")"
+SDK_TOOLS_VERSION="$(sed -n 's/^MAJOR //p' "$SDK/tools/VERSION").$(sed -n 's/^MINOR //p' "$SDK/tools/VERSION").$(sed -n 's/^PATCH //p' "$SDK/tools/VERSION")"
+if [ "$CHANNEL:$SDK_TOOLS_VERSION" != "stable:$SDK_VERSION" ]; then
+  echo "refusing: $SDK/tools/VERSION is $CHANNEL $SDK_TOOLS_VERSION, expected stable $SDK_VERSION" >&2
+  exit 1
+fi
+echo "=== sdk: $SDK @ $SDK_HEAD (tag $SDK_VERSION, $CHANNEL)"
+
+if [ ! -f "$SDK_ROOT/.gclient" ]; then
+  cat > "$SDK_ROOT/.gclient" <<EOF
+# Written by tina's host/toolchain/build_dart_embedder.sh. managed: False keeps
+# the tagged checkout above; gclient only fills third_party/ and buildtools/.
+solutions = [
+  {
+    "name": "sdk",
+    "url": "https://github.com/dart-lang/sdk.git@$SDK_VERSION",
+    "deps_file": "DEPS",
+    "managed": False,
+  },
+]
+EOF
+fi
+
+if [ "$SKIP_SYNC" = 0 ]; then
+  echo "=== gclient sync (clang, sysroots, gn, ninja, third_party) — several GB, minutes"
+  SYNC_START="$(date +%s)"
+  ( cd "$SDK_ROOT" && gclient sync --no-history --shallow --jobs 4 )
+  echo "=== gclient sync done in $(( $(date +%s) - SYNC_START )) s"
+fi
+[ -x "$SDK/buildtools/gn" ] || { echo "$SDK/buildtools/gn missing — run without --skip-sync" >&2; exit 1; }
+[ -x "$SDK/buildtools/ninja/ninja" ] || { echo "ninja missing under $SDK/buildtools — run without --skip-sync" >&2; exit 1; }
+
+# --- the one SDK patch: -fPIC ------------------------------------------------
+# dartaotruntime is an executable, so the SDK compiles every unit -fPIE. That
+# is fine for an executable and wrong for a shared object: PIE code reaches
+# thread_locals with local-exec relocations (R_X86_64_TPOFF32 against
+# dart::Roots::current_), which ld rejects in a .so — and PR 3's cdylib is a
+# shared object. The SDK's _shared toolchain compiles -fPIC but does not
+# generate the runtime's targets, so the recipe flips the two flag lines in
+# build/config/compiler/BUILD.gn (dart_embedder/patches/dart-sdk-<tag>-fpic.patch);
+# executables built from PIC objects are unchanged.
+PATCH="$EMBEDDER/patches/dart-sdk-$SDK_VERSION-fpic.patch"
+[ -f "$PATCH" ] || { echo "no -fPIC patch for $SDK_VERSION under $EMBEDDER/patches" >&2; exit 1; }
+if git -C "$SDK" apply --check "$PATCH" 2>/dev/null; then
+  git -C "$SDK" apply "$PATCH"
+  echo "=== applied $(basename "$PATCH")"
+elif git -C "$SDK" apply --reverse --check "$PATCH" 2>/dev/null; then
+  echo "=== $(basename "$PATCH") already applied"
+else
+  echo "refusing: $PATCH neither applies nor is already applied — the SDK's compiler config changed" >&2
+  exit 1
+fi
+# Nothing else may differ from the tag.
+OTHER="$(git -C "$SDK" status --short --untracked-files=no | grep -v 'build/config/compiler/BUILD.gn' || true)"
+[ -z "$OTHER" ] || {
+  echo "refusing: $SDK has tracked modifications beyond the -fPIC patch:" >&2
+  echo "$OTHER" >&2
+  exit 1
+}
+
+# --- configure + build --------------------------------------------------------
+GN_MODE=product
+RUNTIME_TARGET=dartaotruntime_product
+ENGINE_OBJECTS="obj/runtime/engine/engine_aot_set.engine.o obj/runtime/engine/engine_aot_set.dart_engine_impl.o"
+NINJA_TARGETS="$RUNTIME_TARGET $ENGINE_OBJECTS"
+# out dir naming is gn.py's (out/ProductX64 on Linux, xcodebuild/ProductARM64
+# on macOS), so ask it rather than guess.
+OUT_DIR="$( cd "$SDK" && python3 -c '
+import sys; sys.path.insert(0, "tools")
+import gn
+print(gn.GetOutDir(sys.argv[2], sys.argv[1], "host", "none"))' "$ARCH" "$GN_MODE" )"
+echo "=== gn gen --mode=$GN_MODE --arch=$ARCH -> $OUT_DIR"
+( cd "$SDK" && python3 tools/gn.py --mode="$GN_MODE" --arch="$ARCH" )
+
+if [ "$SKIP_BUILD" = 0 ]; then
+  echo "=== ninja -j$JOBS $NINJA_TARGETS  (~1100 translation units; 9 min on 4 cores)"
+  BUILD_START="$(date +%s)"
+  # shellcheck disable=SC2086
+  "$SDK/buildtools/ninja/ninja" -C "$SDK/$OUT_DIR" -j "$JOBS" $NINJA_TARGETS
+  echo "=== ninja done in $(( $(date +%s) - BUILD_START )) s"
+fi
+
+# The archive must load the official SDK's snapshots: the VM refuses a snapshot
+# whose version hash (md5 over the snapshot-format sources) or feature string
+# (mode, arch, os, sanitizer flags) differs. Both are pinned by the tag, so
+# the locally built runtime's banner must equal the official one's.
+LOCAL_BANNER="$("$SDK/$OUT_DIR/$RUNTIME_TARGET" --version)"
+echo "=== built $RUNTIME_TARGET: $LOCAL_BANNER"
+
+# --- the official SDK: snapshots + smoke compiler ---------------------------
+if [ -z "$DART_SDK" ]; then
+  if command -v dart >/dev/null 2>&1 && \
+     [ "$(cat "$(dirname "$(dirname "$(command -v dart)")")/version" 2>/dev/null || true)" = "$SDK_VERSION" ]; then
+    DART_SDK="$(dirname "$(dirname "$(command -v dart)")")"
+  else
+    DART_SDK="$HOME/stable-sdk/dart-sdk"
+  fi
+fi
+case "$DART_SDK" in /*) ;; *) DART_SDK="$ROOT/$DART_SDK" ;; esac
+[ -f "$DART_SDK/bin/snapshots/dart2wasm_product.snapshot" ] &&
+[ -f "$DART_SDK/lib/_internal/dart2wasm_platform.dill" ] || {
+  echo "no official Dart SDK at $DART_SDK (needs bin/snapshots/dart2wasm_product.snapshot and" \
+       "lib/_internal/dart2wasm_platform.dill); install $SDK_VERSION and pass --dart-sdk" >&2; exit 1; }
+[ "$(cat "$DART_SDK/version")" = "$SDK_VERSION" ] || {
+  echo "refusing: $DART_SDK is $(cat "$DART_SDK/version"), the archive is built from $SDK_VERSION" >&2; exit 1; }
+OFFICIAL_BANNER="$("$DART_SDK/bin/dartaotruntime" --version)"
+echo "=== official SDK: $DART_SDK ($OFFICIAL_BANNER)"
+case "$LOCAL_BANNER" in
+  "$OFFICIAL_BANNER") ;;
+  *) echo "refusing: the built runtime reports '$LOCAL_BANNER' but the official $SDK_VERSION SDK reports" \
+             "'$OFFICIAL_BANNER' — snapshots from one will not load in the other" >&2; exit 1 ;;
+esac
+
+# --- bundle ------------------------------------------------------------------
+echo "=== assembling $BUNDLE"
+rm -rf "$BUNDLE"
+mkdir -p "$BUNDLE"
+"$EMBEDDER/assemble_bundle.sh" "$SDK" "$OUT_DIR" "$RUNTIME_TARGET" "$TARGET" "$DART_SDK" "$BUNDLE"
+
+# --- smoke: the real acceptance test ----------------------------------------
+if [ "$SKIP_SMOKE" = 0 ]; then
+  "$EMBEDDER/smoke_dart_embedder.sh" "$BUNDLE" "$DART_SDK" "$OUTPUT_DIR/smoke-$TARGET" "$TARGET"
+fi
+
+# --- tarball + sha256 ----------------------------------------------------------
+cd "$OUTPUT_DIR"
+rm -f "$BUNDLE_NAME.tar.gz" "$BUNDLE_NAME.tar.gz.sha256"
+# A deterministic tarball (sorted, fixed owner/time, no gzip timestamp): the
+# bundle's contents are byte-identical across runs of the same tag here (the
+# inner SHA256SUMS proves it), so the tarball can be too — mtime is the SDK
+# commit's epoch. GNU tar and bsdtar spell this differently; gzip runs
+# separately with -n so neither tar nor the GZIP variable sets its timestamp.
+SDK_EPOCH="$(git -C "$SDK" log -1 --format=%ct)"
+if tar --version 2>/dev/null | grep -q 'GNU tar'; then
+  tar --sort=name --mtime="@$SDK_EPOCH" --owner=0 --group=0 --numeric-owner \
+    -cf "$BUNDLE_NAME.tar" "$BUNDLE_NAME"
+else
+  tar --sort name --mtime="@$SDK_EPOCH" --uid 0 --gid 0 -cf "$BUNDLE_NAME.tar" "$BUNDLE_NAME"
+fi
+gzip -n -9 < "$BUNDLE_NAME.tar" > "$BUNDLE_NAME.tar.gz"
+rm -f "$BUNDLE_NAME.tar"
+if command -v sha256sum >/dev/null 2>&1; then
+  sha256sum "$BUNDLE_NAME.tar.gz" > "$BUNDLE_NAME.tar.gz.sha256"
+else
+  shasum -a 256 "$BUNDLE_NAME.tar.gz" > "$BUNDLE_NAME.tar.gz.sha256"
+fi
+echo "=== bundle: $OUTPUT_DIR/$BUNDLE_NAME.tar.gz ($(du -h "$BUNDLE_NAME.tar.gz" | cut -f1))"
+cat "$BUNDLE_NAME.tar.gz.sha256"

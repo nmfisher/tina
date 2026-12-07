@@ -1,0 +1,248 @@
+# Dart AOT embedder bundle (`libtina_dart_compiler-deps-<dart-sdk-tag>-<target>`)
+
+`../build_dart_embedder.sh` builds, from the Dart SDK source at a pinned
+tag, the static archives PR 3 links into `libtina_dart_compiler`: the Dart
+VM as a precompiled runtime plus `dart:io`/`bin` natives, with the embedder
+headers, and packages them with the `dart2wasm_product.snapshot` and
+`dart2wasm_platform.dill` the compile service runs on that VM. `.github/
+workflows/dart-embedder.yml` runs it natively per target and publishes the
+bundles as release assets; normal tina CI never compiles the Dart VM.
+
+## Where the bundles live (durability)
+
+Release assets under `dart-embedder-<dart-sdk-tag>`, never a workflow
+artifact (those expire; the workflow's 7-day upload is only the hand-off
+between its build and publish jobs):
+
+```
+https://github.com/nmfisher/tina/releases/download/dart-embedder-3.14.0/
+  libtina_dart_compiler-deps-3.14.0-linux-x64.tar.gz      + .sha256
+  libtina_dart_compiler-deps-3.14.0-macos-arm64.tar.gz    + .sha256
+```
+
+A push to main that touches the recipe republishes (same-name assets are
+replaced); a `workflow_dispatch` publishes by default; pull requests only
+build and smoke. The release is `make_latest=false` so tina's `/update`
+never sees it. A consumer pins the URL, downloads the tarball and verifies
+it against the sidecar (`sha256sum -c`), then the inner `SHA256SUMS`.
+Tarballs are byte-reproducible for a given tag on the same toolchain host
+(sorted, fixed owner/time, no gzip timestamp), so a pinned sha256 is
+meaningful until the toolchain host changes.
+
+## Layout (the contract PR 3 consumes)
+
+```
+libtina_dart_compiler-deps-3.14.0-linux-x64/
+  lib/libdart_aot_embedder.a               Dart-owned objects (the VM, platform,
+                                           dart:io + bin natives, the ELF/Mach-O
+                                           loaders behind Dart_LoadELF, the
+                                           DartEngine_* C API)
+  lib/libdart_aot_embedder_third_party.a   the third_party objects dartaotruntime
+                                           links: boringssl, icu, zlib, perfetto,
+                                           double-conversion
+  lib/libc++.a                             Linux only: the SDK toolchain's libc++
+                                           (libc++abi merged into it), verbatim
+  lib/libunwind.a                          Linux only: the unwinder libc++abi calls,
+                                           which the reference runtime links statically
+  include/**                               runtime/include as the SDK ships it
+                                           (dart_api.h, dart_native_api.h,
+                                           dart_tools_api.h, dart_embedder_api.h,
+                                           dart_api_dl.*, bin/dart_io_api.h, ...)
+                                           + dart_engine.h
+  dart2wasm/dart2wasm_product.snapshot     from the official SDK at the same tag
+  dart2wasm/dart2wasm_platform.dill        same SDK
+  MANIFEST.txt                             provenance + the link recipe (below)
+  SHA256SUMS                               every file in the bundle
+libtina_dart_compiler-deps-3.14.0-linux-x64.tar.gz
+libtina_dart_compiler-deps-3.14.0-linux-x64.tar.gz.sha256
+```
+
+Headers include each other as `include/dart_api.h` (the SDK's `runtime/`
+is the include root), so a consumer passes `-I<bundle>`, not
+`-I<bundle>/include`. `dart2wasm_platform.dill` is what dart2wasm 3.14 takes
+as `--platform <dill> --standalone` (PR 1's `compile_service.rs`).
+
+## Linking it (what the MANIFEST spells out)
+
+Order: `libdart_aot_embedder.a`, `libdart_aot_embedder_third_party.a`,
+then on Linux `libc++.a` and `libunwind.a` by path, then
+`consumer_link_flags` (`-ldl -lpthread -lm` on linux-x64; frameworks,
+`-lobjc`, `-lc++` on macOS). Two bindings decisions shape the Linux side:
+
+- **Static, hidden libc++.** The objects are libc++ (`std::__2`): the SDK's
+  Fuchsia clang defaults to it and links it statically from its own lib dir,
+  which a system g++ cannot provide. The bundle therefore ships the
+  toolchain's `libc++.a` — in this toolchain libc++abi is merged into it
+  (`__cxa_throw` is defined there; there is no separate `libc++abi.a` for
+  the x86_64-linux-gnu triple, and the build asserts that) — and
+  `libunwind.a`, the unwinder libc++abi's exception paths call and the
+  reference runtime links statically in place of `libgcc_s`.
+  `libtina_dart_compiler.so` must depend on no `libc++.so.1` or
+  `libstdc++.so.6`, and must not export the C++ runtime: link with
+  `-Wl,--exclude-libs=libc++.a -Wl,--exclude-libs=libunwind.a`, or a version
+  script with `local: *` — which a Rust cdylib already is (rustc's export
+  list also keeps the `Dart_*` API inside: the VM must not leak into a
+  process that also runs the host Dart VM). The smoke asserts both.
+- **The SDK sysroot's GLIBC floor, not the runner's.** The archives are
+  compiled against the SDK's Debian sysroot and reference only `GLIBC_2.18`
+  symbols (the reference `dartaotruntime_product` needs nothing newer). A
+  cdylib linked with a *system* linker inherits that system's floor instead
+  — Ubuntu 24.04 makes it 2.38 — which would not run on the Debian image
+  `tool/docker/linux.Dockerfile` ships from. So the Linux link stays on the
+  SDK toolchain: `consumer_link_recipe` in the MANIFEST is the exact link
+  the smoke runs, `<sdk clang++> --sysroot=<sdk>/buildtools/sysroot/linux
+  -nostdlib++ -static-libgcc …` (`-nostdlib++` keeps the driver from adding
+  its own libc++ next to the bundle's; `-static-libgcc` gives the builtins
+  statically, as the reference does). The sysroot is a cipd package,
+  `sysroot_cipd=` in the MANIFEST (`fuchsia/third_party/sysroot/linux@<rev>`),
+  so PR 3 fetches exactly it without an SDK checkout. The alternative is
+  linking inside the `dart:3.12` Debian image the release build uses —
+  never on the Ubuntu runner's glibc.
+
+In Cargo terms: `rustc-link-search=native=<bundle>/lib`,
+`rustc-link-lib=static=dart_aot_embedder`,
+`rustc-link-lib=static=dart_aot_embedder_third_party`, the two C++ runtime
+archives by path, `-C linker=<sdk clang++>` (or `cc` with
+`-C link-arg=--sysroot=…`), then the flags. The MANIFEST also carries
+`runtime_link_command`, the exact link the reference binary used, and the
+build-machine paths `toolchain_cc` / `toolchain_cxx` / `toolchain_sysroot`
+(meaningful where the bundle was built; the recipe's shape is what travels).
+
+## What is in the archives, exactly
+
+Both archives are the object files on the link line of
+`//runtime/bin:dartaotruntime_product` — the gn target `sdk/BUILD.gn` ships as
+`bin/dartaotruntime` — minus its six CLI units (`main`, `main_impl`,
+`main_options`, `loader`, `gzip`, `snapshot_empty`: a cdylib has no `main`
+and PR 3 loads snapshots itself), plus `engine.o` and `dart_engine_impl.o`
+from `//runtime/engine:engine_aot_set`. Those two carry the `DartEngine_*` C
+API the SDK's own `samples/embedder` uses; an embedder needs them because
+`print` only works after `DartUtils::SetupCoreLibraries`, an internal C++
+function no C or Rust caller can reach. `assemble_bundle.sh` derives the list
+with `ninja -t inputs` and asserts the expected units are there, so an SDK
+that moves a unit fails the build instead of shipping a different archive.
+Debug line info (`-g3`) is stripped; symbol tables stay.
+
+Objects are compiled `-fPIC -fvisibility=hidden -O2` with `PRODUCT`
+defined (both below); only the `DART_EXPORT` `Dart_*` API symbols have
+default visibility.
+
+## PRODUCT, not release — the snapshot compatibility rule
+
+The VM rejects a snapshot whose version hash (an md5 over the snapshot
+format sources, pinned by the tag) or feature string (mode, sanitizer flags,
+arch, OS) differs from its own. Every AOT snapshot the released SDK ships,
+including `dart2wasm_product.snapshot`, was written by a PRODUCT
+`gen_snapshot`, so the runtime must be PRODUCT: the first `--mode=release`
+build here reported
+
+    the snapshot requires 'product no-asan … x64 linux no-compressed-pointers'
+    but the VM has 'release no-asan … x64 linux no-compressed-pointers'
+
+The script therefore configures `tools/gn.py --mode=product`, which makes
+every unit PRODUCT. Building `dartaotruntime_product` in `--mode=release`
+instead (what the SDK's own build does) would leave `//runtime/engine`'s
+units release-compiled, and PRODUCT and non-PRODUCT VM objects must not be
+mixed (`Isolate`/`Thread` layouts differ). `--mode=product` also defines
+`DART_DISABLE_TIMELINE` on Linux, which strips timeline/profiler code and is
+not part of the snapshot check. The script refuses to continue unless the
+built runtime's banner equals the official SDK's.
+
+## The one SDK patch: `-fPIC`
+
+`dartaotruntime_product` is an executable, so the SDK compiles every unit
+`-fPIE`. That is fine for the executable and wrong for the archive: PIE
+code reaches `thread_local`s with local-exec relocations, and the first
+shared-object smoke here failed on exactly that —
+
+    relocation R_X86_64_TPOFF32 against hidden symbol `dart::Roots::current_`
+    can not be used when making a shared object
+
+PR 3's cdylib is a shared object. The SDK's `_shared` toolchain compiles
+`-fPIC` but generates only the targets its own `shared_library()` template
+reaches (not the runtime's), and forcing `is_shared_library=true` globally
+makes `gn gen` fail on a dependency cycle. So the build applies
+`patches/dart-sdk-<tag>-fpic.patch` — the two `-fPIE` lines in
+`build/config/compiler/BUILD.gn` become `-fPIC` — and refuses to build on a
+tree with any other tracked change. Executables built from PIC objects
+(the reference runtime, the smoke) are unaffected; `assemble_bundle.sh`
+asserts `-fPIC` and `-DPRODUCT` are on the objects. If a future SDK moves
+those lines, `git apply --check` fails first and the build stops with the
+patch name in the message.
+
+## Building
+
+```
+host/toolchain/build_dart_embedder.sh                 # native target, defaults
+host/toolchain/build_dart_embedder.sh --target linux-x64 --sdk-root ~/dart-sdk-root \
+    --dart-sdk ~/stable-sdk/dart-sdk --depot-tools ~/depot_tools
+```
+
+First run: clones depot_tools (`gclient`) and the SDK at the tag, `gclient
+sync` (~7 GB: the Fuchsia clang, Debian sysroots, gn, ninja, third_party),
+applies the patch, `gn gen`, `ninja` (~1100 units; 7 min with `-j5` on 4
+cores here), then the bundle and the smoke test. Later runs reuse
+`--sdk-root` (default `~/.cache/tina/dart-embedder/dart-<tag>`) and only pay
+the ninja increment. `--dart-sdk` is an official SDK at the same version:
+the bundle's snapshot and dill come from it and the smoke compiles against
+it. `--skip-sync`, `--skip-build`, `--skip-smoke` exist for iteration; CI
+uses none of them.
+
+`gclient sync` pulls everything in the SDK's `DEPS` (~7 GB, ~8 min here):
+current depot_tools ignores `custom_deps: None` for cipd packages, so the
+script does not pretend to trim them.
+
+## Smoke (`smoke_dart_embedder.sh`, run at the end of every build)
+
+1. `dart compile aot-snapshot` of `smoke/hello.dart` under the official SDK.
+2. Compile the smoke C with the SDK clang (`cc` on macOS) and link with the
+   recipe above; run `greet()` (string returned through the C API) and
+   `main()` (through `dart:io`'s `print`, i.e. the bin natives).
+3. Run the bundle's own `dart2wasm_product.snapshot --help` on the archive:
+   usage on stdout, exit 64, exactly like `dartaotruntime`.
+4. Link `smoke/dart_aot_embedder_dylib.c` with `-shared` (Linux) /
+   `-dynamiclib` (macOS) and `dlopen` it from `smoke/dylib_host.c`: a VM
+   inside a shared object, the PR 3 cdylib link. The library exports only
+   `tina_smoke_greet` (a version script / exported-symbols list, as a Rust
+   cdylib's does); the smoke asserts no `Dart_*`, `std::__2` or `__cxa_*`
+   symbol leaks, that `DT_NEEDED` names no C++ runtime, and on Linux that
+   the GLIBC floor equals the reference runtime's.
+
+`hello.aot` is compiled per run, never shipped: the snapshot must come from
+the SDK at the bundle's tag.
+
+## Validation record
+
+linux-x64 (4 cores, 15 GB RAM, this container): `gclient sync` 8 min cold
+(7.2 GB), 12 s warm; `gn gen` 1 s; `ninja -j5` 7 min 8 s for the 1085-step
+product build (a `--mode=release` build of the same targets took 8.5 min);
+bundle 401 Dart + 673 third_party objects, 35 MB unpacked, 21 MB tar.gz.
+Smoke: all four steps green, including `dart2wasm_product.snapshot --help`
+through the archive (usage, exit 64) and the dlopen'd shared object, whose
+`NEEDED` is exactly the reference runtime's (`libdl.so.2 libpthread.so.0
+libm.so.6 libc.so.6 ld-linux-x86-64.so.2`, floor `GLIBC_2.18`). Two
+independent builds produced byte-identical tarballs (sha256 `1bac3876…` for
+this host's run) — the inner `SHA256SUMS` is the content identity to pin if
+a different toolchain host ever differs.
+
+macos-arm64: not built here (no Mac) — the first run is the CI job's.
+
+## macOS notes (macos-arm64: written from the linux-x64 path, not built here)
+
+- Native only: an Apple-silicon runner (`macos-latest`), `--arch=arm64`, out
+  root `xcodebuild/ProductARM64` (the SDK's `BUILD_ROOT` for macOS).
+- Toolchain: `buildtools/mac-arm64/clang` (the DEPS also pulls `mac-x64`
+  clang on every Mac; unused, ~2 GB). The sysroot logic is Linux-only; the
+  host SDK is used instead, so the smoke and the recipe use the system
+  `cc`/`c++` and the system libc++ (`-lc++`): nothing C++ is shipped.
+- Link flags the manifest carries: `-framework CoreFoundation -framework
+  Security -framework Foundation -framework CoreServices -lobjc -lc++` (from
+  `common_embedder_dart_io`), plus whatever `-Wl,-U,…` undefined-symbol
+  allowances the reference link uses.
+- Object file names are Mach-O; `nm` symbol checks accept the leading
+  underscore; `ar rcs` is Apple's `ar`; the export list is
+  `-exported_symbols_list`.
+- No codesigning: an archive is not signed. The ad-hoc signing the SDK's gn
+  config applies to executables (`codesigning_identity = "-"`) touches only
+  the reference `dartaotruntime_product` binary and the smoke executables;
+  signing/notarizing the dylib is PR 4's job.

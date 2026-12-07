@@ -1,0 +1,15 @@
+diff --git a/build/config/compiler/BUILD.gn b/build/config/compiler/BUILD.gn
+index 4d371219..942188ce 100644
+--- a/build/config/compiler/BUILD.gn
++++ b/build/config/compiler/BUILD.gn
+@@ -318,8 +318,8 @@ config("compiler") {
+       cflags += [ "-fPIC" ]
+       ldflags += [ "-fPIC" ]
+     } else {
+-      cflags += [ "-fPIE" ]
+-      ldflags += [ "-fPIE" ]
++      cflags += [ "-fPIC" ]
++      ldflags += [ "-fPIC" ]
+     }
+   }
+ 
