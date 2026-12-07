@@ -319,10 +319,13 @@ final class WasmPluginAdminPlugin extends AgentPlugin {
   String _registryIdFor(String sourcePath) {
     final trimmed = sourcePath.trim().replaceAll(RegExp(r'[/\\]+$'), '');
     final base = trimmed.split(RegExp(r'[/\\]')).last;
-    final sanitized = base.toLowerCase().replaceAll(
-      RegExp(r'[^a-z0-9_-]+'),
-      '-',
-    );
+    final sanitized = base
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9_-]+'), '-')
+        // `__` is the loop-tool namespace separator — the host refuses
+        // registry ids containing it — so collapse underscore runs: a
+        // my__plugin directory must not produce an id load() rejects.
+        .replaceAll(RegExp(r'_{2,}'), '-');
     return sanitized.isEmpty ? 'local-plugin' : sanitized;
   }
 
@@ -437,7 +440,6 @@ capability/policy gate like any other plugin.
   List<String> lastPromptSectionsForTest() => lastPromptSections;
 
   @override
-  @override
   Future<void> prepareTurn(TurnContext context) async {
     final registry = this.registry;
     if (registry == null) return;
@@ -445,12 +447,35 @@ capability/policy gate like any other plugin.
       final tools = await registry.listTools();
       final fresh = <String, ToolSchema>{};
       for (final tool in tools) {
+        // Per-tool validation, deliberately OUTSIDE the outer catch: one
+        // plugin shipping a malformed schema must not abort the whole
+        // listing — an abort would leave _pluginToolSchemas stale, still
+        // carrying schemas for entries unloaded since last turn. Skip
+        // just the bad tool; the map is rebuilt wholesale below either
+        // way.
+        final Object? decoded;
+        try {
+          decoded = jsonDecode(tool.inputSchema);
+        } on FormatException {
+          _terminal.writeln(
+            'plugin tool ${tool.namespacedName}: inputSchema is not '
+            'valid JSON; the tool is skipped this turn',
+          );
+          continue;
+        }
+        if (decoded is! Map<String, Object?>) {
+          _terminal.writeln(
+            'plugin tool ${tool.namespacedName}: inputSchema is not a '
+            'JSON object; the tool is skipped this turn',
+          );
+          continue;
+        }
         fresh[tool.namespacedName] = ToolSchema(
           name: tool.namespacedName,
           description:
               'Plugin tool (${tool.namespacedName}): '
               '${tool.description}',
-          inputSchema: jsonDecode(tool.inputSchema) as Map<String, dynamic>,
+          inputSchema: decoded,
         );
       }
       // Register executors for names not yet wired (mountOn ran once; the
