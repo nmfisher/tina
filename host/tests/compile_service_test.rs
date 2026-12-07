@@ -195,15 +195,33 @@ fn fake_bindings(root: &Path, wit_bytes: &[u8]) -> PathBuf {
     std::fs::write(dir.join("generated/plugin_bindings.dart"), "// bindings")
         .expect("bindings dart");
     std::fs::write(dir.join("generated/plugin_abi.json"), "{}").expect("bindings json");
-    std::fs::write(dir.join("tina_plugin_probe_plugin_component.json"), "{}")
-        .expect("abi json");
+    // The ABI json sits where the embedded bindings put it; the real
+    // standard-world document, so the in-process componentizer reads a
+    // real ABI and the fake module is what it refuses.
+    std::fs::write(
+        dir.join("generated/tina_plugin_probe_plugin_component.json"),
+        include_bytes!("../toolchain/bindings/plugin-component/generated/tina_plugin_probe_plugin_component.json"),
+    )
+    .expect("abi json");
     std::fs::write(dir.join("world.sha256"), format!("{}\n", sha256_hex(wit_bytes)))
         .expect("pin");
     dir
 }
 
+/// The fake toolchain with the fake AOT componentize bundle: the fake
+/// dart2wasm emits a token module the in-process componentizer could not
+/// assemble, so the fake-pipeline tests take the subprocess route.
 fn service_with_timeout(root: &Path, timeout: std::time::Duration) -> CompileService {
-    CompileService::new(service_config(root, timeout))
+    let bundle = fake_aot_bundle(root);
+    let mut config = service_config(root, timeout);
+    config.componentize_bin = Some(bundle);
+    CompileService::new(config)
+}
+
+/// The fake toolchain WITHOUT a bundle: the standard path componentizes
+/// in-process.
+fn service_in_process(root: &Path) -> CompileService {
+    CompileService::new(service_config(root, std::time::Duration::from_secs(10)))
 }
 
 fn service_config(root: &Path, timeout: std::time::Duration) -> CompileServiceConfig {
@@ -244,10 +262,7 @@ fn fake_aot_bundle(root: &Path) -> PathBuf {
 }
 
 fn service_with_timeout_and_aot(root: &Path, timeout: std::time::Duration) -> CompileService {
-    let bundle = fake_aot_bundle(root);
-    let mut config = service_config(root, timeout);
-    config.componentize_bin = Some(bundle);
-    CompileService::new(config)
+    service_with_timeout(root, timeout)
 }
 
 fn read_invocations(root: &Path) -> String {
@@ -398,9 +413,10 @@ fn a_hanging_subprocess_is_killed_at_the_step_budget() {
 fn the_standard_path_needs_no_bin_dart() {
     // The point of the generated package_config.json: with `bin/dart`
     // gone entirely (pub get, `dart run`, hooks — every JIT entry), the
-    // standard path still compiles when componentize is the AOT bundle
-    // (`--plugin-compile-componentize-bin`). dart2wasm is dartaotruntime +
-    // the product snapshot, which is all that remains of the SDK.
+    // fake-toolchain standard path still compiles (the fake module needs
+    // the bundle route here; the real in-process proof is the gated e2e).
+    // dart2wasm is dartaotruntime + the product snapshot, which is all
+    // that remains of the SDK.
     let root = scratch("no-bin-dart");
     let source = plugin_source(&root);
     let service = service_with_timeout_and_aot(&root, std::time::Duration::from_secs(10));
@@ -429,6 +445,32 @@ fn a_missing_subprocess_fails_that_step_with_output() {
         .expect_err("a broken SDK must fail");
     assert_eq!(failure.step, "dart2wasm");
     assert!(failure.detail.contains("dartaotruntime"), "{}", failure.detail);
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn the_in_process_componentizer_refuses_a_non_dart2wasm_module() {
+    // Without a bundle the componentize step is in-process. The fake
+    // dart2wasm's token module is not dart2wasm output, so the step
+    // fails with the componentizer's own diagnostic — and no subprocess
+    // ran for componentize (the invocation log holds dart2wasm only).
+    let root = scratch("in-process");
+    let source = plugin_source(&root);
+    let service = service_in_process(&root);
+    let output = root.join("out/greet.component.wasm");
+    std::fs::create_dir_all(output.parent().expect("out parent")).expect("out dir");
+    let failure = service
+        .compile(&source, &output)
+        .expect_err("the token module is not componentizable");
+    assert_eq!(failure.step, "componentize");
+    assert!(
+        failure.detail.contains("dart2wasm") || failure.detail.contains("WebAssembly"),
+        "{}",
+        failure.detail
+    );
+    let log = read_invocations(&root);
+    assert!(log.contains("dartaotruntime"), "{log}");
+    assert!(!log.contains("componentize") && !log.contains("dart run"), "{log}");
     std::fs::remove_dir_all(&root).ok();
 }
 
@@ -744,7 +786,7 @@ fn a_custom_wit_world_runs_witgen_only_with_the_flag() {
         bindings_dir: Some(root.join("toolchain/bindings/plugin-component")),
         allow_custom_wit: true,
         allowed_source_roots: Vec::new(),
-        componentize_bin: None,
+        componentize_bin: Some(fake_aot_bundle(&root)),
     });
     let output = root.join("out/custom.component.wasm");
     std::fs::create_dir_all(output.parent().expect("out parent")).expect("out dir");

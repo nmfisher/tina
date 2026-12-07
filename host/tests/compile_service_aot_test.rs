@@ -1,8 +1,9 @@
-//! The AOT componentize route: when the service is configured with an
-//! AOT wasm_tools bundle, the componentize step invokes the bundle
-//! binary directly (no `dart run` JIT startup in the invocation log);
-//! when absent, the JIT fallback runs. The fake wasm_tools emits a
-//! minimal wasm module either way, so the Rust stamp still applies.
+//! The two componentize routes: with an AOT wasm_tools bundle configured
+//! (`--plugin-compile-componentize-bin`), the componentize step invokes
+//! the bundle binary directly; without one, the component is assembled
+//! in-process and no componentize subprocess runs at all. The fake
+//! wasm_tools emits a minimal wasm module on the subprocess route, so the
+//! Rust stamp still applies there.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -234,17 +235,18 @@ fn the_aot_bundle_is_invoked_directly_and_the_jit_fallback_is_not() {
 }
 
 #[test]
-fn without_the_bundle_the_jit_fallback_runs_and_the_aot_binary_does_not() {
-    let root = scratch("aot-fallback");
+fn without_the_bundle_componentize_runs_in_process_and_no_subprocess_does() {
+    let root = scratch("in-process");
     let output = root.join("out/c.wasm");
-    // The fake `dart run wasm_tools componentize` exits 5 (unavailable in
-    // this fake), but the FAILURE SHAPE proves the fallback ran: the
-    // componentize step (not AOT) reports the failure.
-    let error = build(&root, None, &output).expect_err("fallback path reports");
+    // The fake dartaotruntime emits a token module, not dart2wasm output,
+    // so the in-process componentizer refuses it at the componentize step
+    // — with no wasm_tools, dart run or AOT invocation in the log.
+    let error = build(&root, None, &output).expect_err("the fake module is not componentizable");
     assert_eq!(error.step, "componentize");
-    let _ = &output;
     let log = read_invocations(&root);
-    assert!(log.contains("wasm_tools componentize"), "{log}");
+    assert!(log.contains("dartaotruntime"), "dart2wasm ran: {log}");
+    assert!(!log.contains("componentize"), "no componentize subprocess: {log}");
     assert!(!log.contains("aot-bundle"), "{log}");
+    assert!(!log.contains("dart run"), "{log}");
     std::fs::remove_dir_all(&root).ok();
 }

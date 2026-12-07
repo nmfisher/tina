@@ -28,8 +28,11 @@
 //!    `dart2wasm_product.snapshot`, the exact flag set `wasm_tools
 //!    compile` uses, the intermediate module named `app.dart2.wasm` so the
 //!    `sourceMappingURL` custom section matches the hook path);
-//! 6. `wasm_tools componentize` assembles + stamps the component without
-//!    hooks (wasm.dart 0c5aecd).
+//! 6. the component is ASSEMBLED in-process (`componentize.rs`: the Dart
+//!    componentizer of wasm.dart's `wasm_tools`, ported over the pinned
+//!    ABI json and `runtime_helpers.wasm`) and the Rust writer appends the
+//!    embedder-ABI stamp; `--plugin-compile-componentize-bin` keeps the
+//!    AOT `wasm_tools componentize` subprocess as the dev/reference path.
 //!
 //! macOS is implemented but untested here (no Mac in the container): the
 //! bindgen library resolution covers darwin arm64/x64 with `.dylib`.
@@ -46,6 +49,10 @@ pub const EMBEDDER_ABI_SECTION: &[u8] = b"tina.embedder-abi";
 
 /// The stamp payload version the loader accepts.
 pub const EMBEDDER_ABI_VERSION: u32 = 1;
+
+/// The witgen world every compile targets — the standard world's name,
+/// and the name the consented custom-world path generates under as well.
+pub const STANDARD_WORLD: &str = "plugin-component";
 
 /// Appends the loader's embedder-ABI stamp to a Wasm component: one custom
 /// section named `tina.embedder-abi` carrying the version as a
@@ -187,11 +194,12 @@ pub struct CompileServiceConfig {
     /// preopens). Empty disables the check (tests).
     pub allowed_source_roots: Vec<PathBuf>,
 
-    /// An AOT-compiled wasm_tools bundle (`dart build cli` in the
-    /// wasm.dart wasm_tools package): the service invokes the bundle's
-    /// `bin/wasm_tools` for componentize instead of a `dart run` JIT
-    /// startup (~25ms vs ~18s). None falls back to the JIT form, so CI
-    /// machines without the prebuilt bundle still compile.
+    /// The dev/reference componentize path: an AOT-compiled wasm_tools
+    /// bundle (`dart build cli` in the wasm.dart wasm_tools package,
+    /// `host/toolchain/build_componentize_aot.sh`) whose `bin/wasm_tools
+    /// componentize` assembles the component in a subprocess. None — the
+    /// default — componentizes IN-PROCESS (`componentize.rs`), so the
+    /// standard path has no wasm_tools subprocess at all.
     pub componentize_bin: Option<PathBuf>,
 }
 
@@ -857,29 +865,32 @@ impl CompileService {
             command
         })?;
 
-        // 6. Hook-free componentize (standard: pre-generated ABI json; custom:
-        // witgen's) + the Rust stamp.
-        let componentize_args = vec![
-            "--module".into(),
-            core_module.to_string_lossy().into_owned(),
-            "--abi".into(),
-            abi_json.to_string_lossy().into_owned(),
-            "--runtime-helpers".into(),
-            self.config.runtime_helpers().to_string_lossy().into_owned(),
-            // The component assembles UNSTAMPED; the Rust writer below
-            // appends the section (the Dart stamper stays the
-            // dev/reference form).
-            "--no-stamp-abi".into(),
-            "--output".into(),
-            output.to_string_lossy().into_owned(),
-        ];
+        // 6. Componentize + the Rust stamp. Standard path: in-process
+        //    (`componentize.rs`, the Dart componentizer ported over the
+        //    pinned ABI and the runtime helpers). The consented dev flag
+        //    `--plugin-compile-componentize-bin` keeps the AOT wasm_tools
+        //    subprocess for A/B and regression. Nothing in either path
+        //    runs hooks.
         let step_started_componentize = Instant::now();
         match &self.config.componentize_bin {
-            // AOT bundle: one process, no JIT startup (~25ms vs ~18s).
             Some(bin) => {
+                let componentize_args = vec![
+                    "--module".into(),
+                    core_module.to_string_lossy().into_owned(),
+                    "--abi".into(),
+                    abi_json.to_string_lossy().into_owned(),
+                    "--runtime-helpers".into(),
+                    self.config.runtime_helpers().to_string_lossy().into_owned(),
+                    // The component assembles UNSTAMPED; the Rust writer below
+                    // appends the section (the Dart stamper stays the
+                    // dev/reference form).
+                    "--no-stamp-abi".into(),
+                    "--output".into(),
+                    output.to_string_lossy().into_owned(),
+                ];
+                // AOT bundle: one process, no JIT startup.
                 let mut command = Command::new(bin);
-                command.arg("componentize");
-                command.args(&componentize_args).current_dir(&work);
+                command.arg("componentize").args(&componentize_args).current_dir(&work);
                 if let Some(path) = std::env::var_os("PATH") {
                     command.env("PATH", path);
                 }
@@ -903,32 +914,54 @@ impl CompileService {
                         custom_world_required: false,
                     });
                 }
+                steps.borrow_mut().push(format!(
+                    "componentize: {} ms (subprocess)",
+                    step_started_componentize.elapsed().as_millis()
+                ));
             }
-            // JIT fallback: `dart run wasm_tools componentize` (CI machines
-            // without the prebuilt bundle).
             None => {
-                run("componentize", self.dart_command(
-                    {
-                        let mut args = vec![
-                            format!(
-                                "--packages={}",
-                                work.join(".dart_tool/package_config.json").display()
-                            ),
-                            "run".into(),
-                            self.config.wasm_tools_entry().to_string_lossy().into_owned(),
-                            "componentize".into(),
-                        ];
-                        args.extend(componentize_args);
-                        args
+                let read = |what: &'static str, path: &Path| -> Result<Vec<u8>, CompileFailure> {
+                    std::fs::read(path).map_err(|e| CompileFailure {
+                        custom_world_required: false,
+                        step: "componentize",
+                        detail: format!("reading {what} ({}): {e}", path.display()),
+                    })
+                };
+                let core_bytes = read("the dart2wasm module", &core_module)?;
+                let abi_bytes = read("the ABI json", &abi_json)?;
+                let helpers = read("the runtime helpers", &self.config.runtime_helpers())?;
+                let (component, report) = crate::componentize::componentize(
+                    &crate::componentize::Inputs {
+                        core_module: &core_bytes,
+                        abi_json: &abi_bytes,
+                        runtime_helpers: &helpers,
+                        world: STANDARD_WORLD,
                     },
-                    &work,
-                ))?;
+                )
+                .map_err(|detail| CompileFailure {
+                    custom_world_required: false,
+                    step: "componentize",
+                    detail,
+                })?;
+                std::fs::write(output, &component).map_err(|e| CompileFailure {
+                    custom_world_required: false,
+                    step: "componentize",
+                    detail: format!("writing the component {}: {e}", output.display()),
+                })?;
+                steps.borrow_mut().push(format!(
+                    "componentize: {} ms (in-process; {} imports, {} rewired, {} stubbed)",
+                    step_started_componentize.elapsed().as_millis(),
+                    report.imports.len(),
+                    report.rewired.len(),
+                    report.stubbed.len(),
+                ));
+                eprintln!(
+                    "tina-wasm-host: plugin compile: componentized in-process ({} bytes; imports: {})",
+                    component.len(),
+                    report.imports.join(", ")
+                );
             }
         }
-        steps.borrow_mut().push(format!(
-            "componentize: {} ms",
-            step_started_componentize.elapsed().as_millis()
-        ));
 
         let bytes = std::fs::read(output).map_err(|e| CompileFailure {
             custom_world_required: false,

@@ -6,6 +6,11 @@ plugin registry, unloaded through the dispose lifecycle, recompiled with a
 changed greeting, reloaded, and the runtime's generation counter is asserted
 to have advanced (`tests/wasm_author_slice.rs`).
 
+The HOST's compile service (`src/compile_service.rs`) builds the same
+guest with one process — dart2wasm — writing `package_config.json` and
+assembling the component in-process; this script remains the all-Dart
+reference chain (it executes the guest's hooks, so it is dev-only).
+
 ## The chain
 
 `tool/build_plugin.sh <plugin-dir> <output.component.wasm>` — all Dart, no
