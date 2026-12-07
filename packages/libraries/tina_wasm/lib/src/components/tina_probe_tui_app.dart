@@ -11,21 +11,22 @@ import r'tina_http.dart' as i3;
 import r'dart:typed_data' as i4;
 
 import r'tina_plugin_host.dart' as i5;
-import r'tina_policy.dart' as i6;
-import r'tina_process.dart' as i7;
-import r'wasi_cli.dart' as i8;
-import r'wasi_clocks.dart' as i9;
-import r'wasi_filesystem.dart' as i10;
-import r'wasi_sockets.dart' as i11;
-import r'wasi_random.dart' as i12;
+import r'tina_plugin_admin.dart' as i6;
+import r'tina_policy.dart' as i7;
+import r'tina_process.dart' as i8;
+import r'wasi_cli.dart' as i9;
+import r'wasi_clocks.dart' as i10;
+import r'wasi_filesystem.dart' as i11;
+import r'wasi_sockets.dart' as i12;
+import r'wasi_random.dart' as i13;
 
-import r'package:meta/meta.dart' as i13;
+import r'package:meta/meta.dart' as i14;
 
 @pragma("wasm:import", r"component._import0")
 external i2.WasmVoid _import0(i2.WasmI32 p0);
 
-final class _Imported$32 implements i1.Tty {
-  const _Imported$32();
+final class _Imported$33 implements i1.Tty {
+  const _Imported$33();
   @override
   (int, int) getSize() {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(8));
@@ -41,8 +42,8 @@ final class _Imported$32 implements i1.Tty {
 @pragma("wasm:import", r"component._import1")
 external i2.WasmVoid _import1(i2.WasmI32 p0, i2.WasmI32 p1);
 
-final class _Imported$33 implements i1.Crash {
-  const _Imported$33();
+final class _Imported$34 implements i1.Crash {
+  const _Imported$34();
   @override
   void fail({required String message}) {
     final tmp0 = i0.AllocatedString.allocateUtf16(message);
@@ -632,8 +633,8 @@ external i2.WasmI32 _import15(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import16")
 external i2.WasmVoid _import16(i2.WasmI32 p0, i2.WasmI32 p1, i2.WasmI32 p2);
 
-final class _Imported$2 implements i5.Session {
-  const _Imported$2();
+final class _Imported$3 implements i5.Session {
+  const _Imported$3();
   @override
   i0.Result<String, i5.SessionError> open() {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(12));
@@ -772,24 +773,477 @@ final class _Imported$2 implements i5.Session {
   }
 }
 
-final class _Imported$3 implements i6.Types {
-  const _Imported$3();
+@pragma("wasm:import", r"component._import17")
+external i2.WasmI32 _import17(i2.WasmI32 p0, i2.WasmI32 p1, i2.WasmI32 p2);
+@pragma("wasm:import", r"component._import18")
+external i2.WasmI32 _import18(i2.WasmI32 p0, i2.WasmI32 p1, i2.WasmI32 p2);
+@pragma("wasm:import", r"component._import19")
+external i2.WasmI32 _import19(i2.WasmI32 p0, i2.WasmI32 p1);
+@pragma("wasm:import", r"component._import20")
+external i2.WasmI32 _import20(i2.WasmI32 p0, i2.WasmI32 p1, i2.WasmI32 p2);
+@pragma("wasm:import", r"component._import21")
+external i2.WasmI32 _import21(i2.WasmI32 p0, i2.WasmI32 p1, i2.WasmI32 p2);
+@pragma("wasm:import", r"component._import22")
+external i2.WasmI32 _import22(i2.WasmI32 p0);
+@pragma("wasm:import", r"component._import23")
+external i2.WasmI32 _import23(i2.WasmI32 p0, i2.WasmI32 p1);
+@pragma("wasm:import", r"component._import24")
+external i2.WasmI32 _import24(i2.WasmI32 p0, i2.WasmI32 p1);
+@pragma("wasm:import", r"component._import25")
+external i2.WasmVoid _import25(i2.WasmI32 p0, i2.WasmI32 p1);
+
+final class _Imported$2 implements i6.Registry {
+  const _Imported$2();
+  @override
+  Future<i0.Result<({String artifact, String sha256}), i6.RegistryError>>
+  compile({required String sourceDir}) async {
+    final tmp0 = i0.AllocatedString.allocateUtf16(sourceDir);
+    var tmp1 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
+    await i0
+        .createSubtask(_import17(tmp0.ptr, tmp0.packedLength, tmp1))
+        .completion;
+    final tmp2 = i0.memory.loadUint8(tmp1.toIntUnsigned(), offset: 0);
+    final i0.Result<({String artifact, String sha256}), i6.RegistryError> tmp10;
+    if (tmp2.toBool()) {
+      final tmp8 = i0.memory.loadUint8(tmp1.toIntUnsigned(), offset: 4);
+      final i6.RegistryError tmp9;
+      switch (tmp8.toIntUnsigned()) {
+        case 0:
+          tmp9 = i6.RegistryErrorDenied();
+        case 1:
+          tmp9 = i6.RegistryErrorUnavailable();
+        case 2:
+          tmp9 = i6.RegistryErrorFailed();
+
+        default:
+          throw ArgumentError('Invalid discrimant value for variant');
+      }
+
+      tmp10 = .error(tmp9);
+    } else {
+      final tmp3 = i0.memory.loadInt32(tmp1.toIntUnsigned(), offset: 4);
+      final tmp4 = i0.memory.loadInt32(tmp1.toIntUnsigned(), offset: 8);
+      final tmp5 = i0.memory.loadInt32(tmp1.toIntUnsigned(), offset: 12);
+      final tmp6 = i0.memory.loadInt32(tmp1.toIntUnsigned(), offset: 16);
+      final tmp7 = (
+        artifact: i0.AllocatedString.read(tmp3, tmp4),
+        sha256: i0.AllocatedString.read(tmp5, tmp6),
+      );
+
+      tmp10 = .ok(tmp7);
+    }
+
+    i0.dartFree(tmp1, const i2.WasmI32(20), const i2.WasmI32(4));
+    return tmp10;
+  }
+
+  @override
+  Future<i0.Result<({String artifact, String sha256}), i6.RegistryError>>
+  compileCustom({required String sourceDir}) async {
+    final tmp0 = i0.AllocatedString.allocateUtf16(sourceDir);
+    var tmp1 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
+    await i0
+        .createSubtask(_import18(tmp0.ptr, tmp0.packedLength, tmp1))
+        .completion;
+    final tmp2 = i0.memory.loadUint8(tmp1.toIntUnsigned(), offset: 0);
+    final i0.Result<({String artifact, String sha256}), i6.RegistryError> tmp10;
+    if (tmp2.toBool()) {
+      final tmp8 = i0.memory.loadUint8(tmp1.toIntUnsigned(), offset: 4);
+      final i6.RegistryError tmp9;
+      switch (tmp8.toIntUnsigned()) {
+        case 0:
+          tmp9 = i6.RegistryErrorDenied();
+        case 1:
+          tmp9 = i6.RegistryErrorUnavailable();
+        case 2:
+          tmp9 = i6.RegistryErrorFailed();
+
+        default:
+          throw ArgumentError('Invalid discrimant value for variant');
+      }
+
+      tmp10 = .error(tmp9);
+    } else {
+      final tmp3 = i0.memory.loadInt32(tmp1.toIntUnsigned(), offset: 4);
+      final tmp4 = i0.memory.loadInt32(tmp1.toIntUnsigned(), offset: 8);
+      final tmp5 = i0.memory.loadInt32(tmp1.toIntUnsigned(), offset: 12);
+      final tmp6 = i0.memory.loadInt32(tmp1.toIntUnsigned(), offset: 16);
+      final tmp7 = (
+        artifact: i0.AllocatedString.read(tmp3, tmp4),
+        sha256: i0.AllocatedString.read(tmp5, tmp6),
+      );
+
+      tmp10 = .ok(tmp7);
+    }
+
+    i0.dartFree(tmp1, const i2.WasmI32(20), const i2.WasmI32(4));
+    return tmp10;
+  }
+
+  @override
+  Future<i0.Result<void, i6.RegistryError>> load({
+    required String id,
+    required String artifact,
+    required List<String> grants,
+  }) async {
+    final tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(24));
+    final tmp1 = i0.AllocatedString.allocateUtf16(id);
+    i0.memory.storeInt32(
+      (tmp0 + const i2.WasmI32(0)).toIntUnsigned(),
+      tmp1.packedLength,
+      offset: 4,
+    );
+    i0.memory.storeInt32(
+      (tmp0 + const i2.WasmI32(0)).toIntUnsigned(),
+      tmp1.ptr,
+      offset: 0,
+    );
+    final tmp2 = i0.AllocatedString.allocateUtf16(artifact);
+    i0.memory.storeInt32(
+      (tmp0 + const i2.WasmI32(8)).toIntUnsigned(),
+      tmp2.packedLength,
+      offset: 4,
+    );
+    i0.memory.storeInt32(
+      (tmp0 + const i2.WasmI32(8)).toIntUnsigned(),
+      tmp2.ptr,
+      offset: 0,
+    );
+
+    final tmp4 = i2.WasmI32.fromInt(8 * grants.length);
+    final tmp5 = i0.mallocAligned(const i2.WasmI32(4), tmp4);
+    var tmp6 = tmp5;
+    for (final element in grants) {
+      final elementPtr = tmp6;
+      final tmp3 = i0.AllocatedString.allocateUtf16(element);
+      i0.memory.storeInt32(
+        elementPtr.toIntUnsigned(),
+        tmp3.packedLength,
+        offset: 4,
+      );
+      i0.memory.storeInt32(elementPtr.toIntUnsigned(), tmp3.ptr, offset: 0);
+
+      tmp6 += const i2.WasmI32(8);
+    }
+
+    i0.memory.storeInt32(
+      (tmp0 + const i2.WasmI32(16)).toIntUnsigned(),
+      i2.WasmI32.fromInt(grants.length),
+      offset: 4,
+    );
+    i0.memory.storeInt32(
+      (tmp0 + const i2.WasmI32(16)).toIntUnsigned(),
+      tmp5,
+      offset: 0,
+    );
+    var tmp7 = i0.mallocAligned(const i2.WasmI32(1), const i2.WasmI32(2));
+    await i0.createSubtask(_import19(tmp0, tmp7)).completion;
+    final tmp8 = i0.memory.loadUint8(tmp7.toIntUnsigned(), offset: 0);
+    final i0.Result<void, i6.RegistryError> tmp11;
+    if (tmp8.toBool()) {
+      final tmp9 = i0.memory.loadUint8(tmp7.toIntUnsigned(), offset: 1);
+      final i6.RegistryError tmp10;
+      switch (tmp9.toIntUnsigned()) {
+        case 0:
+          tmp10 = i6.RegistryErrorDenied();
+        case 1:
+          tmp10 = i6.RegistryErrorUnavailable();
+        case 2:
+          tmp10 = i6.RegistryErrorFailed();
+
+        default:
+          throw ArgumentError('Invalid discrimant value for variant');
+      }
+
+      tmp11 = .error(tmp10);
+    } else {
+      tmp11 = .ok(null);
+    }
+
+    i0.dartFree(tmp0, const i2.WasmI32(24), const i2.WasmI32(4));
+    i0.dartFree(tmp7, const i2.WasmI32(2), const i2.WasmI32(1));
+    return tmp11;
+  }
+
+  @override
+  Future<i0.Result<void, i6.RegistryError>> unload({required String id}) async {
+    final tmp0 = i0.AllocatedString.allocateUtf16(id);
+    var tmp1 = i0.mallocAligned(const i2.WasmI32(1), const i2.WasmI32(2));
+    await i0
+        .createSubtask(_import20(tmp0.ptr, tmp0.packedLength, tmp1))
+        .completion;
+    final tmp2 = i0.memory.loadUint8(tmp1.toIntUnsigned(), offset: 0);
+    final i0.Result<void, i6.RegistryError> tmp5;
+    if (tmp2.toBool()) {
+      final tmp3 = i0.memory.loadUint8(tmp1.toIntUnsigned(), offset: 1);
+      final i6.RegistryError tmp4;
+      switch (tmp3.toIntUnsigned()) {
+        case 0:
+          tmp4 = i6.RegistryErrorDenied();
+        case 1:
+          tmp4 = i6.RegistryErrorUnavailable();
+        case 2:
+          tmp4 = i6.RegistryErrorFailed();
+
+        default:
+          throw ArgumentError('Invalid discrimant value for variant');
+      }
+
+      tmp5 = .error(tmp4);
+    } else {
+      tmp5 = .ok(null);
+    }
+
+    i0.dartFree(tmp1, const i2.WasmI32(2), const i2.WasmI32(1));
+    return tmp5;
+  }
+
+  @override
+  Future<i0.Result<void, i6.RegistryError>> reload({required String id}) async {
+    final tmp0 = i0.AllocatedString.allocateUtf16(id);
+    var tmp1 = i0.mallocAligned(const i2.WasmI32(1), const i2.WasmI32(2));
+    await i0
+        .createSubtask(_import21(tmp0.ptr, tmp0.packedLength, tmp1))
+        .completion;
+    final tmp2 = i0.memory.loadUint8(tmp1.toIntUnsigned(), offset: 0);
+    final i0.Result<void, i6.RegistryError> tmp5;
+    if (tmp2.toBool()) {
+      final tmp3 = i0.memory.loadUint8(tmp1.toIntUnsigned(), offset: 1);
+      final i6.RegistryError tmp4;
+      switch (tmp3.toIntUnsigned()) {
+        case 0:
+          tmp4 = i6.RegistryErrorDenied();
+        case 1:
+          tmp4 = i6.RegistryErrorUnavailable();
+        case 2:
+          tmp4 = i6.RegistryErrorFailed();
+
+        default:
+          throw ArgumentError('Invalid discrimant value for variant');
+      }
+
+      tmp5 = .error(tmp4);
+    } else {
+      tmp5 = .ok(null);
+    }
+
+    i0.dartFree(tmp1, const i2.WasmI32(2), const i2.WasmI32(1));
+    return tmp5;
+  }
+
+  @override
+  Future<
+    i0.Result<
+      List<
+        ({
+          String id,
+          String pluginId,
+          int generation,
+          bool open,
+          String origin,
+          String artifactHash,
+        })
+      >,
+      i6.RegistryError
+    >
+  >
+  listPlugins() async {
+    var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(12));
+    await i0.createSubtask(_import22(tmp0)).completion;
+    final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
+    final i0.Result<
+      List<
+        ({
+          String id,
+          String pluginId,
+          int generation,
+          bool open,
+          String origin,
+          String artifactHash,
+        })
+      >,
+      i6.RegistryError
+    >
+    tmp19;
+    if (tmp1.toBool()) {
+      final tmp17 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 4);
+      final i6.RegistryError tmp18;
+      switch (tmp17.toIntUnsigned()) {
+        case 0:
+          tmp18 = i6.RegistryErrorDenied();
+        case 1:
+          tmp18 = i6.RegistryErrorUnavailable();
+        case 2:
+          tmp18 = i6.RegistryErrorFailed();
+
+        default:
+          throw ArgumentError('Invalid discrimant value for variant');
+      }
+
+      tmp19 = .error(tmp18);
+    } else {
+      final tmp2 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 4);
+      final tmp3 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 8);
+
+      final tmp16 = tmp2.toIntUnsigned();
+      final tmp15 = List.generate(tmp3.toIntUnsigned(), growable: false, (i) {
+        final elementPtr = i2.WasmI32.fromInt(tmp16 + i * 48);
+        final tmp4 = i0.memory.loadInt32(elementPtr.toIntUnsigned(), offset: 0);
+        final tmp5 = i0.memory.loadInt32(elementPtr.toIntUnsigned(), offset: 4);
+        final tmp6 = i0.memory.loadInt32(elementPtr.toIntUnsigned(), offset: 8);
+        final tmp7 = i0.memory.loadInt32(
+          elementPtr.toIntUnsigned(),
+          offset: 12,
+        );
+        final tmp8 = i0.memory.loadInt64(
+          elementPtr.toIntUnsigned(),
+          offset: 16,
+        );
+        final tmp9 = i0.memory.loadUint8(
+          elementPtr.toIntUnsigned(),
+          offset: 24,
+        );
+        final tmp10 = i0.memory.loadInt32(
+          elementPtr.toIntUnsigned(),
+          offset: 28,
+        );
+        final tmp11 = i0.memory.loadInt32(
+          elementPtr.toIntUnsigned(),
+          offset: 32,
+        );
+        final tmp12 = i0.memory.loadInt32(
+          elementPtr.toIntUnsigned(),
+          offset: 36,
+        );
+        final tmp13 = i0.memory.loadInt32(
+          elementPtr.toIntUnsigned(),
+          offset: 40,
+        );
+        final tmp14 = (
+          id: i0.AllocatedString.read(tmp4, tmp5),
+          pluginId: i0.AllocatedString.read(tmp6, tmp7),
+          generation: tmp8.toInt(),
+          open: tmp9.toBool(),
+          origin: i0.AllocatedString.read(tmp10, tmp11),
+          artifactHash: i0.AllocatedString.read(tmp12, tmp13),
+        );
+
+        return tmp14;
+      });
+
+      tmp19 = .ok(tmp15);
+    }
+
+    i0.dartFree(tmp0, const i2.WasmI32(12), const i2.WasmI32(4));
+    return tmp19;
+  }
+
+  @override
+  Future<i0.Result<String, i6.RegistryError>> prompt({
+    required String id,
+    required String sessionId,
+    required String model,
+  }) async {
+    final tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(24));
+    final tmp1 = i0.AllocatedString.allocateUtf16(id);
+    i0.memory.storeInt32(
+      (tmp0 + const i2.WasmI32(0)).toIntUnsigned(),
+      tmp1.packedLength,
+      offset: 4,
+    );
+    i0.memory.storeInt32(
+      (tmp0 + const i2.WasmI32(0)).toIntUnsigned(),
+      tmp1.ptr,
+      offset: 0,
+    );
+    final tmp2 = i0.AllocatedString.allocateUtf16(sessionId);
+    i0.memory.storeInt32(
+      (tmp0 + const i2.WasmI32(8)).toIntUnsigned(),
+      tmp2.packedLength,
+      offset: 4,
+    );
+    i0.memory.storeInt32(
+      (tmp0 + const i2.WasmI32(8)).toIntUnsigned(),
+      tmp2.ptr,
+      offset: 0,
+    );
+    final tmp3 = i0.AllocatedString.allocateUtf16(model);
+    i0.memory.storeInt32(
+      (tmp0 + const i2.WasmI32(16)).toIntUnsigned(),
+      tmp3.packedLength,
+      offset: 4,
+    );
+    i0.memory.storeInt32(
+      (tmp0 + const i2.WasmI32(16)).toIntUnsigned(),
+      tmp3.ptr,
+      offset: 0,
+    );
+    var tmp4 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(12));
+    await i0.createSubtask(_import23(tmp0, tmp4)).completion;
+    final tmp5 = i0.memory.loadUint8(tmp4.toIntUnsigned(), offset: 0);
+    final i0.Result<String, i6.RegistryError> tmp10;
+    if (tmp5.toBool()) {
+      final tmp8 = i0.memory.loadUint8(tmp4.toIntUnsigned(), offset: 4);
+      final i6.RegistryError tmp9;
+      switch (tmp8.toIntUnsigned()) {
+        case 0:
+          tmp9 = i6.RegistryErrorDenied();
+        case 1:
+          tmp9 = i6.RegistryErrorUnavailable();
+        case 2:
+          tmp9 = i6.RegistryErrorFailed();
+
+        default:
+          throw ArgumentError('Invalid discrimant value for variant');
+      }
+
+      tmp10 = .error(tmp9);
+    } else {
+      final tmp6 = i0.memory.loadInt32(tmp4.toIntUnsigned(), offset: 4);
+      final tmp7 = i0.memory.loadInt32(tmp4.toIntUnsigned(), offset: 8);
+
+      tmp10 = .ok(i0.AllocatedString.read(tmp6, tmp7));
+    }
+
+    i0.dartFree(tmp0, const i2.WasmI32(24), const i2.WasmI32(4));
+    i0.dartFree(tmp4, const i2.WasmI32(12), const i2.WasmI32(4));
+    return tmp10;
+  }
+
+  @override
+  bool consented({required String artifactHash}) {
+    final tmp0 = i0.AllocatedString.allocateUtf16(artifactHash);
+    final tmp1 = _import24(tmp0.ptr, tmp0.packedLength);
+    tmp0.free();
+    return tmp1.toBool();
+  }
+
+  @override
+  void rememberConsent({required String artifactHash}) {
+    final tmp0 = i0.AllocatedString.allocateUtf16(artifactHash);
+    _import25(tmp0.ptr, tmp0.packedLength);
+    tmp0.free();
+  }
 }
 
-@pragma("wasm:import", r"component._import17")
-external i2.WasmI32 _import17(i2.WasmI32 p0, i2.WasmI32 p1);
-@pragma("wasm:import", r"component._import18")
-external i2.WasmVoid _import18(i2.WasmI32 p0);
-
-final class _Imported$4 implements i6.Policy {
+final class _Imported$4 implements i7.Types {
   const _Imported$4();
+}
+
+@pragma("wasm:import", r"component._import26")
+external i2.WasmI32 _import26(i2.WasmI32 p0, i2.WasmI32 p1);
+@pragma("wasm:import", r"component._import27")
+external i2.WasmVoid _import27(i2.WasmI32 p0);
+
+final class _Imported$5 implements i7.Policy {
+  const _Imported$5();
   @override
   Future<i0.Result<void, String>> widen({
-    required i6.TypesCapabilityEntry entry,
+    required i7.TypesCapabilityEntry entry,
   }) async {
     final tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(28));
     switch (entry) {
-      case i6.TypesCapabilityEntryDirectory(payload: final value):
+      case i7.TypesCapabilityEntryDirectory(payload: final value):
         i0.memory.storeInt8(
           (tmp0 + const i2.WasmI32(0)).toIntUnsigned(),
           const i2.WasmI32(0),
@@ -823,7 +1277,7 @@ final class _Imported$4 implements i6.Policy {
           offset: 16,
         );
 
-      case i6.TypesCapabilityEntryDomain(payload: final value):
+      case i7.TypesCapabilityEntryDomain(payload: final value):
         i0.memory.storeInt8(
           (tmp0 + const i2.WasmI32(0)).toIntUnsigned(),
           const i2.WasmI32(1),
@@ -852,7 +1306,7 @@ final class _Imported$4 implements i6.Policy {
           offset: 12,
         );
 
-      case i6.TypesCapabilityEntryCommand(payload: final value):
+      case i7.TypesCapabilityEntryCommand(payload: final value):
         i0.memory.storeInt8(
           (tmp0 + const i2.WasmI32(0)).toIntUnsigned(),
           const i2.WasmI32(2),
@@ -886,7 +1340,7 @@ final class _Imported$4 implements i6.Policy {
           offset: 16,
         );
 
-      case i6.TypesCapabilityEntryPlugin(payload: final value):
+      case i7.TypesCapabilityEntryPlugin(payload: final value):
         i0.memory.storeInt8(
           (tmp0 + const i2.WasmI32(0)).toIntUnsigned(),
           const i2.WasmI32(3),
@@ -942,7 +1396,7 @@ final class _Imported$4 implements i6.Policy {
           offset: 20,
         );
 
-      case i6.TypesCapabilityEntryProtected(payload: final value):
+      case i7.TypesCapabilityEntryProtected(payload: final value):
         i0.memory.storeInt8(
           (tmp0 + const i2.WasmI32(0)).toIntUnsigned(),
           const i2.WasmI32(4),
@@ -961,7 +1415,7 @@ final class _Imported$4 implements i6.Policy {
         );
     }
     var tmp14 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(12));
-    await i0.createSubtask(_import17(tmp0, tmp14)).completion;
+    await i0.createSubtask(_import26(tmp0, tmp14)).completion;
     final tmp15 = i0.memory.loadUint8(tmp14.toIntUnsigned(), offset: 0);
     final i0.Result<void, String> tmp18;
     if (tmp15.toBool()) {
@@ -981,12 +1435,12 @@ final class _Imported$4 implements i6.Policy {
   @override
   ({
     String mode,
-    List<i6.TypesCapabilityEntry> entries,
+    List<i7.TypesCapabilityEntry> entries,
     List<String> protectedPaths,
   })
   snapshot() {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(24));
-    _import18(tmp0);
+    _import27(tmp0);
     final tmp1 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 0);
     final tmp2 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 4);
     final tmp3 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 8);
@@ -996,7 +1450,7 @@ final class _Imported$4 implements i6.Policy {
     final tmp37 = List.generate(tmp4.toIntUnsigned(), growable: false, (i) {
       final elementPtr = i2.WasmI32.fromInt(tmp38 + i * 28);
       final tmp5 = i0.memory.loadUint8(elementPtr.toIntUnsigned(), offset: 0);
-      final i6.TypesCapabilityEntry tmp36;
+      final i7.TypesCapabilityEntry tmp36;
       switch (tmp5.toIntUnsigned()) {
         case 0:
           final tmp6 = i0.memory.loadInt32(
@@ -1021,11 +1475,11 @@ final class _Imported$4 implements i6.Policy {
           );
           final tmp11 = (
             path: i0.AllocatedString.read(tmp6, tmp7),
-            access: i6.TypesDirectoryAccess.values[tmp8.toIntUnsigned()],
+            access: i7.TypesDirectoryAccess.values[tmp8.toIntUnsigned()],
             origin: i0.AllocatedString.read(tmp9, tmp10),
           );
 
-          tmp36 = i6.TypesCapabilityEntryDirectory(tmp11);
+          tmp36 = i7.TypesCapabilityEntryDirectory(tmp11);
         case 1:
           final tmp12 = i0.memory.loadInt32(
             elementPtr.toIntUnsigned(),
@@ -1048,7 +1502,7 @@ final class _Imported$4 implements i6.Policy {
             origin: i0.AllocatedString.read(tmp14, tmp15),
           );
 
-          tmp36 = i6.TypesCapabilityEntryDomain(tmp16);
+          tmp36 = i7.TypesCapabilityEntryDomain(tmp16);
         case 2:
           final tmp17 = i0.memory.loadInt32(
             elementPtr.toIntUnsigned(),
@@ -1072,11 +1526,11 @@ final class _Imported$4 implements i6.Policy {
           );
           final tmp22 = (
             pattern: i0.AllocatedString.read(tmp17, tmp18),
-            verdict: i6.TypesVerdict.values[tmp19.toIntUnsigned()],
+            verdict: i7.TypesVerdict.values[tmp19.toIntUnsigned()],
             origin: i0.AllocatedString.read(tmp20, tmp21),
           );
 
-          tmp36 = i6.TypesCapabilityEntryCommand(tmp22);
+          tmp36 = i7.TypesCapabilityEntryCommand(tmp22);
         case 3:
           final tmp23 = i0.memory.loadInt32(
             elementPtr.toIntUnsigned(),
@@ -1126,7 +1580,7 @@ final class _Imported$4 implements i6.Policy {
             origin: i0.AllocatedString.read(tmp31, tmp32),
           );
 
-          tmp36 = i6.TypesCapabilityEntryPlugin(tmp33);
+          tmp36 = i7.TypesCapabilityEntryPlugin(tmp33);
         case 4:
           final tmp34 = i0.memory.loadInt32(
             elementPtr.toIntUnsigned(),
@@ -1137,7 +1591,7 @@ final class _Imported$4 implements i6.Policy {
             offset: 8,
           );
 
-          tmp36 = i6.TypesCapabilityEntryProtected(
+          tmp36 = i7.TypesCapabilityEntryProtected(
             i0.AllocatedString.read(tmp34, tmp35),
           );
 
@@ -1170,31 +1624,31 @@ final class _Imported$4 implements i6.Policy {
   }
 }
 
-final class _Imported$30 implements i7.Types {
-  const _Imported$30();
+final class _Imported$31 implements i8.Types {
+  const _Imported$31();
 }
 
-@pragma('wasm:import', 'component.stream157.new')
-external i2.WasmI64 _streamNew157();
-@pragma('wasm:import', 'component.stream157.read')
-external i2.WasmI32 _streamRead157(
+@pragma('wasm:import', 'component.stream166.new')
+external i2.WasmI64 _streamNew166();
+@pragma('wasm:import', 'component.stream166.read')
+external i2.WasmI32 _streamRead166(
   i2.WasmI32 stream,
   i2.WasmI32 ptr,
   i2.WasmI32 n,
 );
-@pragma('wasm:import', 'component.stream157.write')
-external i2.WasmI32 _streamWrite157(
+@pragma('wasm:import', 'component.stream166.write')
+external i2.WasmI32 _streamWrite166(
   i2.WasmI32 stream,
   i2.WasmI32 ptr,
   i2.WasmI32 n,
 );
-@pragma('wasm:import', 'component.stream157.drop-readable')
-external i2.WasmVoid _streamDropReadable157(i2.WasmI32 stream);
-@pragma('wasm:import', 'component.stream157.drop-writable')
-external i2.WasmVoid _streamDropWritable157(i2.WasmI32 stream);
+@pragma('wasm:import', 'component.stream166.drop-readable')
+external i2.WasmVoid _streamDropReadable166(i2.WasmI32 stream);
+@pragma('wasm:import', 'component.stream166.drop-writable')
+external i2.WasmVoid _streamDropWritable166(i2.WasmI32 stream);
 
-final class _Vtable157 implements i0.StreamVtable<i4.Uint8List> {
-  const _Vtable157();
+final class _Vtable166 implements i0.StreamVtable<i4.Uint8List> {
+  const _Vtable166();
 
   @override
   int get elementSize => 1;
@@ -1240,20 +1694,20 @@ final class _Vtable157 implements i0.StreamVtable<i4.Uint8List> {
   }
 
   @override
-  int newStream() => _streamNew157().toInt();
+  int newStream() => _streamNew166().toInt();
   @override
   void dropReadable(int stream) {
-    _streamDropReadable157(i2.WasmI32.fromInt(stream));
+    _streamDropReadable166(i2.WasmI32.fromInt(stream));
   }
 
   @override
   void dropWritable(int stream) {
-    _streamDropWritable157(i2.WasmI32.fromInt(stream));
+    _streamDropWritable166(i2.WasmI32.fromInt(stream));
   }
 
   @override
   int read(int stream, int ptr, int n) {
-    return _streamRead157(
+    return _streamRead166(
       i2.WasmI32.fromInt(stream),
       i2.WasmI32.fromInt(ptr),
       i2.WasmI32.fromInt(n),
@@ -1262,7 +1716,7 @@ final class _Vtable157 implements i0.StreamVtable<i4.Uint8List> {
 
   @override
   int write(int stream, int ptr, int n) {
-    return _streamWrite157(
+    return _streamWrite166(
       i2.WasmI32.fromInt(stream),
       i2.WasmI32.fromInt(ptr),
       i2.WasmI32.fromInt(n),
@@ -1270,25 +1724,25 @@ final class _Vtable157 implements i0.StreamVtable<i4.Uint8List> {
   }
 }
 
-@pragma("wasm:import", r"component._import24")
-external i2.WasmI32 _import24(i2.WasmI32 p0, i2.WasmI32 p1);
-@pragma("wasm:import", r"component._import25")
-external i2.WasmI32 _import25(i2.WasmI64 p0, i2.WasmI32 p1, i2.WasmI32 p2);
-@pragma("wasm:import", r"component._import26")
-external i2.WasmI32 _import26(i2.WasmI64 p0, i2.WasmI32 p1);
-@pragma("wasm:import", r"component._import27")
-external i2.WasmI32 _import27(i2.WasmI64 p0, i2.WasmI32 p1);
+@pragma("wasm:import", r"component._import33")
+external i2.WasmI32 _import33(i2.WasmI32 p0, i2.WasmI32 p1);
+@pragma("wasm:import", r"component._import34")
+external i2.WasmI32 _import34(i2.WasmI64 p0, i2.WasmI32 p1, i2.WasmI32 p2);
+@pragma("wasm:import", r"component._import35")
+external i2.WasmI32 _import35(i2.WasmI64 p0, i2.WasmI32 p1);
+@pragma("wasm:import", r"component._import36")
+external i2.WasmI32 _import36(i2.WasmI64 p0, i2.WasmI32 p1);
 
-final class _Imported$31 implements i7.Process {
-  const _Imported$31();
+final class _Imported$32 implements i8.Process {
+  const _Imported$32();
   @override
-  Future<i0.Result<i7.TypesOutcome, i7.TypesError>> spawn({
+  Future<i0.Result<i8.TypesOutcome, i8.TypesError>> spawn({
     required ({
       List<String> argv,
       i0.Option<String> cwd,
       List<(String, String)> env,
       i0.Option<List<int>> stdin,
-      i0.Option<({List<({String pattern, i7.TypesVerdict verdict})> rules})>
+      i0.Option<({List<({String pattern, i8.TypesVerdict verdict})> rules})>
       profile,
     })
     req,
@@ -1469,18 +1923,18 @@ final class _Imported$31 implements i7.Process {
       );
     }
     var tmp21 = i0.mallocAligned(const i2.WasmI32(8), const i2.WasmI32(40));
-    await i0.createSubtask(_import24(tmp0, tmp21)).completion;
+    await i0.createSubtask(_import33(tmp0, tmp21)).completion;
     final tmp22 = i0.memory.loadUint8(tmp21.toIntUnsigned(), offset: 0);
-    final i0.Result<i7.TypesOutcome, i7.TypesError> tmp43;
+    final i0.Result<i8.TypesOutcome, i8.TypesError> tmp43;
     if (tmp22.toBool()) {
       final tmp39 = i0.memory.loadUint8(tmp21.toIntUnsigned(), offset: 8);
-      final i7.TypesError tmp42;
+      final i8.TypesError tmp42;
       switch (tmp39.toIntUnsigned()) {
         case 0:
           final tmp40 = i0.memory.loadInt32(tmp21.toIntUnsigned(), offset: 12);
           final tmp41 = i0.memory.loadInt32(tmp21.toIntUnsigned(), offset: 16);
 
-          tmp42 = i7.TypesErrorMessage(i0.AllocatedString.read(tmp40, tmp41));
+          tmp42 = i8.TypesErrorMessage(i0.AllocatedString.read(tmp40, tmp41));
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -1489,23 +1943,23 @@ final class _Imported$31 implements i7.Process {
       tmp43 = .error(tmp42);
     } else {
       final tmp23 = i0.memory.loadUint8(tmp21.toIntUnsigned(), offset: 8);
-      final i7.TypesOutcome tmp38;
+      final i8.TypesOutcome tmp38;
       switch (tmp23.toIntUnsigned()) {
         case 0:
           final tmp24 = i0.memory.loadInt64(tmp21.toIntUnsigned(), offset: 16);
           final tmp25 = i0.memory.loadInt32(tmp21.toIntUnsigned(), offset: 24);
           final tmp26 = i0.ReadableStream(
             tmp25.toIntUnsigned(),
-            const _Vtable157(),
+            const _Vtable166(),
           );
           final tmp27 = i0.memory.loadInt32(tmp21.toIntUnsigned(), offset: 28);
           final tmp28 = i0.ReadableStream(
             tmp27.toIntUnsigned(),
-            const _Vtable157(),
+            const _Vtable166(),
           );
           final tmp29 = (id: tmp24.toInt(), stdout: tmp26, stderr: tmp28);
 
-          tmp38 = i7.TypesOutcomeStarted(tmp29);
+          tmp38 = i8.TypesOutcomeStarted(tmp29);
         case 1:
           final tmp30 = i0.memory.loadInt64(tmp21.toIntUnsigned(), offset: 16);
           final tmp31 = i0.memory.loadInt32(tmp21.toIntUnsigned(), offset: 24);
@@ -1518,12 +1972,12 @@ final class _Imported$31 implements i7.Process {
             reason: i0.AllocatedString.read(tmp33, tmp34),
           );
 
-          tmp38 = i7.TypesOutcomeApproval(tmp35);
+          tmp38 = i8.TypesOutcomeApproval(tmp35);
         case 2:
           final tmp36 = i0.memory.loadInt32(tmp21.toIntUnsigned(), offset: 16);
           final tmp37 = i0.memory.loadInt32(tmp21.toIntUnsigned(), offset: 20);
 
-          tmp38 = i7.TypesOutcomeDenied(i0.AllocatedString.read(tmp36, tmp37));
+          tmp38 = i8.TypesOutcomeDenied(i0.AllocatedString.read(tmp36, tmp37));
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -1538,14 +1992,14 @@ final class _Imported$31 implements i7.Process {
   }
 
   @override
-  Future<i0.Result<i7.TypesOutcome, i7.TypesError>> respond({
+  Future<i0.Result<i8.TypesOutcome, i8.TypesError>> respond({
     required int approval,
     required bool allow,
   }) async {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(8), const i2.WasmI32(40));
     await i0
         .createSubtask(
-          _import25(
+          _import34(
             i2.WasmI64.fromInt(approval),
             i2.WasmI32.fromBool(allow),
             tmp0,
@@ -1553,16 +2007,16 @@ final class _Imported$31 implements i7.Process {
         )
         .completion;
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
-    final i0.Result<i7.TypesOutcome, i7.TypesError> tmp22;
+    final i0.Result<i8.TypesOutcome, i8.TypesError> tmp22;
     if (tmp1.toBool()) {
       final tmp18 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 8);
-      final i7.TypesError tmp21;
+      final i8.TypesError tmp21;
       switch (tmp18.toIntUnsigned()) {
         case 0:
           final tmp19 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 12);
           final tmp20 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 16);
 
-          tmp21 = i7.TypesErrorMessage(i0.AllocatedString.read(tmp19, tmp20));
+          tmp21 = i8.TypesErrorMessage(i0.AllocatedString.read(tmp19, tmp20));
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -1571,23 +2025,23 @@ final class _Imported$31 implements i7.Process {
       tmp22 = .error(tmp21);
     } else {
       final tmp2 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 8);
-      final i7.TypesOutcome tmp17;
+      final i8.TypesOutcome tmp17;
       switch (tmp2.toIntUnsigned()) {
         case 0:
           final tmp3 = i0.memory.loadInt64(tmp0.toIntUnsigned(), offset: 16);
           final tmp4 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 24);
           final tmp5 = i0.ReadableStream(
             tmp4.toIntUnsigned(),
-            const _Vtable157(),
+            const _Vtable166(),
           );
           final tmp6 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 28);
           final tmp7 = i0.ReadableStream(
             tmp6.toIntUnsigned(),
-            const _Vtable157(),
+            const _Vtable166(),
           );
           final tmp8 = (id: tmp3.toInt(), stdout: tmp5, stderr: tmp7);
 
-          tmp17 = i7.TypesOutcomeStarted(tmp8);
+          tmp17 = i8.TypesOutcomeStarted(tmp8);
         case 1:
           final tmp9 = i0.memory.loadInt64(tmp0.toIntUnsigned(), offset: 16);
           final tmp10 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 24);
@@ -1600,12 +2054,12 @@ final class _Imported$31 implements i7.Process {
             reason: i0.AllocatedString.read(tmp12, tmp13),
           );
 
-          tmp17 = i7.TypesOutcomeApproval(tmp14);
+          tmp17 = i8.TypesOutcomeApproval(tmp14);
         case 2:
           final tmp15 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 16);
           final tmp16 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 20);
 
-          tmp17 = i7.TypesOutcomeDenied(i0.AllocatedString.read(tmp15, tmp16));
+          tmp17 = i8.TypesOutcomeDenied(i0.AllocatedString.read(tmp15, tmp16));
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -1619,20 +2073,20 @@ final class _Imported$31 implements i7.Process {
   }
 
   @override
-  Future<i0.Result<i7.TypesExit, i7.TypesError>> wait({required int id}) async {
+  Future<i0.Result<i8.TypesExit, i8.TypesError>> wait({required int id}) async {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(16));
-    await i0.createSubtask(_import26(i2.WasmI64.fromInt(id), tmp0)).completion;
+    await i0.createSubtask(_import35(i2.WasmI64.fromInt(id), tmp0)).completion;
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
-    final i0.Result<i7.TypesExit, i7.TypesError> tmp10;
+    final i0.Result<i8.TypesExit, i8.TypesError> tmp10;
     if (tmp1.toBool()) {
       final tmp6 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 4);
-      final i7.TypesError tmp9;
+      final i8.TypesError tmp9;
       switch (tmp6.toIntUnsigned()) {
         case 0:
           final tmp7 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 8);
           final tmp8 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 12);
 
-          tmp9 = i7.TypesErrorMessage(i0.AllocatedString.read(tmp7, tmp8));
+          tmp9 = i8.TypesErrorMessage(i0.AllocatedString.read(tmp7, tmp8));
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -1641,16 +2095,16 @@ final class _Imported$31 implements i7.Process {
       tmp10 = .error(tmp9);
     } else {
       final tmp2 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 4);
-      final i7.TypesExit tmp5;
+      final i8.TypesExit tmp5;
       switch (tmp2.toIntUnsigned()) {
         case 0:
           final tmp3 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 8);
 
-          tmp5 = i7.TypesExitCode(tmp3.toIntUnsigned());
+          tmp5 = i8.TypesExitCode(tmp3.toIntUnsigned());
         case 1:
           final tmp4 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 8);
 
-          tmp5 = i7.TypesExitSignal(tmp4.toIntUnsigned());
+          tmp5 = i8.TypesExitSignal(tmp4.toIntUnsigned());
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -1664,20 +2118,20 @@ final class _Imported$31 implements i7.Process {
   }
 
   @override
-  Future<i0.Result<void, i7.TypesError>> kill({required int id}) async {
+  Future<i0.Result<void, i8.TypesError>> kill({required int id}) async {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(16));
-    await i0.createSubtask(_import27(i2.WasmI64.fromInt(id), tmp0)).completion;
+    await i0.createSubtask(_import36(i2.WasmI64.fromInt(id), tmp0)).completion;
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
-    final i0.Result<void, i7.TypesError> tmp6;
+    final i0.Result<void, i8.TypesError> tmp6;
     if (tmp1.toBool()) {
       final tmp2 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 4);
-      final i7.TypesError tmp5;
+      final i8.TypesError tmp5;
       switch (tmp2.toIntUnsigned()) {
         case 0:
           final tmp3 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 8);
           final tmp4 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 12);
 
-          tmp5 = i7.TypesErrorMessage(i0.AllocatedString.read(tmp3, tmp4));
+          tmp5 = i8.TypesErrorMessage(i0.AllocatedString.read(tmp3, tmp4));
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -1693,19 +2147,19 @@ final class _Imported$31 implements i7.Process {
   }
 }
 
-@pragma("wasm:import", r"component._import28")
-external i2.WasmVoid _import28(i2.WasmI32 p0);
-@pragma("wasm:import", r"component._import29")
-external i2.WasmVoid _import29(i2.WasmI32 p0);
-@pragma("wasm:import", r"component._import30")
-external i2.WasmVoid _import30(i2.WasmI32 p0);
+@pragma("wasm:import", r"component._import37")
+external i2.WasmVoid _import37(i2.WasmI32 p0);
+@pragma("wasm:import", r"component._import38")
+external i2.WasmVoid _import38(i2.WasmI32 p0);
+@pragma("wasm:import", r"component._import39")
+external i2.WasmVoid _import39(i2.WasmI32 p0);
 
-final class _Imported$16 implements i8.Environment {
-  const _Imported$16();
+final class _Imported$17 implements i9.Environment {
+  const _Imported$17();
   @override
   List<(String, String)> getEnvironment() {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(8));
-    _import28(tmp0);
+    _import37(tmp0);
     final tmp1 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 0);
     final tmp2 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 4);
 
@@ -1731,7 +2185,7 @@ final class _Imported$16 implements i8.Environment {
   @override
   List<String> getArguments() {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(8));
-    _import29(tmp0);
+    _import38(tmp0);
     final tmp1 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 0);
     final tmp2 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 4);
 
@@ -1751,7 +2205,7 @@ final class _Imported$16 implements i8.Environment {
   @override
   i0.Option<String> getInitialCwd() {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(12));
-    _import30(tmp0);
+    _import39(tmp0);
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
     final i0.Option<String> tmp4;
     if (tmp1.toBool()) {
@@ -1768,13 +2222,13 @@ final class _Imported$16 implements i8.Environment {
   }
 }
 
-@pragma("wasm:import", r"component._import31")
-external i2.WasmVoid _import31(i2.WasmI32 p0);
-@pragma("wasm:import", r"component._import32")
-external i2.WasmVoid _import32(i2.WasmI32 p0);
+@pragma("wasm:import", r"component._import40")
+external i2.WasmVoid _import40(i2.WasmI32 p0);
+@pragma("wasm:import", r"component._import41")
+external i2.WasmVoid _import41(i2.WasmI32 p0);
 
-final class _Imported$17 implements i8.Exit {
-  const _Imported$17();
+final class _Imported$18 implements i9.Exit {
+  const _Imported$18();
   @override
   void exit({required i0.Result<void, void> status}) {
     i2.WasmI32 tmp0;
@@ -1785,40 +2239,40 @@ final class _Imported$17 implements i8.Exit {
       case i0.ErrorResult(:final value):
         tmp0 = const i2.WasmI32(1);
     }
-    _import31(tmp0);
+    _import40(tmp0);
   }
 
   @override
   void exitWithCode({required int statusCode}) {
-    _import32(i2.WasmI32.uint8FromInt(statusCode));
+    _import41(i2.WasmI32.uint8FromInt(statusCode));
   }
 }
 
-final class _Imported$19 implements i8.Types {
-  const _Imported$19();
+final class _Imported$20 implements i9.Types {
+  const _Imported$20();
 }
 
-@pragma('wasm:import', 'component.stream124.new')
-external i2.WasmI64 _streamNew124();
-@pragma('wasm:import', 'component.stream124.read')
-external i2.WasmI32 _streamRead124(
+@pragma('wasm:import', 'component.stream133.new')
+external i2.WasmI64 _streamNew133();
+@pragma('wasm:import', 'component.stream133.read')
+external i2.WasmI32 _streamRead133(
   i2.WasmI32 stream,
   i2.WasmI32 ptr,
   i2.WasmI32 n,
 );
-@pragma('wasm:import', 'component.stream124.write')
-external i2.WasmI32 _streamWrite124(
+@pragma('wasm:import', 'component.stream133.write')
+external i2.WasmI32 _streamWrite133(
   i2.WasmI32 stream,
   i2.WasmI32 ptr,
   i2.WasmI32 n,
 );
-@pragma('wasm:import', 'component.stream124.drop-readable')
-external i2.WasmVoid _streamDropReadable124(i2.WasmI32 stream);
-@pragma('wasm:import', 'component.stream124.drop-writable')
-external i2.WasmVoid _streamDropWritable124(i2.WasmI32 stream);
+@pragma('wasm:import', 'component.stream133.drop-readable')
+external i2.WasmVoid _streamDropReadable133(i2.WasmI32 stream);
+@pragma('wasm:import', 'component.stream133.drop-writable')
+external i2.WasmVoid _streamDropWritable133(i2.WasmI32 stream);
 
-final class _Vtable124 implements i0.StreamVtable<i4.Uint8List> {
-  const _Vtable124();
+final class _Vtable133 implements i0.StreamVtable<i4.Uint8List> {
+  const _Vtable133();
 
   @override
   int get elementSize => 1;
@@ -1864,20 +2318,20 @@ final class _Vtable124 implements i0.StreamVtable<i4.Uint8List> {
   }
 
   @override
-  int newStream() => _streamNew124().toInt();
+  int newStream() => _streamNew133().toInt();
   @override
   void dropReadable(int stream) {
-    _streamDropReadable124(i2.WasmI32.fromInt(stream));
+    _streamDropReadable133(i2.WasmI32.fromInt(stream));
   }
 
   @override
   void dropWritable(int stream) {
-    _streamDropWritable124(i2.WasmI32.fromInt(stream));
+    _streamDropWritable133(i2.WasmI32.fromInt(stream));
   }
 
   @override
   int read(int stream, int ptr, int n) {
-    return _streamRead124(
+    return _streamRead133(
       i2.WasmI32.fromInt(stream),
       i2.WasmI32.fromInt(ptr),
       i2.WasmI32.fromInt(n),
@@ -1886,7 +2340,7 @@ final class _Vtable124 implements i0.StreamVtable<i4.Uint8List> {
 
   @override
   int write(int stream, int ptr, int n) {
-    return _streamWrite124(
+    return _streamWrite133(
       i2.WasmI32.fromInt(stream),
       i2.WasmI32.fromInt(ptr),
       i2.WasmI32.fromInt(n),
@@ -1894,27 +2348,27 @@ final class _Vtable124 implements i0.StreamVtable<i4.Uint8List> {
   }
 }
 
-@pragma('wasm:import', 'component.future126.new')
-external i2.WasmI64 _futureNew126();
-@pragma('wasm:import', 'component.future126.write')
-external i2.WasmI32 _futureWrite126(i2.WasmI32 future, i2.WasmI32 ptr);
-@pragma('wasm:import', 'component.future126.read')
-external i2.WasmI32 _futureRead126(i2.WasmI32 future, i2.WasmI32 ptr);
-@pragma('wasm:import', 'component.future126.drop-readable')
-external i2.WasmVoid _futureDropReadable126(i2.WasmI32 future);
-@pragma('wasm:import', 'component.future126.drop-writable')
-external i2.WasmVoid _futureDropWritable126(i2.WasmI32 future);
+@pragma('wasm:import', 'component.future135.new')
+external i2.WasmI64 _futureNew135();
+@pragma('wasm:import', 'component.future135.write')
+external i2.WasmI32 _futureWrite135(i2.WasmI32 future, i2.WasmI32 ptr);
+@pragma('wasm:import', 'component.future135.read')
+external i2.WasmI32 _futureRead135(i2.WasmI32 future, i2.WasmI32 ptr);
+@pragma('wasm:import', 'component.future135.drop-readable')
+external i2.WasmVoid _futureDropReadable135(i2.WasmI32 future);
+@pragma('wasm:import', 'component.future135.drop-writable')
+external i2.WasmVoid _futureDropWritable135(i2.WasmI32 future);
 
-final class _Vtable126
-    implements i0.FutureVtable<i0.Result<void, i8.TypesErrorCode>> {
-  const _Vtable126();
+final class _Vtable135
+    implements i0.FutureVtable<i0.Result<void, i9.TypesErrorCode>> {
+  const _Vtable135();
 
   @override
-  int newFuture() => _futureNew126().toInt();
+  int newFuture() => _futureNew135().toInt();
 
   @override
   int read(int future, int buffer) {
-    return _futureRead126(
+    return _futureRead135(
       i2.WasmI32.fromInt(future),
       i2.WasmI32.fromInt(buffer),
     ).toIntUnsigned();
@@ -1922,7 +2376,7 @@ final class _Vtable126
 
   @override
   int write(int future, int buffer) {
-    return _futureWrite126(
+    return _futureWrite135(
       i2.WasmI32.fromInt(future),
       i2.WasmI32.fromInt(buffer),
     ).toIntUnsigned();
@@ -1930,12 +2384,12 @@ final class _Vtable126
 
   @override
   void dropRead(int future) {
-    _futureDropReadable126(i2.WasmI32.fromInt(future));
+    _futureDropReadable135(i2.WasmI32.fromInt(future));
   }
 
   @override
   void dropWrite(int future) {
-    _futureDropWritable126(i2.WasmI32.fromInt(future));
+    _futureDropWritable135(i2.WasmI32.fromInt(future));
   }
 
   @override
@@ -1951,7 +2405,7 @@ final class _Vtable126
   }
 
   @override
-  void store(int address, i0.Result<void, i8.TypesErrorCode> value) {
+  void store(int address, i0.Result<void, i9.TypesErrorCode> value) {
     final wasmAddress = i2.WasmI32.fromInt(address);
 
     switch (value) {
@@ -1977,15 +2431,15 @@ final class _Vtable126
   }
 
   @override
-  i0.Result<void, i8.TypesErrorCode> load(int address) {
+  i0.Result<void, i9.TypesErrorCode> load(int address) {
     final wasmAddress = i2.WasmI32.fromInt(address);
 
     final tmp0 = i0.memory.loadUint8(wasmAddress.toIntUnsigned(), offset: 0);
-    final i0.Result<void, i8.TypesErrorCode> tmp2;
+    final i0.Result<void, i9.TypesErrorCode> tmp2;
     if (tmp0.toBool()) {
       final tmp1 = i0.memory.loadUint8(wasmAddress.toIntUnsigned(), offset: 1);
 
-      tmp2 = .error(i8.TypesErrorCode.values[tmp1.toIntUnsigned()]);
+      tmp2 = .error(i9.TypesErrorCode.values[tmp1.toIntUnsigned()]);
     } else {
       tmp2 = .ok(null);
     }
@@ -1994,47 +2448,47 @@ final class _Vtable126
   }
 }
 
-@pragma("wasm:import", r"component._import43")
-external i2.WasmVoid _import43(i2.WasmI32 p0);
+@pragma("wasm:import", r"component._import52")
+external i2.WasmVoid _import52(i2.WasmI32 p0);
 
-final class _Imported$20 implements i8.Stdin {
-  const _Imported$20();
+final class _Imported$21 implements i9.Stdin {
+  const _Imported$21();
   @override
-  (Stream<i4.Uint8List>, Future<i0.Result<void, i8.TypesErrorCode>>)
+  (Stream<i4.Uint8List>, Future<i0.Result<void, i9.TypesErrorCode>>)
   readViaStream() {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(8));
-    _import43(tmp0);
+    _import52(tmp0);
     final tmp1 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 0);
-    final tmp2 = i0.ReadableStream(tmp1.toIntUnsigned(), const _Vtable124());
+    final tmp2 = i0.ReadableStream(tmp1.toIntUnsigned(), const _Vtable133());
     final tmp3 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 4);
-    final tmp4 = i0.readFuture(const _Vtable126(), tmp3.toIntUnsigned());
+    final tmp4 = i0.readFuture(const _Vtable135(), tmp3.toIntUnsigned());
     final tmp5 = (tmp2, tmp4);
     i0.dartFree(tmp0, const i2.WasmI32(8), const i2.WasmI32(4));
     return tmp5;
   }
 }
 
-@pragma('wasm:import', 'component.future130.new')
-external i2.WasmI64 _futureNew130();
-@pragma('wasm:import', 'component.future130.write')
-external i2.WasmI32 _futureWrite130(i2.WasmI32 future, i2.WasmI32 ptr);
-@pragma('wasm:import', 'component.future130.read')
-external i2.WasmI32 _futureRead130(i2.WasmI32 future, i2.WasmI32 ptr);
-@pragma('wasm:import', 'component.future130.drop-readable')
-external i2.WasmVoid _futureDropReadable130(i2.WasmI32 future);
-@pragma('wasm:import', 'component.future130.drop-writable')
-external i2.WasmVoid _futureDropWritable130(i2.WasmI32 future);
+@pragma('wasm:import', 'component.future139.new')
+external i2.WasmI64 _futureNew139();
+@pragma('wasm:import', 'component.future139.write')
+external i2.WasmI32 _futureWrite139(i2.WasmI32 future, i2.WasmI32 ptr);
+@pragma('wasm:import', 'component.future139.read')
+external i2.WasmI32 _futureRead139(i2.WasmI32 future, i2.WasmI32 ptr);
+@pragma('wasm:import', 'component.future139.drop-readable')
+external i2.WasmVoid _futureDropReadable139(i2.WasmI32 future);
+@pragma('wasm:import', 'component.future139.drop-writable')
+external i2.WasmVoid _futureDropWritable139(i2.WasmI32 future);
 
-final class _Vtable130
-    implements i0.FutureVtable<i0.Result<void, i8.TypesErrorCode>> {
-  const _Vtable130();
+final class _Vtable139
+    implements i0.FutureVtable<i0.Result<void, i9.TypesErrorCode>> {
+  const _Vtable139();
 
   @override
-  int newFuture() => _futureNew130().toInt();
+  int newFuture() => _futureNew139().toInt();
 
   @override
   int read(int future, int buffer) {
-    return _futureRead130(
+    return _futureRead139(
       i2.WasmI32.fromInt(future),
       i2.WasmI32.fromInt(buffer),
     ).toIntUnsigned();
@@ -2042,7 +2496,7 @@ final class _Vtable130
 
   @override
   int write(int future, int buffer) {
-    return _futureWrite130(
+    return _futureWrite139(
       i2.WasmI32.fromInt(future),
       i2.WasmI32.fromInt(buffer),
     ).toIntUnsigned();
@@ -2050,12 +2504,12 @@ final class _Vtable130
 
   @override
   void dropRead(int future) {
-    _futureDropReadable130(i2.WasmI32.fromInt(future));
+    _futureDropReadable139(i2.WasmI32.fromInt(future));
   }
 
   @override
   void dropWrite(int future) {
-    _futureDropWritable130(i2.WasmI32.fromInt(future));
+    _futureDropWritable139(i2.WasmI32.fromInt(future));
   }
 
   @override
@@ -2071,7 +2525,7 @@ final class _Vtable130
   }
 
   @override
-  void store(int address, i0.Result<void, i8.TypesErrorCode> value) {
+  void store(int address, i0.Result<void, i9.TypesErrorCode> value) {
     final wasmAddress = i2.WasmI32.fromInt(address);
 
     switch (value) {
@@ -2097,220 +2551,186 @@ final class _Vtable130
   }
 
   @override
-  i0.Result<void, i8.TypesErrorCode> load(int address) {
+  i0.Result<void, i9.TypesErrorCode> load(int address) {
     final wasmAddress = i2.WasmI32.fromInt(address);
 
     final tmp0 = i0.memory.loadUint8(wasmAddress.toIntUnsigned(), offset: 0);
-    final i0.Result<void, i8.TypesErrorCode> tmp2;
+    final i0.Result<void, i9.TypesErrorCode> tmp2;
     if (tmp0.toBool()) {
       final tmp1 = i0.memory.loadUint8(wasmAddress.toIntUnsigned(), offset: 1);
 
-      tmp2 = .error(i8.TypesErrorCode.values[tmp1.toIntUnsigned()]);
+      tmp2 = .error(i9.TypesErrorCode.values[tmp1.toIntUnsigned()]);
     } else {
       tmp2 = .ok(null);
     }
 
     return tmp2;
   }
-}
-
-@pragma("wasm:import", r"component._import49")
-external i2.WasmI32 _import49(i2.WasmI32 p0);
-
-final class _Imported$21 implements i8.Stdout {
-  const _Imported$21();
-  @override
-  Future<i0.Result<void, i8.TypesErrorCode>> writeViaStream({
-    required Stream<i4.Uint8List> data,
-  }) {
-    final tmp0 = i0.newReadableStream(const _Vtable124(), data).toWasmI32();
-    final tmp1 = _import49(tmp0);
-    final tmp2 = i0.readFuture(const _Vtable130(), tmp1.toIntUnsigned());
-    return tmp2;
-  }
-}
-
-@pragma('wasm:import', 'component.future133.new')
-external i2.WasmI64 _futureNew133();
-@pragma('wasm:import', 'component.future133.write')
-external i2.WasmI32 _futureWrite133(i2.WasmI32 future, i2.WasmI32 ptr);
-@pragma('wasm:import', 'component.future133.read')
-external i2.WasmI32 _futureRead133(i2.WasmI32 future, i2.WasmI32 ptr);
-@pragma('wasm:import', 'component.future133.drop-readable')
-external i2.WasmVoid _futureDropReadable133(i2.WasmI32 future);
-@pragma('wasm:import', 'component.future133.drop-writable')
-external i2.WasmVoid _futureDropWritable133(i2.WasmI32 future);
-
-final class _Vtable133
-    implements i0.FutureVtable<i0.Result<void, i8.TypesErrorCode>> {
-  const _Vtable133();
-
-  @override
-  int newFuture() => _futureNew133().toInt();
-
-  @override
-  int read(int future, int buffer) {
-    return _futureRead133(
-      i2.WasmI32.fromInt(future),
-      i2.WasmI32.fromInt(buffer),
-    ).toIntUnsigned();
-  }
-
-  @override
-  int write(int future, int buffer) {
-    return _futureWrite133(
-      i2.WasmI32.fromInt(future),
-      i2.WasmI32.fromInt(buffer),
-    ).toIntUnsigned();
-  }
-
-  @override
-  void dropRead(int future) {
-    _futureDropReadable133(i2.WasmI32.fromInt(future));
-  }
-
-  @override
-  void dropWrite(int future) {
-    _futureDropWritable133(i2.WasmI32.fromInt(future));
-  }
-
-  @override
-  int allocateBuffer() {
-    return i0
-        .mallocAligned(const i2.WasmI32(1), const i2.WasmI32(2))
-        .toIntUnsigned();
-  }
-
-  @override
-  void freeBuffer(int address, {required bool containsValue}) {
-    i0.dartFree(address.toWasmI32(), const i2.WasmI32(2), const i2.WasmI32(1));
-  }
-
-  @override
-  void store(int address, i0.Result<void, i8.TypesErrorCode> value) {
-    final wasmAddress = i2.WasmI32.fromInt(address);
-
-    switch (value) {
-      case i0.OkResult(:final value):
-        i0.memory.storeInt8(
-          wasmAddress.toIntUnsigned(),
-          const i2.WasmI32(0),
-          offset: 0,
-        );
-
-      case i0.ErrorResult(:final value):
-        i0.memory.storeInt8(
-          wasmAddress.toIntUnsigned(),
-          const i2.WasmI32(1),
-          offset: 0,
-        );
-        i0.memory.storeInt8(
-          wasmAddress.toIntUnsigned(),
-          value.index.toWasmI32(),
-          offset: 1,
-        );
-    }
-  }
-
-  @override
-  i0.Result<void, i8.TypesErrorCode> load(int address) {
-    final wasmAddress = i2.WasmI32.fromInt(address);
-
-    final tmp0 = i0.memory.loadUint8(wasmAddress.toIntUnsigned(), offset: 0);
-    final i0.Result<void, i8.TypesErrorCode> tmp2;
-    if (tmp0.toBool()) {
-      final tmp1 = i0.memory.loadUint8(wasmAddress.toIntUnsigned(), offset: 1);
-
-      tmp2 = .error(i8.TypesErrorCode.values[tmp1.toIntUnsigned()]);
-    } else {
-      tmp2 = .ok(null);
-    }
-
-    return tmp2;
-  }
-}
-
-@pragma("wasm:import", r"component._import55")
-external i2.WasmI32 _import55(i2.WasmI32 p0);
-
-final class _Imported$22 implements i8.Stderr {
-  const _Imported$22();
-  @override
-  Future<i0.Result<void, i8.TypesErrorCode>> writeViaStream({
-    required Stream<i4.Uint8List> data,
-  }) {
-    final tmp0 = i0.newReadableStream(const _Vtable124(), data).toWasmI32();
-    final tmp1 = _import55(tmp0);
-    final tmp2 = i0.readFuture(const _Vtable133(), tmp1.toIntUnsigned());
-    return tmp2;
-  }
-}
-
-final class _Imported$23 implements i8.TerminalInput {
-  const _Imported$23();
-}
-
-final class _Imported$24 implements i8.TerminalOutput {
-  const _Imported$24();
-}
-
-@pragma('wasm:import', r'component._drop$136')
-external i2.WasmVoid _drop$136Raw(i2.WasmI32 handle);
-
-void _drop$136(int handle) {
-  _drop$136Raw(i2.WasmI32.fromInt(handle));
-}
-
-@pragma("wasm:import", r"component._import56")
-external i2.WasmVoid _import56(i2.WasmI32 p0);
-
-final class _Imported$25 implements i8.TerminalStdin {
-  const _Imported$25();
-  @override
-  i0.Option<i0.Owned<i8.TerminalInputTerminalInput>> getTerminalStdin() {
-    var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(8));
-    _import56(tmp0);
-    final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
-    final i0.Option<i0.Owned<i8.TerminalInputTerminalInput>> tmp4;
-    if (tmp1.toBool()) {
-      final tmp2 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 4);
-      final tmp3 = i0.Owned<i8.TerminalInputTerminalInput>(
-        tmp2.toIntUnsigned(),
-        _drop$136,
-      );
-      tmp4 = .some(tmp3);
-    } else {
-      tmp4 = .none;
-    }
-
-    i0.dartFree(tmp0, const i2.WasmI32(8), const i2.WasmI32(4));
-    return tmp4;
-  }
-}
-
-@pragma('wasm:import', r'component._drop$139')
-external i2.WasmVoid _drop$139Raw(i2.WasmI32 handle);
-
-void _drop$139(int handle) {
-  _drop$139Raw(i2.WasmI32.fromInt(handle));
 }
 
 @pragma("wasm:import", r"component._import58")
-external i2.WasmVoid _import58(i2.WasmI32 p0);
+external i2.WasmI32 _import58(i2.WasmI32 p0);
 
-final class _Imported$26 implements i8.TerminalStdout {
+final class _Imported$22 implements i9.Stdout {
+  const _Imported$22();
+  @override
+  Future<i0.Result<void, i9.TypesErrorCode>> writeViaStream({
+    required Stream<i4.Uint8List> data,
+  }) {
+    final tmp0 = i0.newReadableStream(const _Vtable133(), data).toWasmI32();
+    final tmp1 = _import58(tmp0);
+    final tmp2 = i0.readFuture(const _Vtable139(), tmp1.toIntUnsigned());
+    return tmp2;
+  }
+}
+
+@pragma('wasm:import', 'component.future142.new')
+external i2.WasmI64 _futureNew142();
+@pragma('wasm:import', 'component.future142.write')
+external i2.WasmI32 _futureWrite142(i2.WasmI32 future, i2.WasmI32 ptr);
+@pragma('wasm:import', 'component.future142.read')
+external i2.WasmI32 _futureRead142(i2.WasmI32 future, i2.WasmI32 ptr);
+@pragma('wasm:import', 'component.future142.drop-readable')
+external i2.WasmVoid _futureDropReadable142(i2.WasmI32 future);
+@pragma('wasm:import', 'component.future142.drop-writable')
+external i2.WasmVoid _futureDropWritable142(i2.WasmI32 future);
+
+final class _Vtable142
+    implements i0.FutureVtable<i0.Result<void, i9.TypesErrorCode>> {
+  const _Vtable142();
+
+  @override
+  int newFuture() => _futureNew142().toInt();
+
+  @override
+  int read(int future, int buffer) {
+    return _futureRead142(
+      i2.WasmI32.fromInt(future),
+      i2.WasmI32.fromInt(buffer),
+    ).toIntUnsigned();
+  }
+
+  @override
+  int write(int future, int buffer) {
+    return _futureWrite142(
+      i2.WasmI32.fromInt(future),
+      i2.WasmI32.fromInt(buffer),
+    ).toIntUnsigned();
+  }
+
+  @override
+  void dropRead(int future) {
+    _futureDropReadable142(i2.WasmI32.fromInt(future));
+  }
+
+  @override
+  void dropWrite(int future) {
+    _futureDropWritable142(i2.WasmI32.fromInt(future));
+  }
+
+  @override
+  int allocateBuffer() {
+    return i0
+        .mallocAligned(const i2.WasmI32(1), const i2.WasmI32(2))
+        .toIntUnsigned();
+  }
+
+  @override
+  void freeBuffer(int address, {required bool containsValue}) {
+    i0.dartFree(address.toWasmI32(), const i2.WasmI32(2), const i2.WasmI32(1));
+  }
+
+  @override
+  void store(int address, i0.Result<void, i9.TypesErrorCode> value) {
+    final wasmAddress = i2.WasmI32.fromInt(address);
+
+    switch (value) {
+      case i0.OkResult(:final value):
+        i0.memory.storeInt8(
+          wasmAddress.toIntUnsigned(),
+          const i2.WasmI32(0),
+          offset: 0,
+        );
+
+      case i0.ErrorResult(:final value):
+        i0.memory.storeInt8(
+          wasmAddress.toIntUnsigned(),
+          const i2.WasmI32(1),
+          offset: 0,
+        );
+        i0.memory.storeInt8(
+          wasmAddress.toIntUnsigned(),
+          value.index.toWasmI32(),
+          offset: 1,
+        );
+    }
+  }
+
+  @override
+  i0.Result<void, i9.TypesErrorCode> load(int address) {
+    final wasmAddress = i2.WasmI32.fromInt(address);
+
+    final tmp0 = i0.memory.loadUint8(wasmAddress.toIntUnsigned(), offset: 0);
+    final i0.Result<void, i9.TypesErrorCode> tmp2;
+    if (tmp0.toBool()) {
+      final tmp1 = i0.memory.loadUint8(wasmAddress.toIntUnsigned(), offset: 1);
+
+      tmp2 = .error(i9.TypesErrorCode.values[tmp1.toIntUnsigned()]);
+    } else {
+      tmp2 = .ok(null);
+    }
+
+    return tmp2;
+  }
+}
+
+@pragma("wasm:import", r"component._import64")
+external i2.WasmI32 _import64(i2.WasmI32 p0);
+
+final class _Imported$23 implements i9.Stderr {
+  const _Imported$23();
+  @override
+  Future<i0.Result<void, i9.TypesErrorCode>> writeViaStream({
+    required Stream<i4.Uint8List> data,
+  }) {
+    final tmp0 = i0.newReadableStream(const _Vtable133(), data).toWasmI32();
+    final tmp1 = _import64(tmp0);
+    final tmp2 = i0.readFuture(const _Vtable142(), tmp1.toIntUnsigned());
+    return tmp2;
+  }
+}
+
+final class _Imported$24 implements i9.TerminalInput {
+  const _Imported$24();
+}
+
+final class _Imported$25 implements i9.TerminalOutput {
+  const _Imported$25();
+}
+
+@pragma('wasm:import', r'component._drop$145')
+external i2.WasmVoid _drop$145Raw(i2.WasmI32 handle);
+
+void _drop$145(int handle) {
+  _drop$145Raw(i2.WasmI32.fromInt(handle));
+}
+
+@pragma("wasm:import", r"component._import65")
+external i2.WasmVoid _import65(i2.WasmI32 p0);
+
+final class _Imported$26 implements i9.TerminalStdin {
   const _Imported$26();
   @override
-  i0.Option<i0.Owned<i8.TerminalOutputTerminalOutput>> getTerminalStdout() {
+  i0.Option<i0.Owned<i9.TerminalInputTerminalInput>> getTerminalStdin() {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(8));
-    _import58(tmp0);
+    _import65(tmp0);
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
-    final i0.Option<i0.Owned<i8.TerminalOutputTerminalOutput>> tmp4;
+    final i0.Option<i0.Owned<i9.TerminalInputTerminalInput>> tmp4;
     if (tmp1.toBool()) {
       final tmp2 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 4);
-      final tmp3 = i0.Owned<i8.TerminalOutputTerminalOutput>(
+      final tmp3 = i0.Owned<i9.TerminalInputTerminalInput>(
         tmp2.toIntUnsigned(),
-        _drop$139,
+        _drop$145,
       );
       tmp4 = .some(tmp3);
     } else {
@@ -2322,29 +2742,29 @@ final class _Imported$26 implements i8.TerminalStdout {
   }
 }
 
-@pragma('wasm:import', r'component._drop$142')
-external i2.WasmVoid _drop$142Raw(i2.WasmI32 handle);
+@pragma('wasm:import', r'component._drop$148')
+external i2.WasmVoid _drop$148Raw(i2.WasmI32 handle);
 
-void _drop$142(int handle) {
-  _drop$142Raw(i2.WasmI32.fromInt(handle));
+void _drop$148(int handle) {
+  _drop$148Raw(i2.WasmI32.fromInt(handle));
 }
 
-@pragma("wasm:import", r"component._import60")
-external i2.WasmVoid _import60(i2.WasmI32 p0);
+@pragma("wasm:import", r"component._import67")
+external i2.WasmVoid _import67(i2.WasmI32 p0);
 
-final class _Imported$27 implements i8.TerminalStderr {
+final class _Imported$27 implements i9.TerminalStdout {
   const _Imported$27();
   @override
-  i0.Option<i0.Owned<i8.TerminalOutputTerminalOutput>> getTerminalStderr() {
+  i0.Option<i0.Owned<i9.TerminalOutputTerminalOutput>> getTerminalStdout() {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(8));
-    _import60(tmp0);
+    _import67(tmp0);
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
-    final i0.Option<i0.Owned<i8.TerminalOutputTerminalOutput>> tmp4;
+    final i0.Option<i0.Owned<i9.TerminalOutputTerminalOutput>> tmp4;
     if (tmp1.toBool()) {
       final tmp2 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 4);
-      final tmp3 = i0.Owned<i8.TerminalOutputTerminalOutput>(
+      final tmp3 = i0.Owned<i9.TerminalOutputTerminalOutput>(
         tmp2.toIntUnsigned(),
-        _drop$142,
+        _drop$148,
       );
       tmp4 = .some(tmp3);
     } else {
@@ -2356,55 +2776,89 @@ final class _Imported$27 implements i8.TerminalStderr {
   }
 }
 
-final class _Imported$5 implements i9.Types {
-  const _Imported$5();
+@pragma('wasm:import', r'component._drop$151')
+external i2.WasmVoid _drop$151Raw(i2.WasmI32 handle);
+
+void _drop$151(int handle) {
+  _drop$151Raw(i2.WasmI32.fromInt(handle));
 }
 
-@pragma("wasm:import", r"component._import62")
-external i2.WasmI64 _import62();
-@pragma("wasm:import", r"component._import63")
-external i2.WasmI64 _import63();
-@pragma("wasm:import", r"component._import64")
-external i2.WasmI32 _import64(i2.WasmI64 p0);
-@pragma("wasm:import", r"component._import65")
-external i2.WasmI32 _import65(i2.WasmI64 p0);
+@pragma("wasm:import", r"component._import69")
+external i2.WasmVoid _import69(i2.WasmI32 p0);
 
-final class _Imported$6 implements i9.MonotonicClock {
+final class _Imported$28 implements i9.TerminalStderr {
+  const _Imported$28();
+  @override
+  i0.Option<i0.Owned<i9.TerminalOutputTerminalOutput>> getTerminalStderr() {
+    var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(8));
+    _import69(tmp0);
+    final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
+    final i0.Option<i0.Owned<i9.TerminalOutputTerminalOutput>> tmp4;
+    if (tmp1.toBool()) {
+      final tmp2 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 4);
+      final tmp3 = i0.Owned<i9.TerminalOutputTerminalOutput>(
+        tmp2.toIntUnsigned(),
+        _drop$151,
+      );
+      tmp4 = .some(tmp3);
+    } else {
+      tmp4 = .none;
+    }
+
+    i0.dartFree(tmp0, const i2.WasmI32(8), const i2.WasmI32(4));
+    return tmp4;
+  }
+}
+
+final class _Imported$6 implements i10.Types {
   const _Imported$6();
+}
+
+@pragma("wasm:import", r"component._import71")
+external i2.WasmI64 _import71();
+@pragma("wasm:import", r"component._import72")
+external i2.WasmI64 _import72();
+@pragma("wasm:import", r"component._import73")
+external i2.WasmI32 _import73(i2.WasmI64 p0);
+@pragma("wasm:import", r"component._import74")
+external i2.WasmI32 _import74(i2.WasmI64 p0);
+
+final class _Imported$7 implements i10.MonotonicClock {
+  const _Imported$7();
   @override
   int now() {
-    final tmp0 = _import62();
+    final tmp0 = _import71();
     return tmp0.toInt();
   }
 
   @override
   int getResolution() {
-    final tmp0 = _import63();
+    final tmp0 = _import72();
     return tmp0.toInt();
   }
 
   @override
   Future<void> waitUntil({required int when}) async {
-    await i0.createSubtask(_import64(i2.WasmI64.fromInt(when))).completion;
+    await i0.createSubtask(_import73(i2.WasmI64.fromInt(when))).completion;
   }
 
   @override
   Future<void> waitFor({required int howLong}) async {
-    await i0.createSubtask(_import65(i2.WasmI64.fromInt(howLong))).completion;
+    await i0.createSubtask(_import74(i2.WasmI64.fromInt(howLong))).completion;
   }
 }
 
-@pragma("wasm:import", r"component._import66")
-external i2.WasmVoid _import66(i2.WasmI32 p0);
-@pragma("wasm:import", r"component._import67")
-external i2.WasmI64 _import67();
+@pragma("wasm:import", r"component._import75")
+external i2.WasmVoid _import75(i2.WasmI32 p0);
+@pragma("wasm:import", r"component._import76")
+external i2.WasmI64 _import76();
 
-final class _Imported$7 implements i9.SystemClock {
-  const _Imported$7();
+final class _Imported$8 implements i10.SystemClock {
+  const _Imported$8();
   @override
   ({int seconds, int nanoseconds}) now() {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(8), const i2.WasmI32(16));
-    _import66(tmp0);
+    _import75(tmp0);
     final tmp1 = i0.memory.loadInt64(tmp0.toIntUnsigned(), offset: 0);
     final tmp2 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 8);
     final tmp3 = (seconds: tmp1.toInt(), nanoseconds: tmp2.toIntUnsigned());
@@ -2414,32 +2868,32 @@ final class _Imported$7 implements i9.SystemClock {
 
   @override
   int getResolution() {
-    final tmp0 = _import67();
+    final tmp0 = _import76();
     return tmp0.toInt();
   }
 }
 
-@pragma('wasm:import', 'component.stream60.new')
-external i2.WasmI64 _streamNew60();
-@pragma('wasm:import', 'component.stream60.read')
-external i2.WasmI32 _streamRead60(
+@pragma('wasm:import', 'component.stream69.new')
+external i2.WasmI64 _streamNew69();
+@pragma('wasm:import', 'component.stream69.read')
+external i2.WasmI32 _streamRead69(
   i2.WasmI32 stream,
   i2.WasmI32 ptr,
   i2.WasmI32 n,
 );
-@pragma('wasm:import', 'component.stream60.write')
-external i2.WasmI32 _streamWrite60(
+@pragma('wasm:import', 'component.stream69.write')
+external i2.WasmI32 _streamWrite69(
   i2.WasmI32 stream,
   i2.WasmI32 ptr,
   i2.WasmI32 n,
 );
-@pragma('wasm:import', 'component.stream60.drop-readable')
-external i2.WasmVoid _streamDropReadable60(i2.WasmI32 stream);
-@pragma('wasm:import', 'component.stream60.drop-writable')
-external i2.WasmVoid _streamDropWritable60(i2.WasmI32 stream);
+@pragma('wasm:import', 'component.stream69.drop-readable')
+external i2.WasmVoid _streamDropReadable69(i2.WasmI32 stream);
+@pragma('wasm:import', 'component.stream69.drop-writable')
+external i2.WasmVoid _streamDropWritable69(i2.WasmI32 stream);
 
-final class _Vtable60 implements i0.StreamVtable<i4.Uint8List> {
-  const _Vtable60();
+final class _Vtable69 implements i0.StreamVtable<i4.Uint8List> {
+  const _Vtable69();
 
   @override
   int get elementSize => 1;
@@ -2485,20 +2939,20 @@ final class _Vtable60 implements i0.StreamVtable<i4.Uint8List> {
   }
 
   @override
-  int newStream() => _streamNew60().toInt();
+  int newStream() => _streamNew69().toInt();
   @override
   void dropReadable(int stream) {
-    _streamDropReadable60(i2.WasmI32.fromInt(stream));
+    _streamDropReadable69(i2.WasmI32.fromInt(stream));
   }
 
   @override
   void dropWritable(int stream) {
-    _streamDropWritable60(i2.WasmI32.fromInt(stream));
+    _streamDropWritable69(i2.WasmI32.fromInt(stream));
   }
 
   @override
   int read(int stream, int ptr, int n) {
-    return _streamRead60(
+    return _streamRead69(
       i2.WasmI32.fromInt(stream),
       i2.WasmI32.fromInt(ptr),
       i2.WasmI32.fromInt(n),
@@ -2507,7 +2961,7 @@ final class _Vtable60 implements i0.StreamVtable<i4.Uint8List> {
 
   @override
   int write(int stream, int ptr, int n) {
-    return _streamWrite60(
+    return _streamWrite69(
       i2.WasmI32.fromInt(stream),
       i2.WasmI32.fromInt(ptr),
       i2.WasmI32.fromInt(n),
@@ -2515,27 +2969,27 @@ final class _Vtable60 implements i0.StreamVtable<i4.Uint8List> {
   }
 }
 
-@pragma('wasm:import', 'component.future62.new')
-external i2.WasmI64 _futureNew62();
-@pragma('wasm:import', 'component.future62.write')
-external i2.WasmI32 _futureWrite62(i2.WasmI32 future, i2.WasmI32 ptr);
-@pragma('wasm:import', 'component.future62.read')
-external i2.WasmI32 _futureRead62(i2.WasmI32 future, i2.WasmI32 ptr);
-@pragma('wasm:import', 'component.future62.drop-readable')
-external i2.WasmVoid _futureDropReadable62(i2.WasmI32 future);
-@pragma('wasm:import', 'component.future62.drop-writable')
-external i2.WasmVoid _futureDropWritable62(i2.WasmI32 future);
+@pragma('wasm:import', 'component.future71.new')
+external i2.WasmI64 _futureNew71();
+@pragma('wasm:import', 'component.future71.write')
+external i2.WasmI32 _futureWrite71(i2.WasmI32 future, i2.WasmI32 ptr);
+@pragma('wasm:import', 'component.future71.read')
+external i2.WasmI32 _futureRead71(i2.WasmI32 future, i2.WasmI32 ptr);
+@pragma('wasm:import', 'component.future71.drop-readable')
+external i2.WasmVoid _futureDropReadable71(i2.WasmI32 future);
+@pragma('wasm:import', 'component.future71.drop-writable')
+external i2.WasmVoid _futureDropWritable71(i2.WasmI32 future);
 
-final class _Vtable62
-    implements i0.FutureVtable<i0.Result<void, i10.TypesErrorCode>> {
-  const _Vtable62();
+final class _Vtable71
+    implements i0.FutureVtable<i0.Result<void, i11.TypesErrorCode>> {
+  const _Vtable71();
 
   @override
-  int newFuture() => _futureNew62().toInt();
+  int newFuture() => _futureNew71().toInt();
 
   @override
   int read(int future, int buffer) {
-    return _futureRead62(
+    return _futureRead71(
       i2.WasmI32.fromInt(future),
       i2.WasmI32.fromInt(buffer),
     ).toIntUnsigned();
@@ -2543,7 +2997,7 @@ final class _Vtable62
 
   @override
   int write(int future, int buffer) {
-    return _futureWrite62(
+    return _futureWrite71(
       i2.WasmI32.fromInt(future),
       i2.WasmI32.fromInt(buffer),
     ).toIntUnsigned();
@@ -2551,12 +3005,12 @@ final class _Vtable62
 
   @override
   void dropRead(int future) {
-    _futureDropReadable62(i2.WasmI32.fromInt(future));
+    _futureDropReadable71(i2.WasmI32.fromInt(future));
   }
 
   @override
   void dropWrite(int future) {
-    _futureDropWritable62(i2.WasmI32.fromInt(future));
+    _futureDropWritable71(i2.WasmI32.fromInt(future));
   }
 
   @override
@@ -2675,7 +3129,7 @@ final class _Vtable62
   }
 
   @override
-  void store(int address, i0.Result<void, i10.TypesErrorCode> value) {
+  void store(int address, i0.Result<void, i11.TypesErrorCode> value) {
     final wasmAddress = i2.WasmI32.fromInt(address);
 
     switch (value) {
@@ -2693,259 +3147,259 @@ final class _Vtable62
           offset: 0,
         );
         switch (value) {
-          case i10.TypesErrorCodeAccess():
+          case i11.TypesErrorCodeAccess():
             i0.memory.storeInt8(
               wasmAddress.toIntUnsigned(),
               const i2.WasmI32(0),
               offset: 4,
             );
 
-          case i10.TypesErrorCodeAlready():
+          case i11.TypesErrorCodeAlready():
             i0.memory.storeInt8(
               wasmAddress.toIntUnsigned(),
               const i2.WasmI32(1),
               offset: 4,
             );
 
-          case i10.TypesErrorCodeBadDescriptor():
+          case i11.TypesErrorCodeBadDescriptor():
             i0.memory.storeInt8(
               wasmAddress.toIntUnsigned(),
               const i2.WasmI32(2),
               offset: 4,
             );
 
-          case i10.TypesErrorCodeBusy():
+          case i11.TypesErrorCodeBusy():
             i0.memory.storeInt8(
               wasmAddress.toIntUnsigned(),
               const i2.WasmI32(3),
               offset: 4,
             );
 
-          case i10.TypesErrorCodeDeadlock():
+          case i11.TypesErrorCodeDeadlock():
             i0.memory.storeInt8(
               wasmAddress.toIntUnsigned(),
               const i2.WasmI32(4),
               offset: 4,
             );
 
-          case i10.TypesErrorCodeQuota():
+          case i11.TypesErrorCodeQuota():
             i0.memory.storeInt8(
               wasmAddress.toIntUnsigned(),
               const i2.WasmI32(5),
               offset: 4,
             );
 
-          case i10.TypesErrorCodeExist():
+          case i11.TypesErrorCodeExist():
             i0.memory.storeInt8(
               wasmAddress.toIntUnsigned(),
               const i2.WasmI32(6),
               offset: 4,
             );
 
-          case i10.TypesErrorCodeFileTooLarge():
+          case i11.TypesErrorCodeFileTooLarge():
             i0.memory.storeInt8(
               wasmAddress.toIntUnsigned(),
               const i2.WasmI32(7),
               offset: 4,
             );
 
-          case i10.TypesErrorCodeIllegalByteSequence():
+          case i11.TypesErrorCodeIllegalByteSequence():
             i0.memory.storeInt8(
               wasmAddress.toIntUnsigned(),
               const i2.WasmI32(8),
               offset: 4,
             );
 
-          case i10.TypesErrorCodeInProgress():
+          case i11.TypesErrorCodeInProgress():
             i0.memory.storeInt8(
               wasmAddress.toIntUnsigned(),
               const i2.WasmI32(9),
               offset: 4,
             );
 
-          case i10.TypesErrorCodeInterrupted():
+          case i11.TypesErrorCodeInterrupted():
             i0.memory.storeInt8(
               wasmAddress.toIntUnsigned(),
               const i2.WasmI32(10),
               offset: 4,
             );
 
-          case i10.TypesErrorCodeInvalid():
+          case i11.TypesErrorCodeInvalid():
             i0.memory.storeInt8(
               wasmAddress.toIntUnsigned(),
               const i2.WasmI32(11),
               offset: 4,
             );
 
-          case i10.TypesErrorCodeIo():
+          case i11.TypesErrorCodeIo():
             i0.memory.storeInt8(
               wasmAddress.toIntUnsigned(),
               const i2.WasmI32(12),
               offset: 4,
             );
 
-          case i10.TypesErrorCodeIsDirectory():
+          case i11.TypesErrorCodeIsDirectory():
             i0.memory.storeInt8(
               wasmAddress.toIntUnsigned(),
               const i2.WasmI32(13),
               offset: 4,
             );
 
-          case i10.TypesErrorCodeLoop():
+          case i11.TypesErrorCodeLoop():
             i0.memory.storeInt8(
               wasmAddress.toIntUnsigned(),
               const i2.WasmI32(14),
               offset: 4,
             );
 
-          case i10.TypesErrorCodeTooManyLinks():
+          case i11.TypesErrorCodeTooManyLinks():
             i0.memory.storeInt8(
               wasmAddress.toIntUnsigned(),
               const i2.WasmI32(15),
               offset: 4,
             );
 
-          case i10.TypesErrorCodeMessageSize():
+          case i11.TypesErrorCodeMessageSize():
             i0.memory.storeInt8(
               wasmAddress.toIntUnsigned(),
               const i2.WasmI32(16),
               offset: 4,
             );
 
-          case i10.TypesErrorCodeNameTooLong():
+          case i11.TypesErrorCodeNameTooLong():
             i0.memory.storeInt8(
               wasmAddress.toIntUnsigned(),
               const i2.WasmI32(17),
               offset: 4,
             );
 
-          case i10.TypesErrorCodeNoDevice():
+          case i11.TypesErrorCodeNoDevice():
             i0.memory.storeInt8(
               wasmAddress.toIntUnsigned(),
               const i2.WasmI32(18),
               offset: 4,
             );
 
-          case i10.TypesErrorCodeNoEntry():
+          case i11.TypesErrorCodeNoEntry():
             i0.memory.storeInt8(
               wasmAddress.toIntUnsigned(),
               const i2.WasmI32(19),
               offset: 4,
             );
 
-          case i10.TypesErrorCodeNoLock():
+          case i11.TypesErrorCodeNoLock():
             i0.memory.storeInt8(
               wasmAddress.toIntUnsigned(),
               const i2.WasmI32(20),
               offset: 4,
             );
 
-          case i10.TypesErrorCodeInsufficientMemory():
+          case i11.TypesErrorCodeInsufficientMemory():
             i0.memory.storeInt8(
               wasmAddress.toIntUnsigned(),
               const i2.WasmI32(21),
               offset: 4,
             );
 
-          case i10.TypesErrorCodeInsufficientSpace():
+          case i11.TypesErrorCodeInsufficientSpace():
             i0.memory.storeInt8(
               wasmAddress.toIntUnsigned(),
               const i2.WasmI32(22),
               offset: 4,
             );
 
-          case i10.TypesErrorCodeNotDirectory():
+          case i11.TypesErrorCodeNotDirectory():
             i0.memory.storeInt8(
               wasmAddress.toIntUnsigned(),
               const i2.WasmI32(23),
               offset: 4,
             );
 
-          case i10.TypesErrorCodeNotEmpty():
+          case i11.TypesErrorCodeNotEmpty():
             i0.memory.storeInt8(
               wasmAddress.toIntUnsigned(),
               const i2.WasmI32(24),
               offset: 4,
             );
 
-          case i10.TypesErrorCodeNotRecoverable():
+          case i11.TypesErrorCodeNotRecoverable():
             i0.memory.storeInt8(
               wasmAddress.toIntUnsigned(),
               const i2.WasmI32(25),
               offset: 4,
             );
 
-          case i10.TypesErrorCodeUnsupported():
+          case i11.TypesErrorCodeUnsupported():
             i0.memory.storeInt8(
               wasmAddress.toIntUnsigned(),
               const i2.WasmI32(26),
               offset: 4,
             );
 
-          case i10.TypesErrorCodeNoTty():
+          case i11.TypesErrorCodeNoTty():
             i0.memory.storeInt8(
               wasmAddress.toIntUnsigned(),
               const i2.WasmI32(27),
               offset: 4,
             );
 
-          case i10.TypesErrorCodeNoSuchDevice():
+          case i11.TypesErrorCodeNoSuchDevice():
             i0.memory.storeInt8(
               wasmAddress.toIntUnsigned(),
               const i2.WasmI32(28),
               offset: 4,
             );
 
-          case i10.TypesErrorCodeOverflow():
+          case i11.TypesErrorCodeOverflow():
             i0.memory.storeInt8(
               wasmAddress.toIntUnsigned(),
               const i2.WasmI32(29),
               offset: 4,
             );
 
-          case i10.TypesErrorCodeNotPermitted():
+          case i11.TypesErrorCodeNotPermitted():
             i0.memory.storeInt8(
               wasmAddress.toIntUnsigned(),
               const i2.WasmI32(30),
               offset: 4,
             );
 
-          case i10.TypesErrorCodePipe():
+          case i11.TypesErrorCodePipe():
             i0.memory.storeInt8(
               wasmAddress.toIntUnsigned(),
               const i2.WasmI32(31),
               offset: 4,
             );
 
-          case i10.TypesErrorCodeReadOnly():
+          case i11.TypesErrorCodeReadOnly():
             i0.memory.storeInt8(
               wasmAddress.toIntUnsigned(),
               const i2.WasmI32(32),
               offset: 4,
             );
 
-          case i10.TypesErrorCodeInvalidSeek():
+          case i11.TypesErrorCodeInvalidSeek():
             i0.memory.storeInt8(
               wasmAddress.toIntUnsigned(),
               const i2.WasmI32(33),
               offset: 4,
             );
 
-          case i10.TypesErrorCodeTextFileBusy():
+          case i11.TypesErrorCodeTextFileBusy():
             i0.memory.storeInt8(
               wasmAddress.toIntUnsigned(),
               const i2.WasmI32(34),
               offset: 4,
             );
 
-          case i10.TypesErrorCodeCrossDevice():
+          case i11.TypesErrorCodeCrossDevice():
             i0.memory.storeInt8(
               wasmAddress.toIntUnsigned(),
               const i2.WasmI32(35),
               offset: 4,
             );
 
-          case i10.TypesErrorCodeOther(payload: final value):
+          case i11.TypesErrorCodeOther(payload: final value):
             i0.memory.storeInt8(
               wasmAddress.toIntUnsigned(),
               const i2.WasmI32(36),
@@ -2982,87 +3436,87 @@ final class _Vtable62
   }
 
   @override
-  i0.Result<void, i10.TypesErrorCode> load(int address) {
+  i0.Result<void, i11.TypesErrorCode> load(int address) {
     final wasmAddress = i2.WasmI32.fromInt(address);
 
     final tmp0 = i0.memory.loadUint8(wasmAddress.toIntUnsigned(), offset: 0);
-    final i0.Result<void, i10.TypesErrorCode> tmp7;
+    final i0.Result<void, i11.TypesErrorCode> tmp7;
     if (tmp0.toBool()) {
       final tmp1 = i0.memory.loadUint8(wasmAddress.toIntUnsigned(), offset: 4);
-      final i10.TypesErrorCode tmp6;
+      final i11.TypesErrorCode tmp6;
       switch (tmp1.toIntUnsigned()) {
         case 0:
-          tmp6 = i10.TypesErrorCodeAccess();
+          tmp6 = i11.TypesErrorCodeAccess();
         case 1:
-          tmp6 = i10.TypesErrorCodeAlready();
+          tmp6 = i11.TypesErrorCodeAlready();
         case 2:
-          tmp6 = i10.TypesErrorCodeBadDescriptor();
+          tmp6 = i11.TypesErrorCodeBadDescriptor();
         case 3:
-          tmp6 = i10.TypesErrorCodeBusy();
+          tmp6 = i11.TypesErrorCodeBusy();
         case 4:
-          tmp6 = i10.TypesErrorCodeDeadlock();
+          tmp6 = i11.TypesErrorCodeDeadlock();
         case 5:
-          tmp6 = i10.TypesErrorCodeQuota();
+          tmp6 = i11.TypesErrorCodeQuota();
         case 6:
-          tmp6 = i10.TypesErrorCodeExist();
+          tmp6 = i11.TypesErrorCodeExist();
         case 7:
-          tmp6 = i10.TypesErrorCodeFileTooLarge();
+          tmp6 = i11.TypesErrorCodeFileTooLarge();
         case 8:
-          tmp6 = i10.TypesErrorCodeIllegalByteSequence();
+          tmp6 = i11.TypesErrorCodeIllegalByteSequence();
         case 9:
-          tmp6 = i10.TypesErrorCodeInProgress();
+          tmp6 = i11.TypesErrorCodeInProgress();
         case 10:
-          tmp6 = i10.TypesErrorCodeInterrupted();
+          tmp6 = i11.TypesErrorCodeInterrupted();
         case 11:
-          tmp6 = i10.TypesErrorCodeInvalid();
+          tmp6 = i11.TypesErrorCodeInvalid();
         case 12:
-          tmp6 = i10.TypesErrorCodeIo();
+          tmp6 = i11.TypesErrorCodeIo();
         case 13:
-          tmp6 = i10.TypesErrorCodeIsDirectory();
+          tmp6 = i11.TypesErrorCodeIsDirectory();
         case 14:
-          tmp6 = i10.TypesErrorCodeLoop();
+          tmp6 = i11.TypesErrorCodeLoop();
         case 15:
-          tmp6 = i10.TypesErrorCodeTooManyLinks();
+          tmp6 = i11.TypesErrorCodeTooManyLinks();
         case 16:
-          tmp6 = i10.TypesErrorCodeMessageSize();
+          tmp6 = i11.TypesErrorCodeMessageSize();
         case 17:
-          tmp6 = i10.TypesErrorCodeNameTooLong();
+          tmp6 = i11.TypesErrorCodeNameTooLong();
         case 18:
-          tmp6 = i10.TypesErrorCodeNoDevice();
+          tmp6 = i11.TypesErrorCodeNoDevice();
         case 19:
-          tmp6 = i10.TypesErrorCodeNoEntry();
+          tmp6 = i11.TypesErrorCodeNoEntry();
         case 20:
-          tmp6 = i10.TypesErrorCodeNoLock();
+          tmp6 = i11.TypesErrorCodeNoLock();
         case 21:
-          tmp6 = i10.TypesErrorCodeInsufficientMemory();
+          tmp6 = i11.TypesErrorCodeInsufficientMemory();
         case 22:
-          tmp6 = i10.TypesErrorCodeInsufficientSpace();
+          tmp6 = i11.TypesErrorCodeInsufficientSpace();
         case 23:
-          tmp6 = i10.TypesErrorCodeNotDirectory();
+          tmp6 = i11.TypesErrorCodeNotDirectory();
         case 24:
-          tmp6 = i10.TypesErrorCodeNotEmpty();
+          tmp6 = i11.TypesErrorCodeNotEmpty();
         case 25:
-          tmp6 = i10.TypesErrorCodeNotRecoverable();
+          tmp6 = i11.TypesErrorCodeNotRecoverable();
         case 26:
-          tmp6 = i10.TypesErrorCodeUnsupported();
+          tmp6 = i11.TypesErrorCodeUnsupported();
         case 27:
-          tmp6 = i10.TypesErrorCodeNoTty();
+          tmp6 = i11.TypesErrorCodeNoTty();
         case 28:
-          tmp6 = i10.TypesErrorCodeNoSuchDevice();
+          tmp6 = i11.TypesErrorCodeNoSuchDevice();
         case 29:
-          tmp6 = i10.TypesErrorCodeOverflow();
+          tmp6 = i11.TypesErrorCodeOverflow();
         case 30:
-          tmp6 = i10.TypesErrorCodeNotPermitted();
+          tmp6 = i11.TypesErrorCodeNotPermitted();
         case 31:
-          tmp6 = i10.TypesErrorCodePipe();
+          tmp6 = i11.TypesErrorCodePipe();
         case 32:
-          tmp6 = i10.TypesErrorCodeReadOnly();
+          tmp6 = i11.TypesErrorCodeReadOnly();
         case 33:
-          tmp6 = i10.TypesErrorCodeInvalidSeek();
+          tmp6 = i11.TypesErrorCodeInvalidSeek();
         case 34:
-          tmp6 = i10.TypesErrorCodeTextFileBusy();
+          tmp6 = i11.TypesErrorCodeTextFileBusy();
         case 35:
-          tmp6 = i10.TypesErrorCodeCrossDevice();
+          tmp6 = i11.TypesErrorCodeCrossDevice();
         case 36:
           final tmp2 = i0.memory.loadUint8(
             wasmAddress.toIntUnsigned(),
@@ -3084,7 +3538,7 @@ final class _Vtable62
             tmp5 = .none;
           }
 
-          tmp6 = i10.TypesErrorCodeOther(tmp5);
+          tmp6 = i11.TypesErrorCodeOther(tmp5);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -3099,29 +3553,29 @@ final class _Vtable62
   }
 }
 
-@pragma('wasm:import', 'component.stream66.new')
-external i2.WasmI64 _streamNew66();
-@pragma('wasm:import', 'component.stream66.read')
-external i2.WasmI32 _streamRead66(
+@pragma('wasm:import', 'component.stream75.new')
+external i2.WasmI64 _streamNew75();
+@pragma('wasm:import', 'component.stream75.read')
+external i2.WasmI32 _streamRead75(
   i2.WasmI32 stream,
   i2.WasmI32 ptr,
   i2.WasmI32 n,
 );
-@pragma('wasm:import', 'component.stream66.write')
-external i2.WasmI32 _streamWrite66(
+@pragma('wasm:import', 'component.stream75.write')
+external i2.WasmI32 _streamWrite75(
   i2.WasmI32 stream,
   i2.WasmI32 ptr,
   i2.WasmI32 n,
 );
-@pragma('wasm:import', 'component.stream66.drop-readable')
-external i2.WasmVoid _streamDropReadable66(i2.WasmI32 stream);
-@pragma('wasm:import', 'component.stream66.drop-writable')
-external i2.WasmVoid _streamDropWritable66(i2.WasmI32 stream);
+@pragma('wasm:import', 'component.stream75.drop-readable')
+external i2.WasmVoid _streamDropReadable75(i2.WasmI32 stream);
+@pragma('wasm:import', 'component.stream75.drop-writable')
+external i2.WasmVoid _streamDropWritable75(i2.WasmI32 stream);
 
-final class _Vtable66
+final class _Vtable75
     implements
-        i0.StreamVtable<List<({i10.TypesDescriptorType type, String name})>> {
-  const _Vtable66();
+        i0.StreamVtable<List<({i11.TypesDescriptorType type, String name})>> {
+  const _Vtable75();
 
   @override
   int get elementSize => 24;
@@ -3180,62 +3634,62 @@ final class _Vtable66
   @override
   void writeToBuffer(
     int address,
-    List<({i10.TypesDescriptorType type, String name})> elements,
+    List<({i11.TypesDescriptorType type, String name})> elements,
   ) {
     for (final (i, element) in elements.indexed) {
       final wasmAddress = i2.WasmI32.fromInt(address + i);
 
       switch (element.type) {
-        case i10.TypesDescriptorTypeBlockDevice():
+        case i11.TypesDescriptorTypeBlockDevice():
           i0.memory.storeInt8(
             wasmAddress.toIntUnsigned(),
             const i2.WasmI32(0),
             offset: 0,
           );
 
-        case i10.TypesDescriptorTypeCharacterDevice():
+        case i11.TypesDescriptorTypeCharacterDevice():
           i0.memory.storeInt8(
             wasmAddress.toIntUnsigned(),
             const i2.WasmI32(1),
             offset: 0,
           );
 
-        case i10.TypesDescriptorTypeDirectory():
+        case i11.TypesDescriptorTypeDirectory():
           i0.memory.storeInt8(
             wasmAddress.toIntUnsigned(),
             const i2.WasmI32(2),
             offset: 0,
           );
 
-        case i10.TypesDescriptorTypeFifo():
+        case i11.TypesDescriptorTypeFifo():
           i0.memory.storeInt8(
             wasmAddress.toIntUnsigned(),
             const i2.WasmI32(3),
             offset: 0,
           );
 
-        case i10.TypesDescriptorTypeSymbolicLink():
+        case i11.TypesDescriptorTypeSymbolicLink():
           i0.memory.storeInt8(
             wasmAddress.toIntUnsigned(),
             const i2.WasmI32(4),
             offset: 0,
           );
 
-        case i10.TypesDescriptorTypeRegularFile():
+        case i11.TypesDescriptorTypeRegularFile():
           i0.memory.storeInt8(
             wasmAddress.toIntUnsigned(),
             const i2.WasmI32(5),
             offset: 0,
           );
 
-        case i10.TypesDescriptorTypeSocket():
+        case i11.TypesDescriptorTypeSocket():
           i0.memory.storeInt8(
             wasmAddress.toIntUnsigned(),
             const i2.WasmI32(6),
             offset: 0,
           );
 
-        case i10.TypesDescriptorTypeOther(payload: final value):
+        case i11.TypesDescriptorTypeOther(payload: final value):
           i0.memory.storeInt8(
             wasmAddress.toIntUnsigned(),
             const i2.WasmI32(7),
@@ -3279,29 +3733,29 @@ final class _Vtable66
   }
 
   @override
-  List<({i10.TypesDescriptorType type, String name})> readFromBuffer(
+  List<({i11.TypesDescriptorType type, String name})> readFromBuffer(
     int address,
     int count,
   ) {
     return List.generate(count, (i) {
       final ptr = i2.WasmI32.fromInt(address + i * 24);
       final tmp0 = i0.memory.loadUint8(ptr.toIntUnsigned(), offset: 0);
-      final i10.TypesDescriptorType tmp5;
+      final i11.TypesDescriptorType tmp5;
       switch (tmp0.toIntUnsigned()) {
         case 0:
-          tmp5 = i10.TypesDescriptorTypeBlockDevice();
+          tmp5 = i11.TypesDescriptorTypeBlockDevice();
         case 1:
-          tmp5 = i10.TypesDescriptorTypeCharacterDevice();
+          tmp5 = i11.TypesDescriptorTypeCharacterDevice();
         case 2:
-          tmp5 = i10.TypesDescriptorTypeDirectory();
+          tmp5 = i11.TypesDescriptorTypeDirectory();
         case 3:
-          tmp5 = i10.TypesDescriptorTypeFifo();
+          tmp5 = i11.TypesDescriptorTypeFifo();
         case 4:
-          tmp5 = i10.TypesDescriptorTypeSymbolicLink();
+          tmp5 = i11.TypesDescriptorTypeSymbolicLink();
         case 5:
-          tmp5 = i10.TypesDescriptorTypeRegularFile();
+          tmp5 = i11.TypesDescriptorTypeRegularFile();
         case 6:
-          tmp5 = i10.TypesDescriptorTypeSocket();
+          tmp5 = i11.TypesDescriptorTypeSocket();
         case 7:
           final tmp1 = i0.memory.loadUint8(ptr.toIntUnsigned(), offset: 4);
           final i0.Option<String> tmp4;
@@ -3314,7 +3768,7 @@ final class _Vtable66
             tmp4 = .none;
           }
 
-          tmp5 = i10.TypesDescriptorTypeOther(tmp4);
+          tmp5 = i11.TypesDescriptorTypeOther(tmp4);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -3328,20 +3782,20 @@ final class _Vtable66
   }
 
   @override
-  int newStream() => _streamNew66().toInt();
+  int newStream() => _streamNew75().toInt();
   @override
   void dropReadable(int stream) {
-    _streamDropReadable66(i2.WasmI32.fromInt(stream));
+    _streamDropReadable75(i2.WasmI32.fromInt(stream));
   }
 
   @override
   void dropWritable(int stream) {
-    _streamDropWritable66(i2.WasmI32.fromInt(stream));
+    _streamDropWritable75(i2.WasmI32.fromInt(stream));
   }
 
   @override
   int read(int stream, int ptr, int n) {
-    return _streamRead66(
+    return _streamRead75(
       i2.WasmI32.fromInt(stream),
       i2.WasmI32.fromInt(ptr),
       i2.WasmI32.fromInt(n),
@@ -3350,7 +3804,7 @@ final class _Vtable66
 
   @override
   int write(int stream, int ptr, int n) {
-    return _streamWrite66(
+    return _streamWrite75(
       i2.WasmI32.fromInt(stream),
       i2.WasmI32.fromInt(ptr),
       i2.WasmI32.fromInt(n),
@@ -3358,81 +3812,41 @@ final class _Vtable66
   }
 }
 
-@pragma("wasm:import", r"component._import83")
-external i2.WasmVoid _import83(i2.WasmI32 p0, i2.WasmI64 p1, i2.WasmI32 p2);
-@pragma("wasm:import", r"component._import84")
-external i2.WasmI32 _import84(i2.WasmI32 p0, i2.WasmI32 p1, i2.WasmI64 p2);
-@pragma("wasm:import", r"component._import85")
-external i2.WasmI32 _import85(i2.WasmI32 p0, i2.WasmI32 p1);
-@pragma("wasm:import", r"component._import86")
-external i2.WasmI32 _import86(
+@pragma("wasm:import", r"component._import92")
+external i2.WasmVoid _import92(i2.WasmI32 p0, i2.WasmI64 p1, i2.WasmI32 p2);
+@pragma("wasm:import", r"component._import93")
+external i2.WasmI32 _import93(i2.WasmI32 p0, i2.WasmI32 p1, i2.WasmI64 p2);
+@pragma("wasm:import", r"component._import94")
+external i2.WasmI32 _import94(i2.WasmI32 p0, i2.WasmI32 p1);
+@pragma("wasm:import", r"component._import95")
+external i2.WasmI32 _import95(
   i2.WasmI32 p0,
   i2.WasmI64 p1,
   i2.WasmI64 p2,
   i2.WasmI32 p3,
   i2.WasmI32 p4,
 );
-@pragma("wasm:import", r"component._import87")
-external i2.WasmI32 _import87(i2.WasmI32 p0, i2.WasmI32 p1);
-@pragma("wasm:import", r"component._import88")
-external i2.WasmI32 _import88(i2.WasmI32 p0, i2.WasmI32 p1);
-@pragma("wasm:import", r"component._import89")
-external i2.WasmI32 _import89(i2.WasmI32 p0, i2.WasmI32 p1);
-@pragma("wasm:import", r"component._import90")
-external i2.WasmI32 _import90(i2.WasmI32 p0, i2.WasmI64 p1, i2.WasmI32 p2);
-@pragma("wasm:import", r"component._import91")
-external i2.WasmI32 _import91(i2.WasmI32 p0, i2.WasmI32 p1);
-@pragma("wasm:import", r"component._import92")
-external i2.WasmVoid _import92(i2.WasmI32 p0, i2.WasmI32 p1);
-@pragma("wasm:import", r"component._import93")
-external i2.WasmI32 _import93(i2.WasmI32 p0, i2.WasmI32 p1);
-@pragma("wasm:import", r"component._import94")
-external i2.WasmI32 _import94(
-  i2.WasmI32 p0,
-  i2.WasmI32 p1,
-  i2.WasmI32 p2,
-  i2.WasmI32 p3,
-);
-@pragma("wasm:import", r"component._import95")
-external i2.WasmI32 _import95(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import96")
-external i2.WasmI32 _import96(
-  i2.WasmI32 p0,
-  i2.WasmI32 p1,
-  i2.WasmI32 p2,
-  i2.WasmI32 p3,
-  i2.WasmI32 p4,
-);
+external i2.WasmI32 _import96(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import97")
 external i2.WasmI32 _import97(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import98")
 external i2.WasmI32 _import98(i2.WasmI32 p0, i2.WasmI32 p1);
-
-@pragma('wasm:import', r'component._drop$58')
-external i2.WasmVoid _drop$58Raw(i2.WasmI32 handle);
-
-void _drop$58(int handle) {
-  _drop$58Raw(i2.WasmI32.fromInt(handle));
-}
-
 @pragma("wasm:import", r"component._import99")
-external i2.WasmI32 _import99(i2.WasmI32 p0, i2.WasmI32 p1);
+external i2.WasmI32 _import99(i2.WasmI32 p0, i2.WasmI64 p1, i2.WasmI32 p2);
+@pragma("wasm:import", r"component._import100")
+external i2.WasmI32 _import100(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import101")
-external i2.WasmI32 _import101(
-  i2.WasmI32 p0,
-  i2.WasmI32 p1,
-  i2.WasmI32 p2,
-  i2.WasmI32 p3,
-);
+external i2.WasmVoid _import101(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import102")
-external i2.WasmI32 _import102(
+external i2.WasmI32 _import102(i2.WasmI32 p0, i2.WasmI32 p1);
+@pragma("wasm:import", r"component._import103")
+external i2.WasmI32 _import103(
   i2.WasmI32 p0,
   i2.WasmI32 p1,
   i2.WasmI32 p2,
   i2.WasmI32 p3,
 );
-@pragma("wasm:import", r"component._import103")
-external i2.WasmI32 _import103(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import104")
 external i2.WasmI32 _import104(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import105")
@@ -3441,13 +3855,53 @@ external i2.WasmI32 _import105(
   i2.WasmI32 p1,
   i2.WasmI32 p2,
   i2.WasmI32 p3,
+  i2.WasmI32 p4,
 );
 @pragma("wasm:import", r"component._import106")
-external i2.WasmI32 _import106(i2.WasmI32 p0, i2.WasmI32 p1, i2.WasmI32 p2);
+external i2.WasmI32 _import106(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import107")
 external i2.WasmI32 _import107(i2.WasmI32 p0, i2.WasmI32 p1);
+
+@pragma('wasm:import', r'component._drop$67')
+external i2.WasmVoid _drop$67Raw(i2.WasmI32 handle);
+
+void _drop$67(int handle) {
+  _drop$67Raw(i2.WasmI32.fromInt(handle));
+}
+
 @pragma("wasm:import", r"component._import108")
-external i2.WasmI32 _import108(
+external i2.WasmI32 _import108(i2.WasmI32 p0, i2.WasmI32 p1);
+@pragma("wasm:import", r"component._import110")
+external i2.WasmI32 _import110(
+  i2.WasmI32 p0,
+  i2.WasmI32 p1,
+  i2.WasmI32 p2,
+  i2.WasmI32 p3,
+);
+@pragma("wasm:import", r"component._import111")
+external i2.WasmI32 _import111(
+  i2.WasmI32 p0,
+  i2.WasmI32 p1,
+  i2.WasmI32 p2,
+  i2.WasmI32 p3,
+);
+@pragma("wasm:import", r"component._import112")
+external i2.WasmI32 _import112(i2.WasmI32 p0, i2.WasmI32 p1);
+@pragma("wasm:import", r"component._import113")
+external i2.WasmI32 _import113(i2.WasmI32 p0, i2.WasmI32 p1);
+@pragma("wasm:import", r"component._import114")
+external i2.WasmI32 _import114(
+  i2.WasmI32 p0,
+  i2.WasmI32 p1,
+  i2.WasmI32 p2,
+  i2.WasmI32 p3,
+);
+@pragma("wasm:import", r"component._import115")
+external i2.WasmI32 _import115(i2.WasmI32 p0, i2.WasmI32 p1, i2.WasmI32 p2);
+@pragma("wasm:import", r"component._import116")
+external i2.WasmI32 _import116(i2.WasmI32 p0, i2.WasmI32 p1);
+@pragma("wasm:import", r"component._import117")
+external i2.WasmI32 _import117(
   i2.WasmI32 p0,
   i2.WasmI32 p1,
   i2.WasmI32 p2,
@@ -3455,67 +3909,67 @@ external i2.WasmI32 _import108(
   i2.WasmI32 p4,
 );
 
-final class _Imported$9 implements i10.Types {
-  const _Imported$9();
+final class _Imported$10 implements i11.Types {
+  const _Imported$10();
   @override
-  (Stream<i4.Uint8List>, Future<i0.Result<void, i10.TypesErrorCode>>)
+  (Stream<i4.Uint8List>, Future<i0.Result<void, i11.TypesErrorCode>>)
   methodDescriptorReadViaStream({
-    required i0.Borrowed<i10.TypesDescriptor> self,
+    required i0.Borrowed<i11.TypesDescriptor> self,
     required int offset,
   }) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(8));
-    _import83(
+    _import92(
       i2.WasmI32.fromInt(self.handle),
       i2.WasmI64.fromInt(offset),
       tmp0,
     );
     final tmp1 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 0);
-    final tmp2 = i0.ReadableStream(tmp1.toIntUnsigned(), const _Vtable60());
+    final tmp2 = i0.ReadableStream(tmp1.toIntUnsigned(), const _Vtable69());
     final tmp3 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 4);
-    final tmp4 = i0.readFuture(const _Vtable62(), tmp3.toIntUnsigned());
+    final tmp4 = i0.readFuture(const _Vtable71(), tmp3.toIntUnsigned());
     final tmp5 = (tmp2, tmp4);
     i0.dartFree(tmp0, const i2.WasmI32(8), const i2.WasmI32(4));
     return tmp5;
   }
 
   @override
-  Future<i0.Result<void, i10.TypesErrorCode>> methodDescriptorWriteViaStream({
-    required i0.Borrowed<i10.TypesDescriptor> self,
+  Future<i0.Result<void, i11.TypesErrorCode>> methodDescriptorWriteViaStream({
+    required i0.Borrowed<i11.TypesDescriptor> self,
     required Stream<i4.Uint8List> data,
     required int offset,
   }) {
-    final tmp0 = i0.newReadableStream(const _Vtable60(), data).toWasmI32();
-    final tmp1 = _import84(
+    final tmp0 = i0.newReadableStream(const _Vtable69(), data).toWasmI32();
+    final tmp1 = _import93(
       i2.WasmI32.fromInt(self.handle),
       tmp0,
       i2.WasmI64.fromInt(offset),
     );
-    final tmp2 = i0.readFuture(const _Vtable62(), tmp1.toIntUnsigned());
+    final tmp2 = i0.readFuture(const _Vtable71(), tmp1.toIntUnsigned());
     return tmp2;
   }
 
   @override
-  Future<i0.Result<void, i10.TypesErrorCode>> methodDescriptorAppendViaStream({
-    required i0.Borrowed<i10.TypesDescriptor> self,
+  Future<i0.Result<void, i11.TypesErrorCode>> methodDescriptorAppendViaStream({
+    required i0.Borrowed<i11.TypesDescriptor> self,
     required Stream<i4.Uint8List> data,
   }) {
-    final tmp0 = i0.newReadableStream(const _Vtable60(), data).toWasmI32();
-    final tmp1 = _import85(i2.WasmI32.fromInt(self.handle), tmp0);
-    final tmp2 = i0.readFuture(const _Vtable62(), tmp1.toIntUnsigned());
+    final tmp0 = i0.newReadableStream(const _Vtable69(), data).toWasmI32();
+    final tmp1 = _import94(i2.WasmI32.fromInt(self.handle), tmp0);
+    final tmp2 = i0.readFuture(const _Vtable71(), tmp1.toIntUnsigned());
     return tmp2;
   }
 
   @override
-  Future<i0.Result<void, i10.TypesErrorCode>> methodDescriptorAdvise({
-    required i0.Borrowed<i10.TypesDescriptor> self,
+  Future<i0.Result<void, i11.TypesErrorCode>> methodDescriptorAdvise({
+    required i0.Borrowed<i11.TypesDescriptor> self,
     required int offset,
     required int length,
-    required i10.TypesAdvice advice,
+    required i11.TypesAdvice advice,
   }) async {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
     await i0
         .createSubtask(
-          _import86(
+          _import95(
             i2.WasmI32.fromInt(self.handle),
             i2.WasmI64.fromInt(offset),
             i2.WasmI64.fromInt(length),
@@ -3525,83 +3979,83 @@ final class _Imported$9 implements i10.Types {
         )
         .completion;
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
-    final i0.Result<void, i10.TypesErrorCode> tmp8;
+    final i0.Result<void, i11.TypesErrorCode> tmp8;
     if (tmp1.toBool()) {
       final tmp2 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 4);
-      final i10.TypesErrorCode tmp7;
+      final i11.TypesErrorCode tmp7;
       switch (tmp2.toIntUnsigned()) {
         case 0:
-          tmp7 = i10.TypesErrorCodeAccess();
+          tmp7 = i11.TypesErrorCodeAccess();
         case 1:
-          tmp7 = i10.TypesErrorCodeAlready();
+          tmp7 = i11.TypesErrorCodeAlready();
         case 2:
-          tmp7 = i10.TypesErrorCodeBadDescriptor();
+          tmp7 = i11.TypesErrorCodeBadDescriptor();
         case 3:
-          tmp7 = i10.TypesErrorCodeBusy();
+          tmp7 = i11.TypesErrorCodeBusy();
         case 4:
-          tmp7 = i10.TypesErrorCodeDeadlock();
+          tmp7 = i11.TypesErrorCodeDeadlock();
         case 5:
-          tmp7 = i10.TypesErrorCodeQuota();
+          tmp7 = i11.TypesErrorCodeQuota();
         case 6:
-          tmp7 = i10.TypesErrorCodeExist();
+          tmp7 = i11.TypesErrorCodeExist();
         case 7:
-          tmp7 = i10.TypesErrorCodeFileTooLarge();
+          tmp7 = i11.TypesErrorCodeFileTooLarge();
         case 8:
-          tmp7 = i10.TypesErrorCodeIllegalByteSequence();
+          tmp7 = i11.TypesErrorCodeIllegalByteSequence();
         case 9:
-          tmp7 = i10.TypesErrorCodeInProgress();
+          tmp7 = i11.TypesErrorCodeInProgress();
         case 10:
-          tmp7 = i10.TypesErrorCodeInterrupted();
+          tmp7 = i11.TypesErrorCodeInterrupted();
         case 11:
-          tmp7 = i10.TypesErrorCodeInvalid();
+          tmp7 = i11.TypesErrorCodeInvalid();
         case 12:
-          tmp7 = i10.TypesErrorCodeIo();
+          tmp7 = i11.TypesErrorCodeIo();
         case 13:
-          tmp7 = i10.TypesErrorCodeIsDirectory();
+          tmp7 = i11.TypesErrorCodeIsDirectory();
         case 14:
-          tmp7 = i10.TypesErrorCodeLoop();
+          tmp7 = i11.TypesErrorCodeLoop();
         case 15:
-          tmp7 = i10.TypesErrorCodeTooManyLinks();
+          tmp7 = i11.TypesErrorCodeTooManyLinks();
         case 16:
-          tmp7 = i10.TypesErrorCodeMessageSize();
+          tmp7 = i11.TypesErrorCodeMessageSize();
         case 17:
-          tmp7 = i10.TypesErrorCodeNameTooLong();
+          tmp7 = i11.TypesErrorCodeNameTooLong();
         case 18:
-          tmp7 = i10.TypesErrorCodeNoDevice();
+          tmp7 = i11.TypesErrorCodeNoDevice();
         case 19:
-          tmp7 = i10.TypesErrorCodeNoEntry();
+          tmp7 = i11.TypesErrorCodeNoEntry();
         case 20:
-          tmp7 = i10.TypesErrorCodeNoLock();
+          tmp7 = i11.TypesErrorCodeNoLock();
         case 21:
-          tmp7 = i10.TypesErrorCodeInsufficientMemory();
+          tmp7 = i11.TypesErrorCodeInsufficientMemory();
         case 22:
-          tmp7 = i10.TypesErrorCodeInsufficientSpace();
+          tmp7 = i11.TypesErrorCodeInsufficientSpace();
         case 23:
-          tmp7 = i10.TypesErrorCodeNotDirectory();
+          tmp7 = i11.TypesErrorCodeNotDirectory();
         case 24:
-          tmp7 = i10.TypesErrorCodeNotEmpty();
+          tmp7 = i11.TypesErrorCodeNotEmpty();
         case 25:
-          tmp7 = i10.TypesErrorCodeNotRecoverable();
+          tmp7 = i11.TypesErrorCodeNotRecoverable();
         case 26:
-          tmp7 = i10.TypesErrorCodeUnsupported();
+          tmp7 = i11.TypesErrorCodeUnsupported();
         case 27:
-          tmp7 = i10.TypesErrorCodeNoTty();
+          tmp7 = i11.TypesErrorCodeNoTty();
         case 28:
-          tmp7 = i10.TypesErrorCodeNoSuchDevice();
+          tmp7 = i11.TypesErrorCodeNoSuchDevice();
         case 29:
-          tmp7 = i10.TypesErrorCodeOverflow();
+          tmp7 = i11.TypesErrorCodeOverflow();
         case 30:
-          tmp7 = i10.TypesErrorCodeNotPermitted();
+          tmp7 = i11.TypesErrorCodeNotPermitted();
         case 31:
-          tmp7 = i10.TypesErrorCodePipe();
+          tmp7 = i11.TypesErrorCodePipe();
         case 32:
-          tmp7 = i10.TypesErrorCodeReadOnly();
+          tmp7 = i11.TypesErrorCodeReadOnly();
         case 33:
-          tmp7 = i10.TypesErrorCodeInvalidSeek();
+          tmp7 = i11.TypesErrorCodeInvalidSeek();
         case 34:
-          tmp7 = i10.TypesErrorCodeTextFileBusy();
+          tmp7 = i11.TypesErrorCodeTextFileBusy();
         case 35:
-          tmp7 = i10.TypesErrorCodeCrossDevice();
+          tmp7 = i11.TypesErrorCodeCrossDevice();
         case 36:
           final tmp3 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 8);
           final i0.Option<String> tmp6;
@@ -3614,7 +4068,7 @@ final class _Imported$9 implements i10.Types {
             tmp6 = .none;
           }
 
-          tmp7 = i10.TypesErrorCodeOther(tmp6);
+          tmp7 = i11.TypesErrorCodeOther(tmp6);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -3630,91 +4084,91 @@ final class _Imported$9 implements i10.Types {
   }
 
   @override
-  Future<i0.Result<void, i10.TypesErrorCode>> methodDescriptorSyncData({
-    required i0.Borrowed<i10.TypesDescriptor> self,
+  Future<i0.Result<void, i11.TypesErrorCode>> methodDescriptorSyncData({
+    required i0.Borrowed<i11.TypesDescriptor> self,
   }) async {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
     await i0
-        .createSubtask(_import87(i2.WasmI32.fromInt(self.handle), tmp0))
+        .createSubtask(_import96(i2.WasmI32.fromInt(self.handle), tmp0))
         .completion;
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
-    final i0.Result<void, i10.TypesErrorCode> tmp8;
+    final i0.Result<void, i11.TypesErrorCode> tmp8;
     if (tmp1.toBool()) {
       final tmp2 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 4);
-      final i10.TypesErrorCode tmp7;
+      final i11.TypesErrorCode tmp7;
       switch (tmp2.toIntUnsigned()) {
         case 0:
-          tmp7 = i10.TypesErrorCodeAccess();
+          tmp7 = i11.TypesErrorCodeAccess();
         case 1:
-          tmp7 = i10.TypesErrorCodeAlready();
+          tmp7 = i11.TypesErrorCodeAlready();
         case 2:
-          tmp7 = i10.TypesErrorCodeBadDescriptor();
+          tmp7 = i11.TypesErrorCodeBadDescriptor();
         case 3:
-          tmp7 = i10.TypesErrorCodeBusy();
+          tmp7 = i11.TypesErrorCodeBusy();
         case 4:
-          tmp7 = i10.TypesErrorCodeDeadlock();
+          tmp7 = i11.TypesErrorCodeDeadlock();
         case 5:
-          tmp7 = i10.TypesErrorCodeQuota();
+          tmp7 = i11.TypesErrorCodeQuota();
         case 6:
-          tmp7 = i10.TypesErrorCodeExist();
+          tmp7 = i11.TypesErrorCodeExist();
         case 7:
-          tmp7 = i10.TypesErrorCodeFileTooLarge();
+          tmp7 = i11.TypesErrorCodeFileTooLarge();
         case 8:
-          tmp7 = i10.TypesErrorCodeIllegalByteSequence();
+          tmp7 = i11.TypesErrorCodeIllegalByteSequence();
         case 9:
-          tmp7 = i10.TypesErrorCodeInProgress();
+          tmp7 = i11.TypesErrorCodeInProgress();
         case 10:
-          tmp7 = i10.TypesErrorCodeInterrupted();
+          tmp7 = i11.TypesErrorCodeInterrupted();
         case 11:
-          tmp7 = i10.TypesErrorCodeInvalid();
+          tmp7 = i11.TypesErrorCodeInvalid();
         case 12:
-          tmp7 = i10.TypesErrorCodeIo();
+          tmp7 = i11.TypesErrorCodeIo();
         case 13:
-          tmp7 = i10.TypesErrorCodeIsDirectory();
+          tmp7 = i11.TypesErrorCodeIsDirectory();
         case 14:
-          tmp7 = i10.TypesErrorCodeLoop();
+          tmp7 = i11.TypesErrorCodeLoop();
         case 15:
-          tmp7 = i10.TypesErrorCodeTooManyLinks();
+          tmp7 = i11.TypesErrorCodeTooManyLinks();
         case 16:
-          tmp7 = i10.TypesErrorCodeMessageSize();
+          tmp7 = i11.TypesErrorCodeMessageSize();
         case 17:
-          tmp7 = i10.TypesErrorCodeNameTooLong();
+          tmp7 = i11.TypesErrorCodeNameTooLong();
         case 18:
-          tmp7 = i10.TypesErrorCodeNoDevice();
+          tmp7 = i11.TypesErrorCodeNoDevice();
         case 19:
-          tmp7 = i10.TypesErrorCodeNoEntry();
+          tmp7 = i11.TypesErrorCodeNoEntry();
         case 20:
-          tmp7 = i10.TypesErrorCodeNoLock();
+          tmp7 = i11.TypesErrorCodeNoLock();
         case 21:
-          tmp7 = i10.TypesErrorCodeInsufficientMemory();
+          tmp7 = i11.TypesErrorCodeInsufficientMemory();
         case 22:
-          tmp7 = i10.TypesErrorCodeInsufficientSpace();
+          tmp7 = i11.TypesErrorCodeInsufficientSpace();
         case 23:
-          tmp7 = i10.TypesErrorCodeNotDirectory();
+          tmp7 = i11.TypesErrorCodeNotDirectory();
         case 24:
-          tmp7 = i10.TypesErrorCodeNotEmpty();
+          tmp7 = i11.TypesErrorCodeNotEmpty();
         case 25:
-          tmp7 = i10.TypesErrorCodeNotRecoverable();
+          tmp7 = i11.TypesErrorCodeNotRecoverable();
         case 26:
-          tmp7 = i10.TypesErrorCodeUnsupported();
+          tmp7 = i11.TypesErrorCodeUnsupported();
         case 27:
-          tmp7 = i10.TypesErrorCodeNoTty();
+          tmp7 = i11.TypesErrorCodeNoTty();
         case 28:
-          tmp7 = i10.TypesErrorCodeNoSuchDevice();
+          tmp7 = i11.TypesErrorCodeNoSuchDevice();
         case 29:
-          tmp7 = i10.TypesErrorCodeOverflow();
+          tmp7 = i11.TypesErrorCodeOverflow();
         case 30:
-          tmp7 = i10.TypesErrorCodeNotPermitted();
+          tmp7 = i11.TypesErrorCodeNotPermitted();
         case 31:
-          tmp7 = i10.TypesErrorCodePipe();
+          tmp7 = i11.TypesErrorCodePipe();
         case 32:
-          tmp7 = i10.TypesErrorCodeReadOnly();
+          tmp7 = i11.TypesErrorCodeReadOnly();
         case 33:
-          tmp7 = i10.TypesErrorCodeInvalidSeek();
+          tmp7 = i11.TypesErrorCodeInvalidSeek();
         case 34:
-          tmp7 = i10.TypesErrorCodeTextFileBusy();
+          tmp7 = i11.TypesErrorCodeTextFileBusy();
         case 35:
-          tmp7 = i10.TypesErrorCodeCrossDevice();
+          tmp7 = i11.TypesErrorCodeCrossDevice();
         case 36:
           final tmp3 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 8);
           final i0.Option<String> tmp6;
@@ -3727,7 +4181,7 @@ final class _Imported$9 implements i10.Types {
             tmp6 = .none;
           }
 
-          tmp7 = i10.TypesErrorCodeOther(tmp6);
+          tmp7 = i11.TypesErrorCodeOther(tmp6);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -3743,92 +4197,92 @@ final class _Imported$9 implements i10.Types {
   }
 
   @override
-  Future<i0.Result<i10.TypesDescriptorFlags, i10.TypesErrorCode>>
+  Future<i0.Result<i11.TypesDescriptorFlags, i11.TypesErrorCode>>
   methodDescriptorGetFlags({
-    required i0.Borrowed<i10.TypesDescriptor> self,
+    required i0.Borrowed<i11.TypesDescriptor> self,
   }) async {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
     await i0
-        .createSubtask(_import88(i2.WasmI32.fromInt(self.handle), tmp0))
+        .createSubtask(_import97(i2.WasmI32.fromInt(self.handle), tmp0))
         .completion;
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
-    final i0.Result<i10.TypesDescriptorFlags, i10.TypesErrorCode> tmp10;
+    final i0.Result<i11.TypesDescriptorFlags, i11.TypesErrorCode> tmp10;
     if (tmp1.toBool()) {
       final tmp4 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 4);
-      final i10.TypesErrorCode tmp9;
+      final i11.TypesErrorCode tmp9;
       switch (tmp4.toIntUnsigned()) {
         case 0:
-          tmp9 = i10.TypesErrorCodeAccess();
+          tmp9 = i11.TypesErrorCodeAccess();
         case 1:
-          tmp9 = i10.TypesErrorCodeAlready();
+          tmp9 = i11.TypesErrorCodeAlready();
         case 2:
-          tmp9 = i10.TypesErrorCodeBadDescriptor();
+          tmp9 = i11.TypesErrorCodeBadDescriptor();
         case 3:
-          tmp9 = i10.TypesErrorCodeBusy();
+          tmp9 = i11.TypesErrorCodeBusy();
         case 4:
-          tmp9 = i10.TypesErrorCodeDeadlock();
+          tmp9 = i11.TypesErrorCodeDeadlock();
         case 5:
-          tmp9 = i10.TypesErrorCodeQuota();
+          tmp9 = i11.TypesErrorCodeQuota();
         case 6:
-          tmp9 = i10.TypesErrorCodeExist();
+          tmp9 = i11.TypesErrorCodeExist();
         case 7:
-          tmp9 = i10.TypesErrorCodeFileTooLarge();
+          tmp9 = i11.TypesErrorCodeFileTooLarge();
         case 8:
-          tmp9 = i10.TypesErrorCodeIllegalByteSequence();
+          tmp9 = i11.TypesErrorCodeIllegalByteSequence();
         case 9:
-          tmp9 = i10.TypesErrorCodeInProgress();
+          tmp9 = i11.TypesErrorCodeInProgress();
         case 10:
-          tmp9 = i10.TypesErrorCodeInterrupted();
+          tmp9 = i11.TypesErrorCodeInterrupted();
         case 11:
-          tmp9 = i10.TypesErrorCodeInvalid();
+          tmp9 = i11.TypesErrorCodeInvalid();
         case 12:
-          tmp9 = i10.TypesErrorCodeIo();
+          tmp9 = i11.TypesErrorCodeIo();
         case 13:
-          tmp9 = i10.TypesErrorCodeIsDirectory();
+          tmp9 = i11.TypesErrorCodeIsDirectory();
         case 14:
-          tmp9 = i10.TypesErrorCodeLoop();
+          tmp9 = i11.TypesErrorCodeLoop();
         case 15:
-          tmp9 = i10.TypesErrorCodeTooManyLinks();
+          tmp9 = i11.TypesErrorCodeTooManyLinks();
         case 16:
-          tmp9 = i10.TypesErrorCodeMessageSize();
+          tmp9 = i11.TypesErrorCodeMessageSize();
         case 17:
-          tmp9 = i10.TypesErrorCodeNameTooLong();
+          tmp9 = i11.TypesErrorCodeNameTooLong();
         case 18:
-          tmp9 = i10.TypesErrorCodeNoDevice();
+          tmp9 = i11.TypesErrorCodeNoDevice();
         case 19:
-          tmp9 = i10.TypesErrorCodeNoEntry();
+          tmp9 = i11.TypesErrorCodeNoEntry();
         case 20:
-          tmp9 = i10.TypesErrorCodeNoLock();
+          tmp9 = i11.TypesErrorCodeNoLock();
         case 21:
-          tmp9 = i10.TypesErrorCodeInsufficientMemory();
+          tmp9 = i11.TypesErrorCodeInsufficientMemory();
         case 22:
-          tmp9 = i10.TypesErrorCodeInsufficientSpace();
+          tmp9 = i11.TypesErrorCodeInsufficientSpace();
         case 23:
-          tmp9 = i10.TypesErrorCodeNotDirectory();
+          tmp9 = i11.TypesErrorCodeNotDirectory();
         case 24:
-          tmp9 = i10.TypesErrorCodeNotEmpty();
+          tmp9 = i11.TypesErrorCodeNotEmpty();
         case 25:
-          tmp9 = i10.TypesErrorCodeNotRecoverable();
+          tmp9 = i11.TypesErrorCodeNotRecoverable();
         case 26:
-          tmp9 = i10.TypesErrorCodeUnsupported();
+          tmp9 = i11.TypesErrorCodeUnsupported();
         case 27:
-          tmp9 = i10.TypesErrorCodeNoTty();
+          tmp9 = i11.TypesErrorCodeNoTty();
         case 28:
-          tmp9 = i10.TypesErrorCodeNoSuchDevice();
+          tmp9 = i11.TypesErrorCodeNoSuchDevice();
         case 29:
-          tmp9 = i10.TypesErrorCodeOverflow();
+          tmp9 = i11.TypesErrorCodeOverflow();
         case 30:
-          tmp9 = i10.TypesErrorCodeNotPermitted();
+          tmp9 = i11.TypesErrorCodeNotPermitted();
         case 31:
-          tmp9 = i10.TypesErrorCodePipe();
+          tmp9 = i11.TypesErrorCodePipe();
         case 32:
-          tmp9 = i10.TypesErrorCodeReadOnly();
+          tmp9 = i11.TypesErrorCodeReadOnly();
         case 33:
-          tmp9 = i10.TypesErrorCodeInvalidSeek();
+          tmp9 = i11.TypesErrorCodeInvalidSeek();
         case 34:
-          tmp9 = i10.TypesErrorCodeTextFileBusy();
+          tmp9 = i11.TypesErrorCodeTextFileBusy();
         case 35:
-          tmp9 = i10.TypesErrorCodeCrossDevice();
+          tmp9 = i11.TypesErrorCodeCrossDevice();
         case 36:
           final tmp5 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 8);
           final i0.Option<String> tmp8;
@@ -3841,7 +4295,7 @@ final class _Imported$9 implements i10.Types {
             tmp8 = .none;
           }
 
-          tmp9 = i10.TypesErrorCodeOther(tmp8);
+          tmp9 = i11.TypesErrorCodeOther(tmp8);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -3850,7 +4304,7 @@ final class _Imported$9 implements i10.Types {
       tmp10 = .error(tmp9);
     } else {
       final tmp2 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 4);
-      final tmp3 = i10.TypesDescriptorFlags(tmp2.toIntUnsigned());
+      final tmp3 = i11.TypesDescriptorFlags(tmp2.toIntUnsigned());
 
       tmp10 = .ok(tmp3);
     }
@@ -3860,92 +4314,92 @@ final class _Imported$9 implements i10.Types {
   }
 
   @override
-  Future<i0.Result<i10.TypesDescriptorType, i10.TypesErrorCode>>
+  Future<i0.Result<i11.TypesDescriptorType, i11.TypesErrorCode>>
   methodDescriptorGetType({
-    required i0.Borrowed<i10.TypesDescriptor> self,
+    required i0.Borrowed<i11.TypesDescriptor> self,
   }) async {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
     await i0
-        .createSubtask(_import89(i2.WasmI32.fromInt(self.handle), tmp0))
+        .createSubtask(_import98(i2.WasmI32.fromInt(self.handle), tmp0))
         .completion;
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
-    final i0.Result<i10.TypesDescriptorType, i10.TypesErrorCode> tmp14;
+    final i0.Result<i11.TypesDescriptorType, i11.TypesErrorCode> tmp14;
     if (tmp1.toBool()) {
       final tmp8 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 4);
-      final i10.TypesErrorCode tmp13;
+      final i11.TypesErrorCode tmp13;
       switch (tmp8.toIntUnsigned()) {
         case 0:
-          tmp13 = i10.TypesErrorCodeAccess();
+          tmp13 = i11.TypesErrorCodeAccess();
         case 1:
-          tmp13 = i10.TypesErrorCodeAlready();
+          tmp13 = i11.TypesErrorCodeAlready();
         case 2:
-          tmp13 = i10.TypesErrorCodeBadDescriptor();
+          tmp13 = i11.TypesErrorCodeBadDescriptor();
         case 3:
-          tmp13 = i10.TypesErrorCodeBusy();
+          tmp13 = i11.TypesErrorCodeBusy();
         case 4:
-          tmp13 = i10.TypesErrorCodeDeadlock();
+          tmp13 = i11.TypesErrorCodeDeadlock();
         case 5:
-          tmp13 = i10.TypesErrorCodeQuota();
+          tmp13 = i11.TypesErrorCodeQuota();
         case 6:
-          tmp13 = i10.TypesErrorCodeExist();
+          tmp13 = i11.TypesErrorCodeExist();
         case 7:
-          tmp13 = i10.TypesErrorCodeFileTooLarge();
+          tmp13 = i11.TypesErrorCodeFileTooLarge();
         case 8:
-          tmp13 = i10.TypesErrorCodeIllegalByteSequence();
+          tmp13 = i11.TypesErrorCodeIllegalByteSequence();
         case 9:
-          tmp13 = i10.TypesErrorCodeInProgress();
+          tmp13 = i11.TypesErrorCodeInProgress();
         case 10:
-          tmp13 = i10.TypesErrorCodeInterrupted();
+          tmp13 = i11.TypesErrorCodeInterrupted();
         case 11:
-          tmp13 = i10.TypesErrorCodeInvalid();
+          tmp13 = i11.TypesErrorCodeInvalid();
         case 12:
-          tmp13 = i10.TypesErrorCodeIo();
+          tmp13 = i11.TypesErrorCodeIo();
         case 13:
-          tmp13 = i10.TypesErrorCodeIsDirectory();
+          tmp13 = i11.TypesErrorCodeIsDirectory();
         case 14:
-          tmp13 = i10.TypesErrorCodeLoop();
+          tmp13 = i11.TypesErrorCodeLoop();
         case 15:
-          tmp13 = i10.TypesErrorCodeTooManyLinks();
+          tmp13 = i11.TypesErrorCodeTooManyLinks();
         case 16:
-          tmp13 = i10.TypesErrorCodeMessageSize();
+          tmp13 = i11.TypesErrorCodeMessageSize();
         case 17:
-          tmp13 = i10.TypesErrorCodeNameTooLong();
+          tmp13 = i11.TypesErrorCodeNameTooLong();
         case 18:
-          tmp13 = i10.TypesErrorCodeNoDevice();
+          tmp13 = i11.TypesErrorCodeNoDevice();
         case 19:
-          tmp13 = i10.TypesErrorCodeNoEntry();
+          tmp13 = i11.TypesErrorCodeNoEntry();
         case 20:
-          tmp13 = i10.TypesErrorCodeNoLock();
+          tmp13 = i11.TypesErrorCodeNoLock();
         case 21:
-          tmp13 = i10.TypesErrorCodeInsufficientMemory();
+          tmp13 = i11.TypesErrorCodeInsufficientMemory();
         case 22:
-          tmp13 = i10.TypesErrorCodeInsufficientSpace();
+          tmp13 = i11.TypesErrorCodeInsufficientSpace();
         case 23:
-          tmp13 = i10.TypesErrorCodeNotDirectory();
+          tmp13 = i11.TypesErrorCodeNotDirectory();
         case 24:
-          tmp13 = i10.TypesErrorCodeNotEmpty();
+          tmp13 = i11.TypesErrorCodeNotEmpty();
         case 25:
-          tmp13 = i10.TypesErrorCodeNotRecoverable();
+          tmp13 = i11.TypesErrorCodeNotRecoverable();
         case 26:
-          tmp13 = i10.TypesErrorCodeUnsupported();
+          tmp13 = i11.TypesErrorCodeUnsupported();
         case 27:
-          tmp13 = i10.TypesErrorCodeNoTty();
+          tmp13 = i11.TypesErrorCodeNoTty();
         case 28:
-          tmp13 = i10.TypesErrorCodeNoSuchDevice();
+          tmp13 = i11.TypesErrorCodeNoSuchDevice();
         case 29:
-          tmp13 = i10.TypesErrorCodeOverflow();
+          tmp13 = i11.TypesErrorCodeOverflow();
         case 30:
-          tmp13 = i10.TypesErrorCodeNotPermitted();
+          tmp13 = i11.TypesErrorCodeNotPermitted();
         case 31:
-          tmp13 = i10.TypesErrorCodePipe();
+          tmp13 = i11.TypesErrorCodePipe();
         case 32:
-          tmp13 = i10.TypesErrorCodeReadOnly();
+          tmp13 = i11.TypesErrorCodeReadOnly();
         case 33:
-          tmp13 = i10.TypesErrorCodeInvalidSeek();
+          tmp13 = i11.TypesErrorCodeInvalidSeek();
         case 34:
-          tmp13 = i10.TypesErrorCodeTextFileBusy();
+          tmp13 = i11.TypesErrorCodeTextFileBusy();
         case 35:
-          tmp13 = i10.TypesErrorCodeCrossDevice();
+          tmp13 = i11.TypesErrorCodeCrossDevice();
         case 36:
           final tmp9 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 8);
           final i0.Option<String> tmp12;
@@ -3958,7 +4412,7 @@ final class _Imported$9 implements i10.Types {
             tmp12 = .none;
           }
 
-          tmp13 = i10.TypesErrorCodeOther(tmp12);
+          tmp13 = i11.TypesErrorCodeOther(tmp12);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -3967,22 +4421,22 @@ final class _Imported$9 implements i10.Types {
       tmp14 = .error(tmp13);
     } else {
       final tmp2 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 4);
-      final i10.TypesDescriptorType tmp7;
+      final i11.TypesDescriptorType tmp7;
       switch (tmp2.toIntUnsigned()) {
         case 0:
-          tmp7 = i10.TypesDescriptorTypeBlockDevice();
+          tmp7 = i11.TypesDescriptorTypeBlockDevice();
         case 1:
-          tmp7 = i10.TypesDescriptorTypeCharacterDevice();
+          tmp7 = i11.TypesDescriptorTypeCharacterDevice();
         case 2:
-          tmp7 = i10.TypesDescriptorTypeDirectory();
+          tmp7 = i11.TypesDescriptorTypeDirectory();
         case 3:
-          tmp7 = i10.TypesDescriptorTypeFifo();
+          tmp7 = i11.TypesDescriptorTypeFifo();
         case 4:
-          tmp7 = i10.TypesDescriptorTypeSymbolicLink();
+          tmp7 = i11.TypesDescriptorTypeSymbolicLink();
         case 5:
-          tmp7 = i10.TypesDescriptorTypeRegularFile();
+          tmp7 = i11.TypesDescriptorTypeRegularFile();
         case 6:
-          tmp7 = i10.TypesDescriptorTypeSocket();
+          tmp7 = i11.TypesDescriptorTypeSocket();
         case 7:
           final tmp3 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 8);
           final i0.Option<String> tmp6;
@@ -3995,7 +4449,7 @@ final class _Imported$9 implements i10.Types {
             tmp6 = .none;
           }
 
-          tmp7 = i10.TypesDescriptorTypeOther(tmp6);
+          tmp7 = i11.TypesDescriptorTypeOther(tmp6);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -4009,14 +4463,14 @@ final class _Imported$9 implements i10.Types {
   }
 
   @override
-  Future<i0.Result<void, i10.TypesErrorCode>> methodDescriptorSetSize({
-    required i0.Borrowed<i10.TypesDescriptor> self,
+  Future<i0.Result<void, i11.TypesErrorCode>> methodDescriptorSetSize({
+    required i0.Borrowed<i11.TypesDescriptor> self,
     required int size,
   }) async {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
     await i0
         .createSubtask(
-          _import90(
+          _import99(
             i2.WasmI32.fromInt(self.handle),
             i2.WasmI64.fromInt(size),
             tmp0,
@@ -4024,83 +4478,83 @@ final class _Imported$9 implements i10.Types {
         )
         .completion;
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
-    final i0.Result<void, i10.TypesErrorCode> tmp8;
+    final i0.Result<void, i11.TypesErrorCode> tmp8;
     if (tmp1.toBool()) {
       final tmp2 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 4);
-      final i10.TypesErrorCode tmp7;
+      final i11.TypesErrorCode tmp7;
       switch (tmp2.toIntUnsigned()) {
         case 0:
-          tmp7 = i10.TypesErrorCodeAccess();
+          tmp7 = i11.TypesErrorCodeAccess();
         case 1:
-          tmp7 = i10.TypesErrorCodeAlready();
+          tmp7 = i11.TypesErrorCodeAlready();
         case 2:
-          tmp7 = i10.TypesErrorCodeBadDescriptor();
+          tmp7 = i11.TypesErrorCodeBadDescriptor();
         case 3:
-          tmp7 = i10.TypesErrorCodeBusy();
+          tmp7 = i11.TypesErrorCodeBusy();
         case 4:
-          tmp7 = i10.TypesErrorCodeDeadlock();
+          tmp7 = i11.TypesErrorCodeDeadlock();
         case 5:
-          tmp7 = i10.TypesErrorCodeQuota();
+          tmp7 = i11.TypesErrorCodeQuota();
         case 6:
-          tmp7 = i10.TypesErrorCodeExist();
+          tmp7 = i11.TypesErrorCodeExist();
         case 7:
-          tmp7 = i10.TypesErrorCodeFileTooLarge();
+          tmp7 = i11.TypesErrorCodeFileTooLarge();
         case 8:
-          tmp7 = i10.TypesErrorCodeIllegalByteSequence();
+          tmp7 = i11.TypesErrorCodeIllegalByteSequence();
         case 9:
-          tmp7 = i10.TypesErrorCodeInProgress();
+          tmp7 = i11.TypesErrorCodeInProgress();
         case 10:
-          tmp7 = i10.TypesErrorCodeInterrupted();
+          tmp7 = i11.TypesErrorCodeInterrupted();
         case 11:
-          tmp7 = i10.TypesErrorCodeInvalid();
+          tmp7 = i11.TypesErrorCodeInvalid();
         case 12:
-          tmp7 = i10.TypesErrorCodeIo();
+          tmp7 = i11.TypesErrorCodeIo();
         case 13:
-          tmp7 = i10.TypesErrorCodeIsDirectory();
+          tmp7 = i11.TypesErrorCodeIsDirectory();
         case 14:
-          tmp7 = i10.TypesErrorCodeLoop();
+          tmp7 = i11.TypesErrorCodeLoop();
         case 15:
-          tmp7 = i10.TypesErrorCodeTooManyLinks();
+          tmp7 = i11.TypesErrorCodeTooManyLinks();
         case 16:
-          tmp7 = i10.TypesErrorCodeMessageSize();
+          tmp7 = i11.TypesErrorCodeMessageSize();
         case 17:
-          tmp7 = i10.TypesErrorCodeNameTooLong();
+          tmp7 = i11.TypesErrorCodeNameTooLong();
         case 18:
-          tmp7 = i10.TypesErrorCodeNoDevice();
+          tmp7 = i11.TypesErrorCodeNoDevice();
         case 19:
-          tmp7 = i10.TypesErrorCodeNoEntry();
+          tmp7 = i11.TypesErrorCodeNoEntry();
         case 20:
-          tmp7 = i10.TypesErrorCodeNoLock();
+          tmp7 = i11.TypesErrorCodeNoLock();
         case 21:
-          tmp7 = i10.TypesErrorCodeInsufficientMemory();
+          tmp7 = i11.TypesErrorCodeInsufficientMemory();
         case 22:
-          tmp7 = i10.TypesErrorCodeInsufficientSpace();
+          tmp7 = i11.TypesErrorCodeInsufficientSpace();
         case 23:
-          tmp7 = i10.TypesErrorCodeNotDirectory();
+          tmp7 = i11.TypesErrorCodeNotDirectory();
         case 24:
-          tmp7 = i10.TypesErrorCodeNotEmpty();
+          tmp7 = i11.TypesErrorCodeNotEmpty();
         case 25:
-          tmp7 = i10.TypesErrorCodeNotRecoverable();
+          tmp7 = i11.TypesErrorCodeNotRecoverable();
         case 26:
-          tmp7 = i10.TypesErrorCodeUnsupported();
+          tmp7 = i11.TypesErrorCodeUnsupported();
         case 27:
-          tmp7 = i10.TypesErrorCodeNoTty();
+          tmp7 = i11.TypesErrorCodeNoTty();
         case 28:
-          tmp7 = i10.TypesErrorCodeNoSuchDevice();
+          tmp7 = i11.TypesErrorCodeNoSuchDevice();
         case 29:
-          tmp7 = i10.TypesErrorCodeOverflow();
+          tmp7 = i11.TypesErrorCodeOverflow();
         case 30:
-          tmp7 = i10.TypesErrorCodeNotPermitted();
+          tmp7 = i11.TypesErrorCodeNotPermitted();
         case 31:
-          tmp7 = i10.TypesErrorCodePipe();
+          tmp7 = i11.TypesErrorCodePipe();
         case 32:
-          tmp7 = i10.TypesErrorCodeReadOnly();
+          tmp7 = i11.TypesErrorCodeReadOnly();
         case 33:
-          tmp7 = i10.TypesErrorCodeInvalidSeek();
+          tmp7 = i11.TypesErrorCodeInvalidSeek();
         case 34:
-          tmp7 = i10.TypesErrorCodeTextFileBusy();
+          tmp7 = i11.TypesErrorCodeTextFileBusy();
         case 35:
-          tmp7 = i10.TypesErrorCodeCrossDevice();
+          tmp7 = i11.TypesErrorCodeCrossDevice();
         case 36:
           final tmp3 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 8);
           final i0.Option<String> tmp6;
@@ -4113,7 +4567,7 @@ final class _Imported$9 implements i10.Types {
             tmp6 = .none;
           }
 
-          tmp7 = i10.TypesErrorCodeOther(tmp6);
+          tmp7 = i11.TypesErrorCodeOther(tmp6);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -4129,10 +4583,10 @@ final class _Imported$9 implements i10.Types {
   }
 
   @override
-  Future<i0.Result<void, i10.TypesErrorCode>> methodDescriptorSetTimes({
-    required i0.Borrowed<i10.TypesDescriptor> self,
-    required i10.TypesNewTimestamp dataAccessTimestamp,
-    required i10.TypesNewTimestamp dataModificationTimestamp,
+  Future<i0.Result<void, i11.TypesErrorCode>> methodDescriptorSetTimes({
+    required i0.Borrowed<i11.TypesDescriptor> self,
+    required i11.TypesNewTimestamp dataAccessTimestamp,
+    required i11.TypesNewTimestamp dataModificationTimestamp,
   }) async {
     final tmp0 = i0.mallocAligned(const i2.WasmI32(8), const i2.WasmI32(56));
     i0.memory.storeInt32(
@@ -4141,21 +4595,21 @@ final class _Imported$9 implements i10.Types {
       offset: 0,
     );
     switch (dataAccessTimestamp) {
-      case i10.TypesNewTimestampNoChange():
+      case i11.TypesNewTimestampNoChange():
         i0.memory.storeInt8(
           (tmp0 + const i2.WasmI32(8)).toIntUnsigned(),
           const i2.WasmI32(0),
           offset: 0,
         );
 
-      case i10.TypesNewTimestampNow():
+      case i11.TypesNewTimestampNow():
         i0.memory.storeInt8(
           (tmp0 + const i2.WasmI32(8)).toIntUnsigned(),
           const i2.WasmI32(1),
           offset: 0,
         );
 
-      case i10.TypesNewTimestampTimestamp(payload: final value):
+      case i11.TypesNewTimestampTimestamp(payload: final value):
         i0.memory.storeInt8(
           (tmp0 + const i2.WasmI32(8)).toIntUnsigned(),
           const i2.WasmI32(2),
@@ -4173,21 +4627,21 @@ final class _Imported$9 implements i10.Types {
         );
     }
     switch (dataModificationTimestamp) {
-      case i10.TypesNewTimestampNoChange():
+      case i11.TypesNewTimestampNoChange():
         i0.memory.storeInt8(
           (tmp0 + const i2.WasmI32(32)).toIntUnsigned(),
           const i2.WasmI32(0),
           offset: 0,
         );
 
-      case i10.TypesNewTimestampNow():
+      case i11.TypesNewTimestampNow():
         i0.memory.storeInt8(
           (tmp0 + const i2.WasmI32(32)).toIntUnsigned(),
           const i2.WasmI32(1),
           offset: 0,
         );
 
-      case i10.TypesNewTimestampTimestamp(payload: final value):
+      case i11.TypesNewTimestampTimestamp(payload: final value):
         i0.memory.storeInt8(
           (tmp0 + const i2.WasmI32(32)).toIntUnsigned(),
           const i2.WasmI32(2),
@@ -4205,85 +4659,85 @@ final class _Imported$9 implements i10.Types {
         );
     }
     var tmp1 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    await i0.createSubtask(_import91(tmp0, tmp1)).completion;
+    await i0.createSubtask(_import100(tmp0, tmp1)).completion;
     final tmp2 = i0.memory.loadUint8(tmp1.toIntUnsigned(), offset: 0);
-    final i0.Result<void, i10.TypesErrorCode> tmp9;
+    final i0.Result<void, i11.TypesErrorCode> tmp9;
     if (tmp2.toBool()) {
       final tmp3 = i0.memory.loadUint8(tmp1.toIntUnsigned(), offset: 4);
-      final i10.TypesErrorCode tmp8;
+      final i11.TypesErrorCode tmp8;
       switch (tmp3.toIntUnsigned()) {
         case 0:
-          tmp8 = i10.TypesErrorCodeAccess();
+          tmp8 = i11.TypesErrorCodeAccess();
         case 1:
-          tmp8 = i10.TypesErrorCodeAlready();
+          tmp8 = i11.TypesErrorCodeAlready();
         case 2:
-          tmp8 = i10.TypesErrorCodeBadDescriptor();
+          tmp8 = i11.TypesErrorCodeBadDescriptor();
         case 3:
-          tmp8 = i10.TypesErrorCodeBusy();
+          tmp8 = i11.TypesErrorCodeBusy();
         case 4:
-          tmp8 = i10.TypesErrorCodeDeadlock();
+          tmp8 = i11.TypesErrorCodeDeadlock();
         case 5:
-          tmp8 = i10.TypesErrorCodeQuota();
+          tmp8 = i11.TypesErrorCodeQuota();
         case 6:
-          tmp8 = i10.TypesErrorCodeExist();
+          tmp8 = i11.TypesErrorCodeExist();
         case 7:
-          tmp8 = i10.TypesErrorCodeFileTooLarge();
+          tmp8 = i11.TypesErrorCodeFileTooLarge();
         case 8:
-          tmp8 = i10.TypesErrorCodeIllegalByteSequence();
+          tmp8 = i11.TypesErrorCodeIllegalByteSequence();
         case 9:
-          tmp8 = i10.TypesErrorCodeInProgress();
+          tmp8 = i11.TypesErrorCodeInProgress();
         case 10:
-          tmp8 = i10.TypesErrorCodeInterrupted();
+          tmp8 = i11.TypesErrorCodeInterrupted();
         case 11:
-          tmp8 = i10.TypesErrorCodeInvalid();
+          tmp8 = i11.TypesErrorCodeInvalid();
         case 12:
-          tmp8 = i10.TypesErrorCodeIo();
+          tmp8 = i11.TypesErrorCodeIo();
         case 13:
-          tmp8 = i10.TypesErrorCodeIsDirectory();
+          tmp8 = i11.TypesErrorCodeIsDirectory();
         case 14:
-          tmp8 = i10.TypesErrorCodeLoop();
+          tmp8 = i11.TypesErrorCodeLoop();
         case 15:
-          tmp8 = i10.TypesErrorCodeTooManyLinks();
+          tmp8 = i11.TypesErrorCodeTooManyLinks();
         case 16:
-          tmp8 = i10.TypesErrorCodeMessageSize();
+          tmp8 = i11.TypesErrorCodeMessageSize();
         case 17:
-          tmp8 = i10.TypesErrorCodeNameTooLong();
+          tmp8 = i11.TypesErrorCodeNameTooLong();
         case 18:
-          tmp8 = i10.TypesErrorCodeNoDevice();
+          tmp8 = i11.TypesErrorCodeNoDevice();
         case 19:
-          tmp8 = i10.TypesErrorCodeNoEntry();
+          tmp8 = i11.TypesErrorCodeNoEntry();
         case 20:
-          tmp8 = i10.TypesErrorCodeNoLock();
+          tmp8 = i11.TypesErrorCodeNoLock();
         case 21:
-          tmp8 = i10.TypesErrorCodeInsufficientMemory();
+          tmp8 = i11.TypesErrorCodeInsufficientMemory();
         case 22:
-          tmp8 = i10.TypesErrorCodeInsufficientSpace();
+          tmp8 = i11.TypesErrorCodeInsufficientSpace();
         case 23:
-          tmp8 = i10.TypesErrorCodeNotDirectory();
+          tmp8 = i11.TypesErrorCodeNotDirectory();
         case 24:
-          tmp8 = i10.TypesErrorCodeNotEmpty();
+          tmp8 = i11.TypesErrorCodeNotEmpty();
         case 25:
-          tmp8 = i10.TypesErrorCodeNotRecoverable();
+          tmp8 = i11.TypesErrorCodeNotRecoverable();
         case 26:
-          tmp8 = i10.TypesErrorCodeUnsupported();
+          tmp8 = i11.TypesErrorCodeUnsupported();
         case 27:
-          tmp8 = i10.TypesErrorCodeNoTty();
+          tmp8 = i11.TypesErrorCodeNoTty();
         case 28:
-          tmp8 = i10.TypesErrorCodeNoSuchDevice();
+          tmp8 = i11.TypesErrorCodeNoSuchDevice();
         case 29:
-          tmp8 = i10.TypesErrorCodeOverflow();
+          tmp8 = i11.TypesErrorCodeOverflow();
         case 30:
-          tmp8 = i10.TypesErrorCodeNotPermitted();
+          tmp8 = i11.TypesErrorCodeNotPermitted();
         case 31:
-          tmp8 = i10.TypesErrorCodePipe();
+          tmp8 = i11.TypesErrorCodePipe();
         case 32:
-          tmp8 = i10.TypesErrorCodeReadOnly();
+          tmp8 = i11.TypesErrorCodeReadOnly();
         case 33:
-          tmp8 = i10.TypesErrorCodeInvalidSeek();
+          tmp8 = i11.TypesErrorCodeInvalidSeek();
         case 34:
-          tmp8 = i10.TypesErrorCodeTextFileBusy();
+          tmp8 = i11.TypesErrorCodeTextFileBusy();
         case 35:
-          tmp8 = i10.TypesErrorCodeCrossDevice();
+          tmp8 = i11.TypesErrorCodeCrossDevice();
         case 36:
           final tmp4 = i0.memory.loadUint8(tmp1.toIntUnsigned(), offset: 8);
           final i0.Option<String> tmp7;
@@ -4296,7 +4750,7 @@ final class _Imported$9 implements i10.Types {
             tmp7 = .none;
           }
 
-          tmp8 = i10.TypesErrorCodeOther(tmp7);
+          tmp8 = i11.TypesErrorCodeOther(tmp7);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -4314,109 +4768,109 @@ final class _Imported$9 implements i10.Types {
 
   @override
   (
-    Stream<List<({i10.TypesDescriptorType type, String name})>>,
-    Future<i0.Result<void, i10.TypesErrorCode>>,
+    Stream<List<({i11.TypesDescriptorType type, String name})>>,
+    Future<i0.Result<void, i11.TypesErrorCode>>,
   )
   methodDescriptorReadDirectory({
-    required i0.Borrowed<i10.TypesDescriptor> self,
+    required i0.Borrowed<i11.TypesDescriptor> self,
   }) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(8));
-    _import92(i2.WasmI32.fromInt(self.handle), tmp0);
+    _import101(i2.WasmI32.fromInt(self.handle), tmp0);
     final tmp1 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 0);
-    final tmp2 = i0.ReadableStream(tmp1.toIntUnsigned(), const _Vtable66());
+    final tmp2 = i0.ReadableStream(tmp1.toIntUnsigned(), const _Vtable75());
     final tmp3 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 4);
-    final tmp4 = i0.readFuture(const _Vtable62(), tmp3.toIntUnsigned());
+    final tmp4 = i0.readFuture(const _Vtable71(), tmp3.toIntUnsigned());
     final tmp5 = (tmp2, tmp4);
     i0.dartFree(tmp0, const i2.WasmI32(8), const i2.WasmI32(4));
     return tmp5;
   }
 
   @override
-  Future<i0.Result<void, i10.TypesErrorCode>> methodDescriptorSync({
-    required i0.Borrowed<i10.TypesDescriptor> self,
+  Future<i0.Result<void, i11.TypesErrorCode>> methodDescriptorSync({
+    required i0.Borrowed<i11.TypesDescriptor> self,
   }) async {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
     await i0
-        .createSubtask(_import93(i2.WasmI32.fromInt(self.handle), tmp0))
+        .createSubtask(_import102(i2.WasmI32.fromInt(self.handle), tmp0))
         .completion;
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
-    final i0.Result<void, i10.TypesErrorCode> tmp8;
+    final i0.Result<void, i11.TypesErrorCode> tmp8;
     if (tmp1.toBool()) {
       final tmp2 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 4);
-      final i10.TypesErrorCode tmp7;
+      final i11.TypesErrorCode tmp7;
       switch (tmp2.toIntUnsigned()) {
         case 0:
-          tmp7 = i10.TypesErrorCodeAccess();
+          tmp7 = i11.TypesErrorCodeAccess();
         case 1:
-          tmp7 = i10.TypesErrorCodeAlready();
+          tmp7 = i11.TypesErrorCodeAlready();
         case 2:
-          tmp7 = i10.TypesErrorCodeBadDescriptor();
+          tmp7 = i11.TypesErrorCodeBadDescriptor();
         case 3:
-          tmp7 = i10.TypesErrorCodeBusy();
+          tmp7 = i11.TypesErrorCodeBusy();
         case 4:
-          tmp7 = i10.TypesErrorCodeDeadlock();
+          tmp7 = i11.TypesErrorCodeDeadlock();
         case 5:
-          tmp7 = i10.TypesErrorCodeQuota();
+          tmp7 = i11.TypesErrorCodeQuota();
         case 6:
-          tmp7 = i10.TypesErrorCodeExist();
+          tmp7 = i11.TypesErrorCodeExist();
         case 7:
-          tmp7 = i10.TypesErrorCodeFileTooLarge();
+          tmp7 = i11.TypesErrorCodeFileTooLarge();
         case 8:
-          tmp7 = i10.TypesErrorCodeIllegalByteSequence();
+          tmp7 = i11.TypesErrorCodeIllegalByteSequence();
         case 9:
-          tmp7 = i10.TypesErrorCodeInProgress();
+          tmp7 = i11.TypesErrorCodeInProgress();
         case 10:
-          tmp7 = i10.TypesErrorCodeInterrupted();
+          tmp7 = i11.TypesErrorCodeInterrupted();
         case 11:
-          tmp7 = i10.TypesErrorCodeInvalid();
+          tmp7 = i11.TypesErrorCodeInvalid();
         case 12:
-          tmp7 = i10.TypesErrorCodeIo();
+          tmp7 = i11.TypesErrorCodeIo();
         case 13:
-          tmp7 = i10.TypesErrorCodeIsDirectory();
+          tmp7 = i11.TypesErrorCodeIsDirectory();
         case 14:
-          tmp7 = i10.TypesErrorCodeLoop();
+          tmp7 = i11.TypesErrorCodeLoop();
         case 15:
-          tmp7 = i10.TypesErrorCodeTooManyLinks();
+          tmp7 = i11.TypesErrorCodeTooManyLinks();
         case 16:
-          tmp7 = i10.TypesErrorCodeMessageSize();
+          tmp7 = i11.TypesErrorCodeMessageSize();
         case 17:
-          tmp7 = i10.TypesErrorCodeNameTooLong();
+          tmp7 = i11.TypesErrorCodeNameTooLong();
         case 18:
-          tmp7 = i10.TypesErrorCodeNoDevice();
+          tmp7 = i11.TypesErrorCodeNoDevice();
         case 19:
-          tmp7 = i10.TypesErrorCodeNoEntry();
+          tmp7 = i11.TypesErrorCodeNoEntry();
         case 20:
-          tmp7 = i10.TypesErrorCodeNoLock();
+          tmp7 = i11.TypesErrorCodeNoLock();
         case 21:
-          tmp7 = i10.TypesErrorCodeInsufficientMemory();
+          tmp7 = i11.TypesErrorCodeInsufficientMemory();
         case 22:
-          tmp7 = i10.TypesErrorCodeInsufficientSpace();
+          tmp7 = i11.TypesErrorCodeInsufficientSpace();
         case 23:
-          tmp7 = i10.TypesErrorCodeNotDirectory();
+          tmp7 = i11.TypesErrorCodeNotDirectory();
         case 24:
-          tmp7 = i10.TypesErrorCodeNotEmpty();
+          tmp7 = i11.TypesErrorCodeNotEmpty();
         case 25:
-          tmp7 = i10.TypesErrorCodeNotRecoverable();
+          tmp7 = i11.TypesErrorCodeNotRecoverable();
         case 26:
-          tmp7 = i10.TypesErrorCodeUnsupported();
+          tmp7 = i11.TypesErrorCodeUnsupported();
         case 27:
-          tmp7 = i10.TypesErrorCodeNoTty();
+          tmp7 = i11.TypesErrorCodeNoTty();
         case 28:
-          tmp7 = i10.TypesErrorCodeNoSuchDevice();
+          tmp7 = i11.TypesErrorCodeNoSuchDevice();
         case 29:
-          tmp7 = i10.TypesErrorCodeOverflow();
+          tmp7 = i11.TypesErrorCodeOverflow();
         case 30:
-          tmp7 = i10.TypesErrorCodeNotPermitted();
+          tmp7 = i11.TypesErrorCodeNotPermitted();
         case 31:
-          tmp7 = i10.TypesErrorCodePipe();
+          tmp7 = i11.TypesErrorCodePipe();
         case 32:
-          tmp7 = i10.TypesErrorCodeReadOnly();
+          tmp7 = i11.TypesErrorCodeReadOnly();
         case 33:
-          tmp7 = i10.TypesErrorCodeInvalidSeek();
+          tmp7 = i11.TypesErrorCodeInvalidSeek();
         case 34:
-          tmp7 = i10.TypesErrorCodeTextFileBusy();
+          tmp7 = i11.TypesErrorCodeTextFileBusy();
         case 35:
-          tmp7 = i10.TypesErrorCodeCrossDevice();
+          tmp7 = i11.TypesErrorCodeCrossDevice();
         case 36:
           final tmp3 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 8);
           final i0.Option<String> tmp6;
@@ -4429,7 +4883,7 @@ final class _Imported$9 implements i10.Types {
             tmp6 = .none;
           }
 
-          tmp7 = i10.TypesErrorCodeOther(tmp6);
+          tmp7 = i11.TypesErrorCodeOther(tmp6);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -4445,16 +4899,16 @@ final class _Imported$9 implements i10.Types {
   }
 
   @override
-  Future<i0.Result<void, i10.TypesErrorCode>>
+  Future<i0.Result<void, i11.TypesErrorCode>>
   methodDescriptorCreateDirectoryAt({
-    required i0.Borrowed<i10.TypesDescriptor> self,
+    required i0.Borrowed<i11.TypesDescriptor> self,
     required String path,
   }) async {
     final tmp0 = i0.AllocatedString.allocateUtf16(path);
     var tmp1 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
     await i0
         .createSubtask(
-          _import94(
+          _import103(
             i2.WasmI32.fromInt(self.handle),
             tmp0.ptr,
             tmp0.packedLength,
@@ -4463,83 +4917,83 @@ final class _Imported$9 implements i10.Types {
         )
         .completion;
     final tmp2 = i0.memory.loadUint8(tmp1.toIntUnsigned(), offset: 0);
-    final i0.Result<void, i10.TypesErrorCode> tmp9;
+    final i0.Result<void, i11.TypesErrorCode> tmp9;
     if (tmp2.toBool()) {
       final tmp3 = i0.memory.loadUint8(tmp1.toIntUnsigned(), offset: 4);
-      final i10.TypesErrorCode tmp8;
+      final i11.TypesErrorCode tmp8;
       switch (tmp3.toIntUnsigned()) {
         case 0:
-          tmp8 = i10.TypesErrorCodeAccess();
+          tmp8 = i11.TypesErrorCodeAccess();
         case 1:
-          tmp8 = i10.TypesErrorCodeAlready();
+          tmp8 = i11.TypesErrorCodeAlready();
         case 2:
-          tmp8 = i10.TypesErrorCodeBadDescriptor();
+          tmp8 = i11.TypesErrorCodeBadDescriptor();
         case 3:
-          tmp8 = i10.TypesErrorCodeBusy();
+          tmp8 = i11.TypesErrorCodeBusy();
         case 4:
-          tmp8 = i10.TypesErrorCodeDeadlock();
+          tmp8 = i11.TypesErrorCodeDeadlock();
         case 5:
-          tmp8 = i10.TypesErrorCodeQuota();
+          tmp8 = i11.TypesErrorCodeQuota();
         case 6:
-          tmp8 = i10.TypesErrorCodeExist();
+          tmp8 = i11.TypesErrorCodeExist();
         case 7:
-          tmp8 = i10.TypesErrorCodeFileTooLarge();
+          tmp8 = i11.TypesErrorCodeFileTooLarge();
         case 8:
-          tmp8 = i10.TypesErrorCodeIllegalByteSequence();
+          tmp8 = i11.TypesErrorCodeIllegalByteSequence();
         case 9:
-          tmp8 = i10.TypesErrorCodeInProgress();
+          tmp8 = i11.TypesErrorCodeInProgress();
         case 10:
-          tmp8 = i10.TypesErrorCodeInterrupted();
+          tmp8 = i11.TypesErrorCodeInterrupted();
         case 11:
-          tmp8 = i10.TypesErrorCodeInvalid();
+          tmp8 = i11.TypesErrorCodeInvalid();
         case 12:
-          tmp8 = i10.TypesErrorCodeIo();
+          tmp8 = i11.TypesErrorCodeIo();
         case 13:
-          tmp8 = i10.TypesErrorCodeIsDirectory();
+          tmp8 = i11.TypesErrorCodeIsDirectory();
         case 14:
-          tmp8 = i10.TypesErrorCodeLoop();
+          tmp8 = i11.TypesErrorCodeLoop();
         case 15:
-          tmp8 = i10.TypesErrorCodeTooManyLinks();
+          tmp8 = i11.TypesErrorCodeTooManyLinks();
         case 16:
-          tmp8 = i10.TypesErrorCodeMessageSize();
+          tmp8 = i11.TypesErrorCodeMessageSize();
         case 17:
-          tmp8 = i10.TypesErrorCodeNameTooLong();
+          tmp8 = i11.TypesErrorCodeNameTooLong();
         case 18:
-          tmp8 = i10.TypesErrorCodeNoDevice();
+          tmp8 = i11.TypesErrorCodeNoDevice();
         case 19:
-          tmp8 = i10.TypesErrorCodeNoEntry();
+          tmp8 = i11.TypesErrorCodeNoEntry();
         case 20:
-          tmp8 = i10.TypesErrorCodeNoLock();
+          tmp8 = i11.TypesErrorCodeNoLock();
         case 21:
-          tmp8 = i10.TypesErrorCodeInsufficientMemory();
+          tmp8 = i11.TypesErrorCodeInsufficientMemory();
         case 22:
-          tmp8 = i10.TypesErrorCodeInsufficientSpace();
+          tmp8 = i11.TypesErrorCodeInsufficientSpace();
         case 23:
-          tmp8 = i10.TypesErrorCodeNotDirectory();
+          tmp8 = i11.TypesErrorCodeNotDirectory();
         case 24:
-          tmp8 = i10.TypesErrorCodeNotEmpty();
+          tmp8 = i11.TypesErrorCodeNotEmpty();
         case 25:
-          tmp8 = i10.TypesErrorCodeNotRecoverable();
+          tmp8 = i11.TypesErrorCodeNotRecoverable();
         case 26:
-          tmp8 = i10.TypesErrorCodeUnsupported();
+          tmp8 = i11.TypesErrorCodeUnsupported();
         case 27:
-          tmp8 = i10.TypesErrorCodeNoTty();
+          tmp8 = i11.TypesErrorCodeNoTty();
         case 28:
-          tmp8 = i10.TypesErrorCodeNoSuchDevice();
+          tmp8 = i11.TypesErrorCodeNoSuchDevice();
         case 29:
-          tmp8 = i10.TypesErrorCodeOverflow();
+          tmp8 = i11.TypesErrorCodeOverflow();
         case 30:
-          tmp8 = i10.TypesErrorCodeNotPermitted();
+          tmp8 = i11.TypesErrorCodeNotPermitted();
         case 31:
-          tmp8 = i10.TypesErrorCodePipe();
+          tmp8 = i11.TypesErrorCodePipe();
         case 32:
-          tmp8 = i10.TypesErrorCodeReadOnly();
+          tmp8 = i11.TypesErrorCodeReadOnly();
         case 33:
-          tmp8 = i10.TypesErrorCodeInvalidSeek();
+          tmp8 = i11.TypesErrorCodeInvalidSeek();
         case 34:
-          tmp8 = i10.TypesErrorCodeTextFileBusy();
+          tmp8 = i11.TypesErrorCodeTextFileBusy();
         case 35:
-          tmp8 = i10.TypesErrorCodeCrossDevice();
+          tmp8 = i11.TypesErrorCodeCrossDevice();
         case 36:
           final tmp4 = i0.memory.loadUint8(tmp1.toIntUnsigned(), offset: 8);
           final i0.Option<String> tmp7;
@@ -4552,7 +5006,7 @@ final class _Imported$9 implements i10.Types {
             tmp7 = .none;
           }
 
-          tmp8 = i10.TypesErrorCodeOther(tmp7);
+          tmp8 = i11.TypesErrorCodeOther(tmp7);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -4571,110 +5025,110 @@ final class _Imported$9 implements i10.Types {
   Future<
     i0.Result<
       ({
-        i10.TypesDescriptorType type,
+        i11.TypesDescriptorType type,
         int linkCount,
         int size,
         i0.Option<({int seconds, int nanoseconds})> dataAccessTimestamp,
         i0.Option<({int seconds, int nanoseconds})> dataModificationTimestamp,
         i0.Option<({int seconds, int nanoseconds})> statusChangeTimestamp,
       }),
-      i10.TypesErrorCode
+      i11.TypesErrorCode
     >
   >
-  methodDescriptorStat({required i0.Borrowed<i10.TypesDescriptor> self}) async {
+  methodDescriptorStat({required i0.Borrowed<i11.TypesDescriptor> self}) async {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(8), const i2.WasmI32(112));
     await i0
-        .createSubtask(_import95(i2.WasmI32.fromInt(self.handle), tmp0))
+        .createSubtask(_import104(i2.WasmI32.fromInt(self.handle), tmp0))
         .completion;
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
     final i0.Result<
       ({
-        i10.TypesDescriptorType type,
+        i11.TypesDescriptorType type,
         int linkCount,
         int size,
         i0.Option<({int seconds, int nanoseconds})> dataAccessTimestamp,
         i0.Option<({int seconds, int nanoseconds})> dataModificationTimestamp,
         i0.Option<({int seconds, int nanoseconds})> statusChangeTimestamp,
       }),
-      i10.TypesErrorCode
+      i11.TypesErrorCode
     >
     tmp32;
     if (tmp1.toBool()) {
       final tmp26 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 8);
-      final i10.TypesErrorCode tmp31;
+      final i11.TypesErrorCode tmp31;
       switch (tmp26.toIntUnsigned()) {
         case 0:
-          tmp31 = i10.TypesErrorCodeAccess();
+          tmp31 = i11.TypesErrorCodeAccess();
         case 1:
-          tmp31 = i10.TypesErrorCodeAlready();
+          tmp31 = i11.TypesErrorCodeAlready();
         case 2:
-          tmp31 = i10.TypesErrorCodeBadDescriptor();
+          tmp31 = i11.TypesErrorCodeBadDescriptor();
         case 3:
-          tmp31 = i10.TypesErrorCodeBusy();
+          tmp31 = i11.TypesErrorCodeBusy();
         case 4:
-          tmp31 = i10.TypesErrorCodeDeadlock();
+          tmp31 = i11.TypesErrorCodeDeadlock();
         case 5:
-          tmp31 = i10.TypesErrorCodeQuota();
+          tmp31 = i11.TypesErrorCodeQuota();
         case 6:
-          tmp31 = i10.TypesErrorCodeExist();
+          tmp31 = i11.TypesErrorCodeExist();
         case 7:
-          tmp31 = i10.TypesErrorCodeFileTooLarge();
+          tmp31 = i11.TypesErrorCodeFileTooLarge();
         case 8:
-          tmp31 = i10.TypesErrorCodeIllegalByteSequence();
+          tmp31 = i11.TypesErrorCodeIllegalByteSequence();
         case 9:
-          tmp31 = i10.TypesErrorCodeInProgress();
+          tmp31 = i11.TypesErrorCodeInProgress();
         case 10:
-          tmp31 = i10.TypesErrorCodeInterrupted();
+          tmp31 = i11.TypesErrorCodeInterrupted();
         case 11:
-          tmp31 = i10.TypesErrorCodeInvalid();
+          tmp31 = i11.TypesErrorCodeInvalid();
         case 12:
-          tmp31 = i10.TypesErrorCodeIo();
+          tmp31 = i11.TypesErrorCodeIo();
         case 13:
-          tmp31 = i10.TypesErrorCodeIsDirectory();
+          tmp31 = i11.TypesErrorCodeIsDirectory();
         case 14:
-          tmp31 = i10.TypesErrorCodeLoop();
+          tmp31 = i11.TypesErrorCodeLoop();
         case 15:
-          tmp31 = i10.TypesErrorCodeTooManyLinks();
+          tmp31 = i11.TypesErrorCodeTooManyLinks();
         case 16:
-          tmp31 = i10.TypesErrorCodeMessageSize();
+          tmp31 = i11.TypesErrorCodeMessageSize();
         case 17:
-          tmp31 = i10.TypesErrorCodeNameTooLong();
+          tmp31 = i11.TypesErrorCodeNameTooLong();
         case 18:
-          tmp31 = i10.TypesErrorCodeNoDevice();
+          tmp31 = i11.TypesErrorCodeNoDevice();
         case 19:
-          tmp31 = i10.TypesErrorCodeNoEntry();
+          tmp31 = i11.TypesErrorCodeNoEntry();
         case 20:
-          tmp31 = i10.TypesErrorCodeNoLock();
+          tmp31 = i11.TypesErrorCodeNoLock();
         case 21:
-          tmp31 = i10.TypesErrorCodeInsufficientMemory();
+          tmp31 = i11.TypesErrorCodeInsufficientMemory();
         case 22:
-          tmp31 = i10.TypesErrorCodeInsufficientSpace();
+          tmp31 = i11.TypesErrorCodeInsufficientSpace();
         case 23:
-          tmp31 = i10.TypesErrorCodeNotDirectory();
+          tmp31 = i11.TypesErrorCodeNotDirectory();
         case 24:
-          tmp31 = i10.TypesErrorCodeNotEmpty();
+          tmp31 = i11.TypesErrorCodeNotEmpty();
         case 25:
-          tmp31 = i10.TypesErrorCodeNotRecoverable();
+          tmp31 = i11.TypesErrorCodeNotRecoverable();
         case 26:
-          tmp31 = i10.TypesErrorCodeUnsupported();
+          tmp31 = i11.TypesErrorCodeUnsupported();
         case 27:
-          tmp31 = i10.TypesErrorCodeNoTty();
+          tmp31 = i11.TypesErrorCodeNoTty();
         case 28:
-          tmp31 = i10.TypesErrorCodeNoSuchDevice();
+          tmp31 = i11.TypesErrorCodeNoSuchDevice();
         case 29:
-          tmp31 = i10.TypesErrorCodeOverflow();
+          tmp31 = i11.TypesErrorCodeOverflow();
         case 30:
-          tmp31 = i10.TypesErrorCodeNotPermitted();
+          tmp31 = i11.TypesErrorCodeNotPermitted();
         case 31:
-          tmp31 = i10.TypesErrorCodePipe();
+          tmp31 = i11.TypesErrorCodePipe();
         case 32:
-          tmp31 = i10.TypesErrorCodeReadOnly();
+          tmp31 = i11.TypesErrorCodeReadOnly();
         case 33:
-          tmp31 = i10.TypesErrorCodeInvalidSeek();
+          tmp31 = i11.TypesErrorCodeInvalidSeek();
         case 34:
-          tmp31 = i10.TypesErrorCodeTextFileBusy();
+          tmp31 = i11.TypesErrorCodeTextFileBusy();
         case 35:
-          tmp31 = i10.TypesErrorCodeCrossDevice();
+          tmp31 = i11.TypesErrorCodeCrossDevice();
         case 36:
           final tmp27 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 12);
           final i0.Option<String> tmp30;
@@ -4687,7 +5141,7 @@ final class _Imported$9 implements i10.Types {
             tmp30 = .none;
           }
 
-          tmp31 = i10.TypesErrorCodeOther(tmp30);
+          tmp31 = i11.TypesErrorCodeOther(tmp30);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -4696,22 +5150,22 @@ final class _Imported$9 implements i10.Types {
       tmp32 = .error(tmp31);
     } else {
       final tmp2 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 8);
-      final i10.TypesDescriptorType tmp7;
+      final i11.TypesDescriptorType tmp7;
       switch (tmp2.toIntUnsigned()) {
         case 0:
-          tmp7 = i10.TypesDescriptorTypeBlockDevice();
+          tmp7 = i11.TypesDescriptorTypeBlockDevice();
         case 1:
-          tmp7 = i10.TypesDescriptorTypeCharacterDevice();
+          tmp7 = i11.TypesDescriptorTypeCharacterDevice();
         case 2:
-          tmp7 = i10.TypesDescriptorTypeDirectory();
+          tmp7 = i11.TypesDescriptorTypeDirectory();
         case 3:
-          tmp7 = i10.TypesDescriptorTypeFifo();
+          tmp7 = i11.TypesDescriptorTypeFifo();
         case 4:
-          tmp7 = i10.TypesDescriptorTypeSymbolicLink();
+          tmp7 = i11.TypesDescriptorTypeSymbolicLink();
         case 5:
-          tmp7 = i10.TypesDescriptorTypeRegularFile();
+          tmp7 = i11.TypesDescriptorTypeRegularFile();
         case 6:
-          tmp7 = i10.TypesDescriptorTypeSocket();
+          tmp7 = i11.TypesDescriptorTypeSocket();
         case 7:
           final tmp3 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 12);
           final i0.Option<String> tmp6;
@@ -4724,7 +5178,7 @@ final class _Imported$9 implements i10.Types {
             tmp6 = .none;
           }
 
-          tmp7 = i10.TypesDescriptorTypeOther(tmp6);
+          tmp7 = i11.TypesDescriptorTypeOther(tmp6);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -4796,26 +5250,26 @@ final class _Imported$9 implements i10.Types {
   Future<
     i0.Result<
       ({
-        i10.TypesDescriptorType type,
+        i11.TypesDescriptorType type,
         int linkCount,
         int size,
         i0.Option<({int seconds, int nanoseconds})> dataAccessTimestamp,
         i0.Option<({int seconds, int nanoseconds})> dataModificationTimestamp,
         i0.Option<({int seconds, int nanoseconds})> statusChangeTimestamp,
       }),
-      i10.TypesErrorCode
+      i11.TypesErrorCode
     >
   >
   methodDescriptorStatAt({
-    required i0.Borrowed<i10.TypesDescriptor> self,
-    required i10.TypesPathFlags pathFlags,
+    required i0.Borrowed<i11.TypesDescriptor> self,
+    required i11.TypesPathFlags pathFlags,
     required String path,
   }) async {
     final tmp0 = i0.AllocatedString.allocateUtf16(path);
     var tmp1 = i0.mallocAligned(const i2.WasmI32(8), const i2.WasmI32(112));
     await i0
         .createSubtask(
-          _import96(
+          _import105(
             i2.WasmI32.fromInt(self.handle),
             pathFlags.toWasmI32(),
             tmp0.ptr,
@@ -4827,92 +5281,92 @@ final class _Imported$9 implements i10.Types {
     final tmp2 = i0.memory.loadUint8(tmp1.toIntUnsigned(), offset: 0);
     final i0.Result<
       ({
-        i10.TypesDescriptorType type,
+        i11.TypesDescriptorType type,
         int linkCount,
         int size,
         i0.Option<({int seconds, int nanoseconds})> dataAccessTimestamp,
         i0.Option<({int seconds, int nanoseconds})> dataModificationTimestamp,
         i0.Option<({int seconds, int nanoseconds})> statusChangeTimestamp,
       }),
-      i10.TypesErrorCode
+      i11.TypesErrorCode
     >
     tmp33;
     if (tmp2.toBool()) {
       final tmp27 = i0.memory.loadUint8(tmp1.toIntUnsigned(), offset: 8);
-      final i10.TypesErrorCode tmp32;
+      final i11.TypesErrorCode tmp32;
       switch (tmp27.toIntUnsigned()) {
         case 0:
-          tmp32 = i10.TypesErrorCodeAccess();
+          tmp32 = i11.TypesErrorCodeAccess();
         case 1:
-          tmp32 = i10.TypesErrorCodeAlready();
+          tmp32 = i11.TypesErrorCodeAlready();
         case 2:
-          tmp32 = i10.TypesErrorCodeBadDescriptor();
+          tmp32 = i11.TypesErrorCodeBadDescriptor();
         case 3:
-          tmp32 = i10.TypesErrorCodeBusy();
+          tmp32 = i11.TypesErrorCodeBusy();
         case 4:
-          tmp32 = i10.TypesErrorCodeDeadlock();
+          tmp32 = i11.TypesErrorCodeDeadlock();
         case 5:
-          tmp32 = i10.TypesErrorCodeQuota();
+          tmp32 = i11.TypesErrorCodeQuota();
         case 6:
-          tmp32 = i10.TypesErrorCodeExist();
+          tmp32 = i11.TypesErrorCodeExist();
         case 7:
-          tmp32 = i10.TypesErrorCodeFileTooLarge();
+          tmp32 = i11.TypesErrorCodeFileTooLarge();
         case 8:
-          tmp32 = i10.TypesErrorCodeIllegalByteSequence();
+          tmp32 = i11.TypesErrorCodeIllegalByteSequence();
         case 9:
-          tmp32 = i10.TypesErrorCodeInProgress();
+          tmp32 = i11.TypesErrorCodeInProgress();
         case 10:
-          tmp32 = i10.TypesErrorCodeInterrupted();
+          tmp32 = i11.TypesErrorCodeInterrupted();
         case 11:
-          tmp32 = i10.TypesErrorCodeInvalid();
+          tmp32 = i11.TypesErrorCodeInvalid();
         case 12:
-          tmp32 = i10.TypesErrorCodeIo();
+          tmp32 = i11.TypesErrorCodeIo();
         case 13:
-          tmp32 = i10.TypesErrorCodeIsDirectory();
+          tmp32 = i11.TypesErrorCodeIsDirectory();
         case 14:
-          tmp32 = i10.TypesErrorCodeLoop();
+          tmp32 = i11.TypesErrorCodeLoop();
         case 15:
-          tmp32 = i10.TypesErrorCodeTooManyLinks();
+          tmp32 = i11.TypesErrorCodeTooManyLinks();
         case 16:
-          tmp32 = i10.TypesErrorCodeMessageSize();
+          tmp32 = i11.TypesErrorCodeMessageSize();
         case 17:
-          tmp32 = i10.TypesErrorCodeNameTooLong();
+          tmp32 = i11.TypesErrorCodeNameTooLong();
         case 18:
-          tmp32 = i10.TypesErrorCodeNoDevice();
+          tmp32 = i11.TypesErrorCodeNoDevice();
         case 19:
-          tmp32 = i10.TypesErrorCodeNoEntry();
+          tmp32 = i11.TypesErrorCodeNoEntry();
         case 20:
-          tmp32 = i10.TypesErrorCodeNoLock();
+          tmp32 = i11.TypesErrorCodeNoLock();
         case 21:
-          tmp32 = i10.TypesErrorCodeInsufficientMemory();
+          tmp32 = i11.TypesErrorCodeInsufficientMemory();
         case 22:
-          tmp32 = i10.TypesErrorCodeInsufficientSpace();
+          tmp32 = i11.TypesErrorCodeInsufficientSpace();
         case 23:
-          tmp32 = i10.TypesErrorCodeNotDirectory();
+          tmp32 = i11.TypesErrorCodeNotDirectory();
         case 24:
-          tmp32 = i10.TypesErrorCodeNotEmpty();
+          tmp32 = i11.TypesErrorCodeNotEmpty();
         case 25:
-          tmp32 = i10.TypesErrorCodeNotRecoverable();
+          tmp32 = i11.TypesErrorCodeNotRecoverable();
         case 26:
-          tmp32 = i10.TypesErrorCodeUnsupported();
+          tmp32 = i11.TypesErrorCodeUnsupported();
         case 27:
-          tmp32 = i10.TypesErrorCodeNoTty();
+          tmp32 = i11.TypesErrorCodeNoTty();
         case 28:
-          tmp32 = i10.TypesErrorCodeNoSuchDevice();
+          tmp32 = i11.TypesErrorCodeNoSuchDevice();
         case 29:
-          tmp32 = i10.TypesErrorCodeOverflow();
+          tmp32 = i11.TypesErrorCodeOverflow();
         case 30:
-          tmp32 = i10.TypesErrorCodeNotPermitted();
+          tmp32 = i11.TypesErrorCodeNotPermitted();
         case 31:
-          tmp32 = i10.TypesErrorCodePipe();
+          tmp32 = i11.TypesErrorCodePipe();
         case 32:
-          tmp32 = i10.TypesErrorCodeReadOnly();
+          tmp32 = i11.TypesErrorCodeReadOnly();
         case 33:
-          tmp32 = i10.TypesErrorCodeInvalidSeek();
+          tmp32 = i11.TypesErrorCodeInvalidSeek();
         case 34:
-          tmp32 = i10.TypesErrorCodeTextFileBusy();
+          tmp32 = i11.TypesErrorCodeTextFileBusy();
         case 35:
-          tmp32 = i10.TypesErrorCodeCrossDevice();
+          tmp32 = i11.TypesErrorCodeCrossDevice();
         case 36:
           final tmp28 = i0.memory.loadUint8(tmp1.toIntUnsigned(), offset: 12);
           final i0.Option<String> tmp31;
@@ -4925,7 +5379,7 @@ final class _Imported$9 implements i10.Types {
             tmp31 = .none;
           }
 
-          tmp32 = i10.TypesErrorCodeOther(tmp31);
+          tmp32 = i11.TypesErrorCodeOther(tmp31);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -4934,22 +5388,22 @@ final class _Imported$9 implements i10.Types {
       tmp33 = .error(tmp32);
     } else {
       final tmp3 = i0.memory.loadUint8(tmp1.toIntUnsigned(), offset: 8);
-      final i10.TypesDescriptorType tmp8;
+      final i11.TypesDescriptorType tmp8;
       switch (tmp3.toIntUnsigned()) {
         case 0:
-          tmp8 = i10.TypesDescriptorTypeBlockDevice();
+          tmp8 = i11.TypesDescriptorTypeBlockDevice();
         case 1:
-          tmp8 = i10.TypesDescriptorTypeCharacterDevice();
+          tmp8 = i11.TypesDescriptorTypeCharacterDevice();
         case 2:
-          tmp8 = i10.TypesDescriptorTypeDirectory();
+          tmp8 = i11.TypesDescriptorTypeDirectory();
         case 3:
-          tmp8 = i10.TypesDescriptorTypeFifo();
+          tmp8 = i11.TypesDescriptorTypeFifo();
         case 4:
-          tmp8 = i10.TypesDescriptorTypeSymbolicLink();
+          tmp8 = i11.TypesDescriptorTypeSymbolicLink();
         case 5:
-          tmp8 = i10.TypesDescriptorTypeRegularFile();
+          tmp8 = i11.TypesDescriptorTypeRegularFile();
         case 6:
-          tmp8 = i10.TypesDescriptorTypeSocket();
+          tmp8 = i11.TypesDescriptorTypeSocket();
         case 7:
           final tmp4 = i0.memory.loadUint8(tmp1.toIntUnsigned(), offset: 12);
           final i0.Option<String> tmp7;
@@ -4962,7 +5416,7 @@ final class _Imported$9 implements i10.Types {
             tmp7 = .none;
           }
 
-          tmp8 = i10.TypesDescriptorTypeOther(tmp7);
+          tmp8 = i11.TypesDescriptorTypeOther(tmp7);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -5031,12 +5485,12 @@ final class _Imported$9 implements i10.Types {
   }
 
   @override
-  Future<i0.Result<void, i10.TypesErrorCode>> methodDescriptorSetTimesAt({
-    required i0.Borrowed<i10.TypesDescriptor> self,
-    required i10.TypesPathFlags pathFlags,
+  Future<i0.Result<void, i11.TypesErrorCode>> methodDescriptorSetTimesAt({
+    required i0.Borrowed<i11.TypesDescriptor> self,
+    required i11.TypesPathFlags pathFlags,
     required String path,
-    required i10.TypesNewTimestamp dataAccessTimestamp,
-    required i10.TypesNewTimestamp dataModificationTimestamp,
+    required i11.TypesNewTimestamp dataAccessTimestamp,
+    required i11.TypesNewTimestamp dataModificationTimestamp,
   }) async {
     final tmp0 = i0.mallocAligned(const i2.WasmI32(8), const i2.WasmI32(64));
     i0.memory.storeInt32(
@@ -5061,21 +5515,21 @@ final class _Imported$9 implements i10.Types {
       offset: 0,
     );
     switch (dataAccessTimestamp) {
-      case i10.TypesNewTimestampNoChange():
+      case i11.TypesNewTimestampNoChange():
         i0.memory.storeInt8(
           (tmp0 + const i2.WasmI32(16)).toIntUnsigned(),
           const i2.WasmI32(0),
           offset: 0,
         );
 
-      case i10.TypesNewTimestampNow():
+      case i11.TypesNewTimestampNow():
         i0.memory.storeInt8(
           (tmp0 + const i2.WasmI32(16)).toIntUnsigned(),
           const i2.WasmI32(1),
           offset: 0,
         );
 
-      case i10.TypesNewTimestampTimestamp(payload: final value):
+      case i11.TypesNewTimestampTimestamp(payload: final value):
         i0.memory.storeInt8(
           (tmp0 + const i2.WasmI32(16)).toIntUnsigned(),
           const i2.WasmI32(2),
@@ -5093,21 +5547,21 @@ final class _Imported$9 implements i10.Types {
         );
     }
     switch (dataModificationTimestamp) {
-      case i10.TypesNewTimestampNoChange():
+      case i11.TypesNewTimestampNoChange():
         i0.memory.storeInt8(
           (tmp0 + const i2.WasmI32(40)).toIntUnsigned(),
           const i2.WasmI32(0),
           offset: 0,
         );
 
-      case i10.TypesNewTimestampNow():
+      case i11.TypesNewTimestampNow():
         i0.memory.storeInt8(
           (tmp0 + const i2.WasmI32(40)).toIntUnsigned(),
           const i2.WasmI32(1),
           offset: 0,
         );
 
-      case i10.TypesNewTimestampTimestamp(payload: final value):
+      case i11.TypesNewTimestampTimestamp(payload: final value):
         i0.memory.storeInt8(
           (tmp0 + const i2.WasmI32(40)).toIntUnsigned(),
           const i2.WasmI32(2),
@@ -5125,85 +5579,85 @@ final class _Imported$9 implements i10.Types {
         );
     }
     var tmp2 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    await i0.createSubtask(_import97(tmp0, tmp2)).completion;
+    await i0.createSubtask(_import106(tmp0, tmp2)).completion;
     final tmp3 = i0.memory.loadUint8(tmp2.toIntUnsigned(), offset: 0);
-    final i0.Result<void, i10.TypesErrorCode> tmp10;
+    final i0.Result<void, i11.TypesErrorCode> tmp10;
     if (tmp3.toBool()) {
       final tmp4 = i0.memory.loadUint8(tmp2.toIntUnsigned(), offset: 4);
-      final i10.TypesErrorCode tmp9;
+      final i11.TypesErrorCode tmp9;
       switch (tmp4.toIntUnsigned()) {
         case 0:
-          tmp9 = i10.TypesErrorCodeAccess();
+          tmp9 = i11.TypesErrorCodeAccess();
         case 1:
-          tmp9 = i10.TypesErrorCodeAlready();
+          tmp9 = i11.TypesErrorCodeAlready();
         case 2:
-          tmp9 = i10.TypesErrorCodeBadDescriptor();
+          tmp9 = i11.TypesErrorCodeBadDescriptor();
         case 3:
-          tmp9 = i10.TypesErrorCodeBusy();
+          tmp9 = i11.TypesErrorCodeBusy();
         case 4:
-          tmp9 = i10.TypesErrorCodeDeadlock();
+          tmp9 = i11.TypesErrorCodeDeadlock();
         case 5:
-          tmp9 = i10.TypesErrorCodeQuota();
+          tmp9 = i11.TypesErrorCodeQuota();
         case 6:
-          tmp9 = i10.TypesErrorCodeExist();
+          tmp9 = i11.TypesErrorCodeExist();
         case 7:
-          tmp9 = i10.TypesErrorCodeFileTooLarge();
+          tmp9 = i11.TypesErrorCodeFileTooLarge();
         case 8:
-          tmp9 = i10.TypesErrorCodeIllegalByteSequence();
+          tmp9 = i11.TypesErrorCodeIllegalByteSequence();
         case 9:
-          tmp9 = i10.TypesErrorCodeInProgress();
+          tmp9 = i11.TypesErrorCodeInProgress();
         case 10:
-          tmp9 = i10.TypesErrorCodeInterrupted();
+          tmp9 = i11.TypesErrorCodeInterrupted();
         case 11:
-          tmp9 = i10.TypesErrorCodeInvalid();
+          tmp9 = i11.TypesErrorCodeInvalid();
         case 12:
-          tmp9 = i10.TypesErrorCodeIo();
+          tmp9 = i11.TypesErrorCodeIo();
         case 13:
-          tmp9 = i10.TypesErrorCodeIsDirectory();
+          tmp9 = i11.TypesErrorCodeIsDirectory();
         case 14:
-          tmp9 = i10.TypesErrorCodeLoop();
+          tmp9 = i11.TypesErrorCodeLoop();
         case 15:
-          tmp9 = i10.TypesErrorCodeTooManyLinks();
+          tmp9 = i11.TypesErrorCodeTooManyLinks();
         case 16:
-          tmp9 = i10.TypesErrorCodeMessageSize();
+          tmp9 = i11.TypesErrorCodeMessageSize();
         case 17:
-          tmp9 = i10.TypesErrorCodeNameTooLong();
+          tmp9 = i11.TypesErrorCodeNameTooLong();
         case 18:
-          tmp9 = i10.TypesErrorCodeNoDevice();
+          tmp9 = i11.TypesErrorCodeNoDevice();
         case 19:
-          tmp9 = i10.TypesErrorCodeNoEntry();
+          tmp9 = i11.TypesErrorCodeNoEntry();
         case 20:
-          tmp9 = i10.TypesErrorCodeNoLock();
+          tmp9 = i11.TypesErrorCodeNoLock();
         case 21:
-          tmp9 = i10.TypesErrorCodeInsufficientMemory();
+          tmp9 = i11.TypesErrorCodeInsufficientMemory();
         case 22:
-          tmp9 = i10.TypesErrorCodeInsufficientSpace();
+          tmp9 = i11.TypesErrorCodeInsufficientSpace();
         case 23:
-          tmp9 = i10.TypesErrorCodeNotDirectory();
+          tmp9 = i11.TypesErrorCodeNotDirectory();
         case 24:
-          tmp9 = i10.TypesErrorCodeNotEmpty();
+          tmp9 = i11.TypesErrorCodeNotEmpty();
         case 25:
-          tmp9 = i10.TypesErrorCodeNotRecoverable();
+          tmp9 = i11.TypesErrorCodeNotRecoverable();
         case 26:
-          tmp9 = i10.TypesErrorCodeUnsupported();
+          tmp9 = i11.TypesErrorCodeUnsupported();
         case 27:
-          tmp9 = i10.TypesErrorCodeNoTty();
+          tmp9 = i11.TypesErrorCodeNoTty();
         case 28:
-          tmp9 = i10.TypesErrorCodeNoSuchDevice();
+          tmp9 = i11.TypesErrorCodeNoSuchDevice();
         case 29:
-          tmp9 = i10.TypesErrorCodeOverflow();
+          tmp9 = i11.TypesErrorCodeOverflow();
         case 30:
-          tmp9 = i10.TypesErrorCodeNotPermitted();
+          tmp9 = i11.TypesErrorCodeNotPermitted();
         case 31:
-          tmp9 = i10.TypesErrorCodePipe();
+          tmp9 = i11.TypesErrorCodePipe();
         case 32:
-          tmp9 = i10.TypesErrorCodeReadOnly();
+          tmp9 = i11.TypesErrorCodeReadOnly();
         case 33:
-          tmp9 = i10.TypesErrorCodeInvalidSeek();
+          tmp9 = i11.TypesErrorCodeInvalidSeek();
         case 34:
-          tmp9 = i10.TypesErrorCodeTextFileBusy();
+          tmp9 = i11.TypesErrorCodeTextFileBusy();
         case 35:
-          tmp9 = i10.TypesErrorCodeCrossDevice();
+          tmp9 = i11.TypesErrorCodeCrossDevice();
         case 36:
           final tmp5 = i0.memory.loadUint8(tmp2.toIntUnsigned(), offset: 8);
           final i0.Option<String> tmp8;
@@ -5216,7 +5670,7 @@ final class _Imported$9 implements i10.Types {
             tmp8 = .none;
           }
 
-          tmp9 = i10.TypesErrorCodeOther(tmp8);
+          tmp9 = i11.TypesErrorCodeOther(tmp8);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -5233,11 +5687,11 @@ final class _Imported$9 implements i10.Types {
   }
 
   @override
-  Future<i0.Result<void, i10.TypesErrorCode>> methodDescriptorLinkAt({
-    required i0.Borrowed<i10.TypesDescriptor> self,
-    required i10.TypesPathFlags oldPathFlags,
+  Future<i0.Result<void, i11.TypesErrorCode>> methodDescriptorLinkAt({
+    required i0.Borrowed<i11.TypesDescriptor> self,
+    required i11.TypesPathFlags oldPathFlags,
     required String oldPath,
-    required i0.Borrowed<i10.TypesDescriptor> newDescriptor,
+    required i0.Borrowed<i11.TypesDescriptor> newDescriptor,
     required String newPath,
   }) async {
     final tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(28));
@@ -5279,85 +5733,85 @@ final class _Imported$9 implements i10.Types {
       offset: 0,
     );
     var tmp3 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    await i0.createSubtask(_import98(tmp0, tmp3)).completion;
+    await i0.createSubtask(_import107(tmp0, tmp3)).completion;
     final tmp4 = i0.memory.loadUint8(tmp3.toIntUnsigned(), offset: 0);
-    final i0.Result<void, i10.TypesErrorCode> tmp11;
+    final i0.Result<void, i11.TypesErrorCode> tmp11;
     if (tmp4.toBool()) {
       final tmp5 = i0.memory.loadUint8(tmp3.toIntUnsigned(), offset: 4);
-      final i10.TypesErrorCode tmp10;
+      final i11.TypesErrorCode tmp10;
       switch (tmp5.toIntUnsigned()) {
         case 0:
-          tmp10 = i10.TypesErrorCodeAccess();
+          tmp10 = i11.TypesErrorCodeAccess();
         case 1:
-          tmp10 = i10.TypesErrorCodeAlready();
+          tmp10 = i11.TypesErrorCodeAlready();
         case 2:
-          tmp10 = i10.TypesErrorCodeBadDescriptor();
+          tmp10 = i11.TypesErrorCodeBadDescriptor();
         case 3:
-          tmp10 = i10.TypesErrorCodeBusy();
+          tmp10 = i11.TypesErrorCodeBusy();
         case 4:
-          tmp10 = i10.TypesErrorCodeDeadlock();
+          tmp10 = i11.TypesErrorCodeDeadlock();
         case 5:
-          tmp10 = i10.TypesErrorCodeQuota();
+          tmp10 = i11.TypesErrorCodeQuota();
         case 6:
-          tmp10 = i10.TypesErrorCodeExist();
+          tmp10 = i11.TypesErrorCodeExist();
         case 7:
-          tmp10 = i10.TypesErrorCodeFileTooLarge();
+          tmp10 = i11.TypesErrorCodeFileTooLarge();
         case 8:
-          tmp10 = i10.TypesErrorCodeIllegalByteSequence();
+          tmp10 = i11.TypesErrorCodeIllegalByteSequence();
         case 9:
-          tmp10 = i10.TypesErrorCodeInProgress();
+          tmp10 = i11.TypesErrorCodeInProgress();
         case 10:
-          tmp10 = i10.TypesErrorCodeInterrupted();
+          tmp10 = i11.TypesErrorCodeInterrupted();
         case 11:
-          tmp10 = i10.TypesErrorCodeInvalid();
+          tmp10 = i11.TypesErrorCodeInvalid();
         case 12:
-          tmp10 = i10.TypesErrorCodeIo();
+          tmp10 = i11.TypesErrorCodeIo();
         case 13:
-          tmp10 = i10.TypesErrorCodeIsDirectory();
+          tmp10 = i11.TypesErrorCodeIsDirectory();
         case 14:
-          tmp10 = i10.TypesErrorCodeLoop();
+          tmp10 = i11.TypesErrorCodeLoop();
         case 15:
-          tmp10 = i10.TypesErrorCodeTooManyLinks();
+          tmp10 = i11.TypesErrorCodeTooManyLinks();
         case 16:
-          tmp10 = i10.TypesErrorCodeMessageSize();
+          tmp10 = i11.TypesErrorCodeMessageSize();
         case 17:
-          tmp10 = i10.TypesErrorCodeNameTooLong();
+          tmp10 = i11.TypesErrorCodeNameTooLong();
         case 18:
-          tmp10 = i10.TypesErrorCodeNoDevice();
+          tmp10 = i11.TypesErrorCodeNoDevice();
         case 19:
-          tmp10 = i10.TypesErrorCodeNoEntry();
+          tmp10 = i11.TypesErrorCodeNoEntry();
         case 20:
-          tmp10 = i10.TypesErrorCodeNoLock();
+          tmp10 = i11.TypesErrorCodeNoLock();
         case 21:
-          tmp10 = i10.TypesErrorCodeInsufficientMemory();
+          tmp10 = i11.TypesErrorCodeInsufficientMemory();
         case 22:
-          tmp10 = i10.TypesErrorCodeInsufficientSpace();
+          tmp10 = i11.TypesErrorCodeInsufficientSpace();
         case 23:
-          tmp10 = i10.TypesErrorCodeNotDirectory();
+          tmp10 = i11.TypesErrorCodeNotDirectory();
         case 24:
-          tmp10 = i10.TypesErrorCodeNotEmpty();
+          tmp10 = i11.TypesErrorCodeNotEmpty();
         case 25:
-          tmp10 = i10.TypesErrorCodeNotRecoverable();
+          tmp10 = i11.TypesErrorCodeNotRecoverable();
         case 26:
-          tmp10 = i10.TypesErrorCodeUnsupported();
+          tmp10 = i11.TypesErrorCodeUnsupported();
         case 27:
-          tmp10 = i10.TypesErrorCodeNoTty();
+          tmp10 = i11.TypesErrorCodeNoTty();
         case 28:
-          tmp10 = i10.TypesErrorCodeNoSuchDevice();
+          tmp10 = i11.TypesErrorCodeNoSuchDevice();
         case 29:
-          tmp10 = i10.TypesErrorCodeOverflow();
+          tmp10 = i11.TypesErrorCodeOverflow();
         case 30:
-          tmp10 = i10.TypesErrorCodeNotPermitted();
+          tmp10 = i11.TypesErrorCodeNotPermitted();
         case 31:
-          tmp10 = i10.TypesErrorCodePipe();
+          tmp10 = i11.TypesErrorCodePipe();
         case 32:
-          tmp10 = i10.TypesErrorCodeReadOnly();
+          tmp10 = i11.TypesErrorCodeReadOnly();
         case 33:
-          tmp10 = i10.TypesErrorCodeInvalidSeek();
+          tmp10 = i11.TypesErrorCodeInvalidSeek();
         case 34:
-          tmp10 = i10.TypesErrorCodeTextFileBusy();
+          tmp10 = i11.TypesErrorCodeTextFileBusy();
         case 35:
-          tmp10 = i10.TypesErrorCodeCrossDevice();
+          tmp10 = i11.TypesErrorCodeCrossDevice();
         case 36:
           final tmp6 = i0.memory.loadUint8(tmp3.toIntUnsigned(), offset: 8);
           final i0.Option<String> tmp9;
@@ -5370,7 +5824,7 @@ final class _Imported$9 implements i10.Types {
             tmp9 = .none;
           }
 
-          tmp10 = i10.TypesErrorCodeOther(tmp9);
+          tmp10 = i11.TypesErrorCodeOther(tmp9);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -5387,13 +5841,13 @@ final class _Imported$9 implements i10.Types {
   }
 
   @override
-  Future<i0.Result<i0.Owned<i10.TypesDescriptor>, i10.TypesErrorCode>>
+  Future<i0.Result<i0.Owned<i11.TypesDescriptor>, i11.TypesErrorCode>>
   methodDescriptorOpenAt({
-    required i0.Borrowed<i10.TypesDescriptor> self,
-    required i10.TypesPathFlags pathFlags,
+    required i0.Borrowed<i11.TypesDescriptor> self,
+    required i11.TypesPathFlags pathFlags,
     required String path,
-    required i10.TypesOpenFlags openFlags,
-    required i10.TypesDescriptorFlags flags,
+    required i11.TypesOpenFlags openFlags,
+    required i11.TypesDescriptorFlags flags,
   }) async {
     final tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
     i0.memory.storeInt32(
@@ -5428,85 +5882,85 @@ final class _Imported$9 implements i10.Types {
       offset: 0,
     );
     var tmp2 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    await i0.createSubtask(_import99(tmp0, tmp2)).completion;
+    await i0.createSubtask(_import108(tmp0, tmp2)).completion;
     final tmp3 = i0.memory.loadUint8(tmp2.toIntUnsigned(), offset: 0);
-    final i0.Result<i0.Owned<i10.TypesDescriptor>, i10.TypesErrorCode> tmp12;
+    final i0.Result<i0.Owned<i11.TypesDescriptor>, i11.TypesErrorCode> tmp12;
     if (tmp3.toBool()) {
       final tmp6 = i0.memory.loadUint8(tmp2.toIntUnsigned(), offset: 4);
-      final i10.TypesErrorCode tmp11;
+      final i11.TypesErrorCode tmp11;
       switch (tmp6.toIntUnsigned()) {
         case 0:
-          tmp11 = i10.TypesErrorCodeAccess();
+          tmp11 = i11.TypesErrorCodeAccess();
         case 1:
-          tmp11 = i10.TypesErrorCodeAlready();
+          tmp11 = i11.TypesErrorCodeAlready();
         case 2:
-          tmp11 = i10.TypesErrorCodeBadDescriptor();
+          tmp11 = i11.TypesErrorCodeBadDescriptor();
         case 3:
-          tmp11 = i10.TypesErrorCodeBusy();
+          tmp11 = i11.TypesErrorCodeBusy();
         case 4:
-          tmp11 = i10.TypesErrorCodeDeadlock();
+          tmp11 = i11.TypesErrorCodeDeadlock();
         case 5:
-          tmp11 = i10.TypesErrorCodeQuota();
+          tmp11 = i11.TypesErrorCodeQuota();
         case 6:
-          tmp11 = i10.TypesErrorCodeExist();
+          tmp11 = i11.TypesErrorCodeExist();
         case 7:
-          tmp11 = i10.TypesErrorCodeFileTooLarge();
+          tmp11 = i11.TypesErrorCodeFileTooLarge();
         case 8:
-          tmp11 = i10.TypesErrorCodeIllegalByteSequence();
+          tmp11 = i11.TypesErrorCodeIllegalByteSequence();
         case 9:
-          tmp11 = i10.TypesErrorCodeInProgress();
+          tmp11 = i11.TypesErrorCodeInProgress();
         case 10:
-          tmp11 = i10.TypesErrorCodeInterrupted();
+          tmp11 = i11.TypesErrorCodeInterrupted();
         case 11:
-          tmp11 = i10.TypesErrorCodeInvalid();
+          tmp11 = i11.TypesErrorCodeInvalid();
         case 12:
-          tmp11 = i10.TypesErrorCodeIo();
+          tmp11 = i11.TypesErrorCodeIo();
         case 13:
-          tmp11 = i10.TypesErrorCodeIsDirectory();
+          tmp11 = i11.TypesErrorCodeIsDirectory();
         case 14:
-          tmp11 = i10.TypesErrorCodeLoop();
+          tmp11 = i11.TypesErrorCodeLoop();
         case 15:
-          tmp11 = i10.TypesErrorCodeTooManyLinks();
+          tmp11 = i11.TypesErrorCodeTooManyLinks();
         case 16:
-          tmp11 = i10.TypesErrorCodeMessageSize();
+          tmp11 = i11.TypesErrorCodeMessageSize();
         case 17:
-          tmp11 = i10.TypesErrorCodeNameTooLong();
+          tmp11 = i11.TypesErrorCodeNameTooLong();
         case 18:
-          tmp11 = i10.TypesErrorCodeNoDevice();
+          tmp11 = i11.TypesErrorCodeNoDevice();
         case 19:
-          tmp11 = i10.TypesErrorCodeNoEntry();
+          tmp11 = i11.TypesErrorCodeNoEntry();
         case 20:
-          tmp11 = i10.TypesErrorCodeNoLock();
+          tmp11 = i11.TypesErrorCodeNoLock();
         case 21:
-          tmp11 = i10.TypesErrorCodeInsufficientMemory();
+          tmp11 = i11.TypesErrorCodeInsufficientMemory();
         case 22:
-          tmp11 = i10.TypesErrorCodeInsufficientSpace();
+          tmp11 = i11.TypesErrorCodeInsufficientSpace();
         case 23:
-          tmp11 = i10.TypesErrorCodeNotDirectory();
+          tmp11 = i11.TypesErrorCodeNotDirectory();
         case 24:
-          tmp11 = i10.TypesErrorCodeNotEmpty();
+          tmp11 = i11.TypesErrorCodeNotEmpty();
         case 25:
-          tmp11 = i10.TypesErrorCodeNotRecoverable();
+          tmp11 = i11.TypesErrorCodeNotRecoverable();
         case 26:
-          tmp11 = i10.TypesErrorCodeUnsupported();
+          tmp11 = i11.TypesErrorCodeUnsupported();
         case 27:
-          tmp11 = i10.TypesErrorCodeNoTty();
+          tmp11 = i11.TypesErrorCodeNoTty();
         case 28:
-          tmp11 = i10.TypesErrorCodeNoSuchDevice();
+          tmp11 = i11.TypesErrorCodeNoSuchDevice();
         case 29:
-          tmp11 = i10.TypesErrorCodeOverflow();
+          tmp11 = i11.TypesErrorCodeOverflow();
         case 30:
-          tmp11 = i10.TypesErrorCodeNotPermitted();
+          tmp11 = i11.TypesErrorCodeNotPermitted();
         case 31:
-          tmp11 = i10.TypesErrorCodePipe();
+          tmp11 = i11.TypesErrorCodePipe();
         case 32:
-          tmp11 = i10.TypesErrorCodeReadOnly();
+          tmp11 = i11.TypesErrorCodeReadOnly();
         case 33:
-          tmp11 = i10.TypesErrorCodeInvalidSeek();
+          tmp11 = i11.TypesErrorCodeInvalidSeek();
         case 34:
-          tmp11 = i10.TypesErrorCodeTextFileBusy();
+          tmp11 = i11.TypesErrorCodeTextFileBusy();
         case 35:
-          tmp11 = i10.TypesErrorCodeCrossDevice();
+          tmp11 = i11.TypesErrorCodeCrossDevice();
         case 36:
           final tmp7 = i0.memory.loadUint8(tmp2.toIntUnsigned(), offset: 8);
           final i0.Option<String> tmp10;
@@ -5519,7 +5973,7 @@ final class _Imported$9 implements i10.Types {
             tmp10 = .none;
           }
 
-          tmp11 = i10.TypesErrorCodeOther(tmp10);
+          tmp11 = i11.TypesErrorCodeOther(tmp10);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -5528,9 +5982,9 @@ final class _Imported$9 implements i10.Types {
       tmp12 = .error(tmp11);
     } else {
       final tmp4 = i0.memory.loadInt32(tmp2.toIntUnsigned(), offset: 4);
-      final tmp5 = i0.Owned<i10.TypesDescriptor>(
+      final tmp5 = i0.Owned<i11.TypesDescriptor>(
         tmp4.toIntUnsigned(),
-        _drop$58,
+        _drop$67,
       );
       tmp12 = .ok(tmp5);
     }
@@ -5541,15 +5995,15 @@ final class _Imported$9 implements i10.Types {
   }
 
   @override
-  Future<i0.Result<String, i10.TypesErrorCode>> methodDescriptorReadlinkAt({
-    required i0.Borrowed<i10.TypesDescriptor> self,
+  Future<i0.Result<String, i11.TypesErrorCode>> methodDescriptorReadlinkAt({
+    required i0.Borrowed<i11.TypesDescriptor> self,
     required String path,
   }) async {
     final tmp0 = i0.AllocatedString.allocateUtf16(path);
     var tmp1 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
     await i0
         .createSubtask(
-          _import101(
+          _import110(
             i2.WasmI32.fromInt(self.handle),
             tmp0.ptr,
             tmp0.packedLength,
@@ -5558,83 +6012,83 @@ final class _Imported$9 implements i10.Types {
         )
         .completion;
     final tmp2 = i0.memory.loadUint8(tmp1.toIntUnsigned(), offset: 0);
-    final i0.Result<String, i10.TypesErrorCode> tmp11;
+    final i0.Result<String, i11.TypesErrorCode> tmp11;
     if (tmp2.toBool()) {
       final tmp5 = i0.memory.loadUint8(tmp1.toIntUnsigned(), offset: 4);
-      final i10.TypesErrorCode tmp10;
+      final i11.TypesErrorCode tmp10;
       switch (tmp5.toIntUnsigned()) {
         case 0:
-          tmp10 = i10.TypesErrorCodeAccess();
+          tmp10 = i11.TypesErrorCodeAccess();
         case 1:
-          tmp10 = i10.TypesErrorCodeAlready();
+          tmp10 = i11.TypesErrorCodeAlready();
         case 2:
-          tmp10 = i10.TypesErrorCodeBadDescriptor();
+          tmp10 = i11.TypesErrorCodeBadDescriptor();
         case 3:
-          tmp10 = i10.TypesErrorCodeBusy();
+          tmp10 = i11.TypesErrorCodeBusy();
         case 4:
-          tmp10 = i10.TypesErrorCodeDeadlock();
+          tmp10 = i11.TypesErrorCodeDeadlock();
         case 5:
-          tmp10 = i10.TypesErrorCodeQuota();
+          tmp10 = i11.TypesErrorCodeQuota();
         case 6:
-          tmp10 = i10.TypesErrorCodeExist();
+          tmp10 = i11.TypesErrorCodeExist();
         case 7:
-          tmp10 = i10.TypesErrorCodeFileTooLarge();
+          tmp10 = i11.TypesErrorCodeFileTooLarge();
         case 8:
-          tmp10 = i10.TypesErrorCodeIllegalByteSequence();
+          tmp10 = i11.TypesErrorCodeIllegalByteSequence();
         case 9:
-          tmp10 = i10.TypesErrorCodeInProgress();
+          tmp10 = i11.TypesErrorCodeInProgress();
         case 10:
-          tmp10 = i10.TypesErrorCodeInterrupted();
+          tmp10 = i11.TypesErrorCodeInterrupted();
         case 11:
-          tmp10 = i10.TypesErrorCodeInvalid();
+          tmp10 = i11.TypesErrorCodeInvalid();
         case 12:
-          tmp10 = i10.TypesErrorCodeIo();
+          tmp10 = i11.TypesErrorCodeIo();
         case 13:
-          tmp10 = i10.TypesErrorCodeIsDirectory();
+          tmp10 = i11.TypesErrorCodeIsDirectory();
         case 14:
-          tmp10 = i10.TypesErrorCodeLoop();
+          tmp10 = i11.TypesErrorCodeLoop();
         case 15:
-          tmp10 = i10.TypesErrorCodeTooManyLinks();
+          tmp10 = i11.TypesErrorCodeTooManyLinks();
         case 16:
-          tmp10 = i10.TypesErrorCodeMessageSize();
+          tmp10 = i11.TypesErrorCodeMessageSize();
         case 17:
-          tmp10 = i10.TypesErrorCodeNameTooLong();
+          tmp10 = i11.TypesErrorCodeNameTooLong();
         case 18:
-          tmp10 = i10.TypesErrorCodeNoDevice();
+          tmp10 = i11.TypesErrorCodeNoDevice();
         case 19:
-          tmp10 = i10.TypesErrorCodeNoEntry();
+          tmp10 = i11.TypesErrorCodeNoEntry();
         case 20:
-          tmp10 = i10.TypesErrorCodeNoLock();
+          tmp10 = i11.TypesErrorCodeNoLock();
         case 21:
-          tmp10 = i10.TypesErrorCodeInsufficientMemory();
+          tmp10 = i11.TypesErrorCodeInsufficientMemory();
         case 22:
-          tmp10 = i10.TypesErrorCodeInsufficientSpace();
+          tmp10 = i11.TypesErrorCodeInsufficientSpace();
         case 23:
-          tmp10 = i10.TypesErrorCodeNotDirectory();
+          tmp10 = i11.TypesErrorCodeNotDirectory();
         case 24:
-          tmp10 = i10.TypesErrorCodeNotEmpty();
+          tmp10 = i11.TypesErrorCodeNotEmpty();
         case 25:
-          tmp10 = i10.TypesErrorCodeNotRecoverable();
+          tmp10 = i11.TypesErrorCodeNotRecoverable();
         case 26:
-          tmp10 = i10.TypesErrorCodeUnsupported();
+          tmp10 = i11.TypesErrorCodeUnsupported();
         case 27:
-          tmp10 = i10.TypesErrorCodeNoTty();
+          tmp10 = i11.TypesErrorCodeNoTty();
         case 28:
-          tmp10 = i10.TypesErrorCodeNoSuchDevice();
+          tmp10 = i11.TypesErrorCodeNoSuchDevice();
         case 29:
-          tmp10 = i10.TypesErrorCodeOverflow();
+          tmp10 = i11.TypesErrorCodeOverflow();
         case 30:
-          tmp10 = i10.TypesErrorCodeNotPermitted();
+          tmp10 = i11.TypesErrorCodeNotPermitted();
         case 31:
-          tmp10 = i10.TypesErrorCodePipe();
+          tmp10 = i11.TypesErrorCodePipe();
         case 32:
-          tmp10 = i10.TypesErrorCodeReadOnly();
+          tmp10 = i11.TypesErrorCodeReadOnly();
         case 33:
-          tmp10 = i10.TypesErrorCodeInvalidSeek();
+          tmp10 = i11.TypesErrorCodeInvalidSeek();
         case 34:
-          tmp10 = i10.TypesErrorCodeTextFileBusy();
+          tmp10 = i11.TypesErrorCodeTextFileBusy();
         case 35:
-          tmp10 = i10.TypesErrorCodeCrossDevice();
+          tmp10 = i11.TypesErrorCodeCrossDevice();
         case 36:
           final tmp6 = i0.memory.loadUint8(tmp1.toIntUnsigned(), offset: 8);
           final i0.Option<String> tmp9;
@@ -5647,7 +6101,7 @@ final class _Imported$9 implements i10.Types {
             tmp9 = .none;
           }
 
-          tmp10 = i10.TypesErrorCodeOther(tmp9);
+          tmp10 = i11.TypesErrorCodeOther(tmp9);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -5666,16 +6120,16 @@ final class _Imported$9 implements i10.Types {
   }
 
   @override
-  Future<i0.Result<void, i10.TypesErrorCode>>
+  Future<i0.Result<void, i11.TypesErrorCode>>
   methodDescriptorRemoveDirectoryAt({
-    required i0.Borrowed<i10.TypesDescriptor> self,
+    required i0.Borrowed<i11.TypesDescriptor> self,
     required String path,
   }) async {
     final tmp0 = i0.AllocatedString.allocateUtf16(path);
     var tmp1 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
     await i0
         .createSubtask(
-          _import102(
+          _import111(
             i2.WasmI32.fromInt(self.handle),
             tmp0.ptr,
             tmp0.packedLength,
@@ -5684,83 +6138,83 @@ final class _Imported$9 implements i10.Types {
         )
         .completion;
     final tmp2 = i0.memory.loadUint8(tmp1.toIntUnsigned(), offset: 0);
-    final i0.Result<void, i10.TypesErrorCode> tmp9;
+    final i0.Result<void, i11.TypesErrorCode> tmp9;
     if (tmp2.toBool()) {
       final tmp3 = i0.memory.loadUint8(tmp1.toIntUnsigned(), offset: 4);
-      final i10.TypesErrorCode tmp8;
+      final i11.TypesErrorCode tmp8;
       switch (tmp3.toIntUnsigned()) {
         case 0:
-          tmp8 = i10.TypesErrorCodeAccess();
+          tmp8 = i11.TypesErrorCodeAccess();
         case 1:
-          tmp8 = i10.TypesErrorCodeAlready();
+          tmp8 = i11.TypesErrorCodeAlready();
         case 2:
-          tmp8 = i10.TypesErrorCodeBadDescriptor();
+          tmp8 = i11.TypesErrorCodeBadDescriptor();
         case 3:
-          tmp8 = i10.TypesErrorCodeBusy();
+          tmp8 = i11.TypesErrorCodeBusy();
         case 4:
-          tmp8 = i10.TypesErrorCodeDeadlock();
+          tmp8 = i11.TypesErrorCodeDeadlock();
         case 5:
-          tmp8 = i10.TypesErrorCodeQuota();
+          tmp8 = i11.TypesErrorCodeQuota();
         case 6:
-          tmp8 = i10.TypesErrorCodeExist();
+          tmp8 = i11.TypesErrorCodeExist();
         case 7:
-          tmp8 = i10.TypesErrorCodeFileTooLarge();
+          tmp8 = i11.TypesErrorCodeFileTooLarge();
         case 8:
-          tmp8 = i10.TypesErrorCodeIllegalByteSequence();
+          tmp8 = i11.TypesErrorCodeIllegalByteSequence();
         case 9:
-          tmp8 = i10.TypesErrorCodeInProgress();
+          tmp8 = i11.TypesErrorCodeInProgress();
         case 10:
-          tmp8 = i10.TypesErrorCodeInterrupted();
+          tmp8 = i11.TypesErrorCodeInterrupted();
         case 11:
-          tmp8 = i10.TypesErrorCodeInvalid();
+          tmp8 = i11.TypesErrorCodeInvalid();
         case 12:
-          tmp8 = i10.TypesErrorCodeIo();
+          tmp8 = i11.TypesErrorCodeIo();
         case 13:
-          tmp8 = i10.TypesErrorCodeIsDirectory();
+          tmp8 = i11.TypesErrorCodeIsDirectory();
         case 14:
-          tmp8 = i10.TypesErrorCodeLoop();
+          tmp8 = i11.TypesErrorCodeLoop();
         case 15:
-          tmp8 = i10.TypesErrorCodeTooManyLinks();
+          tmp8 = i11.TypesErrorCodeTooManyLinks();
         case 16:
-          tmp8 = i10.TypesErrorCodeMessageSize();
+          tmp8 = i11.TypesErrorCodeMessageSize();
         case 17:
-          tmp8 = i10.TypesErrorCodeNameTooLong();
+          tmp8 = i11.TypesErrorCodeNameTooLong();
         case 18:
-          tmp8 = i10.TypesErrorCodeNoDevice();
+          tmp8 = i11.TypesErrorCodeNoDevice();
         case 19:
-          tmp8 = i10.TypesErrorCodeNoEntry();
+          tmp8 = i11.TypesErrorCodeNoEntry();
         case 20:
-          tmp8 = i10.TypesErrorCodeNoLock();
+          tmp8 = i11.TypesErrorCodeNoLock();
         case 21:
-          tmp8 = i10.TypesErrorCodeInsufficientMemory();
+          tmp8 = i11.TypesErrorCodeInsufficientMemory();
         case 22:
-          tmp8 = i10.TypesErrorCodeInsufficientSpace();
+          tmp8 = i11.TypesErrorCodeInsufficientSpace();
         case 23:
-          tmp8 = i10.TypesErrorCodeNotDirectory();
+          tmp8 = i11.TypesErrorCodeNotDirectory();
         case 24:
-          tmp8 = i10.TypesErrorCodeNotEmpty();
+          tmp8 = i11.TypesErrorCodeNotEmpty();
         case 25:
-          tmp8 = i10.TypesErrorCodeNotRecoverable();
+          tmp8 = i11.TypesErrorCodeNotRecoverable();
         case 26:
-          tmp8 = i10.TypesErrorCodeUnsupported();
+          tmp8 = i11.TypesErrorCodeUnsupported();
         case 27:
-          tmp8 = i10.TypesErrorCodeNoTty();
+          tmp8 = i11.TypesErrorCodeNoTty();
         case 28:
-          tmp8 = i10.TypesErrorCodeNoSuchDevice();
+          tmp8 = i11.TypesErrorCodeNoSuchDevice();
         case 29:
-          tmp8 = i10.TypesErrorCodeOverflow();
+          tmp8 = i11.TypesErrorCodeOverflow();
         case 30:
-          tmp8 = i10.TypesErrorCodeNotPermitted();
+          tmp8 = i11.TypesErrorCodeNotPermitted();
         case 31:
-          tmp8 = i10.TypesErrorCodePipe();
+          tmp8 = i11.TypesErrorCodePipe();
         case 32:
-          tmp8 = i10.TypesErrorCodeReadOnly();
+          tmp8 = i11.TypesErrorCodeReadOnly();
         case 33:
-          tmp8 = i10.TypesErrorCodeInvalidSeek();
+          tmp8 = i11.TypesErrorCodeInvalidSeek();
         case 34:
-          tmp8 = i10.TypesErrorCodeTextFileBusy();
+          tmp8 = i11.TypesErrorCodeTextFileBusy();
         case 35:
-          tmp8 = i10.TypesErrorCodeCrossDevice();
+          tmp8 = i11.TypesErrorCodeCrossDevice();
         case 36:
           final tmp4 = i0.memory.loadUint8(tmp1.toIntUnsigned(), offset: 8);
           final i0.Option<String> tmp7;
@@ -5773,7 +6227,7 @@ final class _Imported$9 implements i10.Types {
             tmp7 = .none;
           }
 
-          tmp8 = i10.TypesErrorCodeOther(tmp7);
+          tmp8 = i11.TypesErrorCodeOther(tmp7);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -5789,10 +6243,10 @@ final class _Imported$9 implements i10.Types {
   }
 
   @override
-  Future<i0.Result<void, i10.TypesErrorCode>> methodDescriptorRenameAt({
-    required i0.Borrowed<i10.TypesDescriptor> self,
+  Future<i0.Result<void, i11.TypesErrorCode>> methodDescriptorRenameAt({
+    required i0.Borrowed<i11.TypesDescriptor> self,
     required String oldPath,
-    required i0.Borrowed<i10.TypesDescriptor> newDescriptor,
+    required i0.Borrowed<i11.TypesDescriptor> newDescriptor,
     required String newPath,
   }) async {
     final tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(24));
@@ -5829,85 +6283,85 @@ final class _Imported$9 implements i10.Types {
       offset: 0,
     );
     var tmp3 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    await i0.createSubtask(_import103(tmp0, tmp3)).completion;
+    await i0.createSubtask(_import112(tmp0, tmp3)).completion;
     final tmp4 = i0.memory.loadUint8(tmp3.toIntUnsigned(), offset: 0);
-    final i0.Result<void, i10.TypesErrorCode> tmp11;
+    final i0.Result<void, i11.TypesErrorCode> tmp11;
     if (tmp4.toBool()) {
       final tmp5 = i0.memory.loadUint8(tmp3.toIntUnsigned(), offset: 4);
-      final i10.TypesErrorCode tmp10;
+      final i11.TypesErrorCode tmp10;
       switch (tmp5.toIntUnsigned()) {
         case 0:
-          tmp10 = i10.TypesErrorCodeAccess();
+          tmp10 = i11.TypesErrorCodeAccess();
         case 1:
-          tmp10 = i10.TypesErrorCodeAlready();
+          tmp10 = i11.TypesErrorCodeAlready();
         case 2:
-          tmp10 = i10.TypesErrorCodeBadDescriptor();
+          tmp10 = i11.TypesErrorCodeBadDescriptor();
         case 3:
-          tmp10 = i10.TypesErrorCodeBusy();
+          tmp10 = i11.TypesErrorCodeBusy();
         case 4:
-          tmp10 = i10.TypesErrorCodeDeadlock();
+          tmp10 = i11.TypesErrorCodeDeadlock();
         case 5:
-          tmp10 = i10.TypesErrorCodeQuota();
+          tmp10 = i11.TypesErrorCodeQuota();
         case 6:
-          tmp10 = i10.TypesErrorCodeExist();
+          tmp10 = i11.TypesErrorCodeExist();
         case 7:
-          tmp10 = i10.TypesErrorCodeFileTooLarge();
+          tmp10 = i11.TypesErrorCodeFileTooLarge();
         case 8:
-          tmp10 = i10.TypesErrorCodeIllegalByteSequence();
+          tmp10 = i11.TypesErrorCodeIllegalByteSequence();
         case 9:
-          tmp10 = i10.TypesErrorCodeInProgress();
+          tmp10 = i11.TypesErrorCodeInProgress();
         case 10:
-          tmp10 = i10.TypesErrorCodeInterrupted();
+          tmp10 = i11.TypesErrorCodeInterrupted();
         case 11:
-          tmp10 = i10.TypesErrorCodeInvalid();
+          tmp10 = i11.TypesErrorCodeInvalid();
         case 12:
-          tmp10 = i10.TypesErrorCodeIo();
+          tmp10 = i11.TypesErrorCodeIo();
         case 13:
-          tmp10 = i10.TypesErrorCodeIsDirectory();
+          tmp10 = i11.TypesErrorCodeIsDirectory();
         case 14:
-          tmp10 = i10.TypesErrorCodeLoop();
+          tmp10 = i11.TypesErrorCodeLoop();
         case 15:
-          tmp10 = i10.TypesErrorCodeTooManyLinks();
+          tmp10 = i11.TypesErrorCodeTooManyLinks();
         case 16:
-          tmp10 = i10.TypesErrorCodeMessageSize();
+          tmp10 = i11.TypesErrorCodeMessageSize();
         case 17:
-          tmp10 = i10.TypesErrorCodeNameTooLong();
+          tmp10 = i11.TypesErrorCodeNameTooLong();
         case 18:
-          tmp10 = i10.TypesErrorCodeNoDevice();
+          tmp10 = i11.TypesErrorCodeNoDevice();
         case 19:
-          tmp10 = i10.TypesErrorCodeNoEntry();
+          tmp10 = i11.TypesErrorCodeNoEntry();
         case 20:
-          tmp10 = i10.TypesErrorCodeNoLock();
+          tmp10 = i11.TypesErrorCodeNoLock();
         case 21:
-          tmp10 = i10.TypesErrorCodeInsufficientMemory();
+          tmp10 = i11.TypesErrorCodeInsufficientMemory();
         case 22:
-          tmp10 = i10.TypesErrorCodeInsufficientSpace();
+          tmp10 = i11.TypesErrorCodeInsufficientSpace();
         case 23:
-          tmp10 = i10.TypesErrorCodeNotDirectory();
+          tmp10 = i11.TypesErrorCodeNotDirectory();
         case 24:
-          tmp10 = i10.TypesErrorCodeNotEmpty();
+          tmp10 = i11.TypesErrorCodeNotEmpty();
         case 25:
-          tmp10 = i10.TypesErrorCodeNotRecoverable();
+          tmp10 = i11.TypesErrorCodeNotRecoverable();
         case 26:
-          tmp10 = i10.TypesErrorCodeUnsupported();
+          tmp10 = i11.TypesErrorCodeUnsupported();
         case 27:
-          tmp10 = i10.TypesErrorCodeNoTty();
+          tmp10 = i11.TypesErrorCodeNoTty();
         case 28:
-          tmp10 = i10.TypesErrorCodeNoSuchDevice();
+          tmp10 = i11.TypesErrorCodeNoSuchDevice();
         case 29:
-          tmp10 = i10.TypesErrorCodeOverflow();
+          tmp10 = i11.TypesErrorCodeOverflow();
         case 30:
-          tmp10 = i10.TypesErrorCodeNotPermitted();
+          tmp10 = i11.TypesErrorCodeNotPermitted();
         case 31:
-          tmp10 = i10.TypesErrorCodePipe();
+          tmp10 = i11.TypesErrorCodePipe();
         case 32:
-          tmp10 = i10.TypesErrorCodeReadOnly();
+          tmp10 = i11.TypesErrorCodeReadOnly();
         case 33:
-          tmp10 = i10.TypesErrorCodeInvalidSeek();
+          tmp10 = i11.TypesErrorCodeInvalidSeek();
         case 34:
-          tmp10 = i10.TypesErrorCodeTextFileBusy();
+          tmp10 = i11.TypesErrorCodeTextFileBusy();
         case 35:
-          tmp10 = i10.TypesErrorCodeCrossDevice();
+          tmp10 = i11.TypesErrorCodeCrossDevice();
         case 36:
           final tmp6 = i0.memory.loadUint8(tmp3.toIntUnsigned(), offset: 8);
           final i0.Option<String> tmp9;
@@ -5920,7 +6374,7 @@ final class _Imported$9 implements i10.Types {
             tmp9 = .none;
           }
 
-          tmp10 = i10.TypesErrorCodeOther(tmp9);
+          tmp10 = i11.TypesErrorCodeOther(tmp9);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -5937,8 +6391,8 @@ final class _Imported$9 implements i10.Types {
   }
 
   @override
-  Future<i0.Result<void, i10.TypesErrorCode>> methodDescriptorSymlinkAt({
-    required i0.Borrowed<i10.TypesDescriptor> self,
+  Future<i0.Result<void, i11.TypesErrorCode>> methodDescriptorSymlinkAt({
+    required i0.Borrowed<i11.TypesDescriptor> self,
     required String oldPath,
     required String newPath,
   }) async {
@@ -5971,85 +6425,85 @@ final class _Imported$9 implements i10.Types {
       offset: 0,
     );
     var tmp3 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    await i0.createSubtask(_import104(tmp0, tmp3)).completion;
+    await i0.createSubtask(_import113(tmp0, tmp3)).completion;
     final tmp4 = i0.memory.loadUint8(tmp3.toIntUnsigned(), offset: 0);
-    final i0.Result<void, i10.TypesErrorCode> tmp11;
+    final i0.Result<void, i11.TypesErrorCode> tmp11;
     if (tmp4.toBool()) {
       final tmp5 = i0.memory.loadUint8(tmp3.toIntUnsigned(), offset: 4);
-      final i10.TypesErrorCode tmp10;
+      final i11.TypesErrorCode tmp10;
       switch (tmp5.toIntUnsigned()) {
         case 0:
-          tmp10 = i10.TypesErrorCodeAccess();
+          tmp10 = i11.TypesErrorCodeAccess();
         case 1:
-          tmp10 = i10.TypesErrorCodeAlready();
+          tmp10 = i11.TypesErrorCodeAlready();
         case 2:
-          tmp10 = i10.TypesErrorCodeBadDescriptor();
+          tmp10 = i11.TypesErrorCodeBadDescriptor();
         case 3:
-          tmp10 = i10.TypesErrorCodeBusy();
+          tmp10 = i11.TypesErrorCodeBusy();
         case 4:
-          tmp10 = i10.TypesErrorCodeDeadlock();
+          tmp10 = i11.TypesErrorCodeDeadlock();
         case 5:
-          tmp10 = i10.TypesErrorCodeQuota();
+          tmp10 = i11.TypesErrorCodeQuota();
         case 6:
-          tmp10 = i10.TypesErrorCodeExist();
+          tmp10 = i11.TypesErrorCodeExist();
         case 7:
-          tmp10 = i10.TypesErrorCodeFileTooLarge();
+          tmp10 = i11.TypesErrorCodeFileTooLarge();
         case 8:
-          tmp10 = i10.TypesErrorCodeIllegalByteSequence();
+          tmp10 = i11.TypesErrorCodeIllegalByteSequence();
         case 9:
-          tmp10 = i10.TypesErrorCodeInProgress();
+          tmp10 = i11.TypesErrorCodeInProgress();
         case 10:
-          tmp10 = i10.TypesErrorCodeInterrupted();
+          tmp10 = i11.TypesErrorCodeInterrupted();
         case 11:
-          tmp10 = i10.TypesErrorCodeInvalid();
+          tmp10 = i11.TypesErrorCodeInvalid();
         case 12:
-          tmp10 = i10.TypesErrorCodeIo();
+          tmp10 = i11.TypesErrorCodeIo();
         case 13:
-          tmp10 = i10.TypesErrorCodeIsDirectory();
+          tmp10 = i11.TypesErrorCodeIsDirectory();
         case 14:
-          tmp10 = i10.TypesErrorCodeLoop();
+          tmp10 = i11.TypesErrorCodeLoop();
         case 15:
-          tmp10 = i10.TypesErrorCodeTooManyLinks();
+          tmp10 = i11.TypesErrorCodeTooManyLinks();
         case 16:
-          tmp10 = i10.TypesErrorCodeMessageSize();
+          tmp10 = i11.TypesErrorCodeMessageSize();
         case 17:
-          tmp10 = i10.TypesErrorCodeNameTooLong();
+          tmp10 = i11.TypesErrorCodeNameTooLong();
         case 18:
-          tmp10 = i10.TypesErrorCodeNoDevice();
+          tmp10 = i11.TypesErrorCodeNoDevice();
         case 19:
-          tmp10 = i10.TypesErrorCodeNoEntry();
+          tmp10 = i11.TypesErrorCodeNoEntry();
         case 20:
-          tmp10 = i10.TypesErrorCodeNoLock();
+          tmp10 = i11.TypesErrorCodeNoLock();
         case 21:
-          tmp10 = i10.TypesErrorCodeInsufficientMemory();
+          tmp10 = i11.TypesErrorCodeInsufficientMemory();
         case 22:
-          tmp10 = i10.TypesErrorCodeInsufficientSpace();
+          tmp10 = i11.TypesErrorCodeInsufficientSpace();
         case 23:
-          tmp10 = i10.TypesErrorCodeNotDirectory();
+          tmp10 = i11.TypesErrorCodeNotDirectory();
         case 24:
-          tmp10 = i10.TypesErrorCodeNotEmpty();
+          tmp10 = i11.TypesErrorCodeNotEmpty();
         case 25:
-          tmp10 = i10.TypesErrorCodeNotRecoverable();
+          tmp10 = i11.TypesErrorCodeNotRecoverable();
         case 26:
-          tmp10 = i10.TypesErrorCodeUnsupported();
+          tmp10 = i11.TypesErrorCodeUnsupported();
         case 27:
-          tmp10 = i10.TypesErrorCodeNoTty();
+          tmp10 = i11.TypesErrorCodeNoTty();
         case 28:
-          tmp10 = i10.TypesErrorCodeNoSuchDevice();
+          tmp10 = i11.TypesErrorCodeNoSuchDevice();
         case 29:
-          tmp10 = i10.TypesErrorCodeOverflow();
+          tmp10 = i11.TypesErrorCodeOverflow();
         case 30:
-          tmp10 = i10.TypesErrorCodeNotPermitted();
+          tmp10 = i11.TypesErrorCodeNotPermitted();
         case 31:
-          tmp10 = i10.TypesErrorCodePipe();
+          tmp10 = i11.TypesErrorCodePipe();
         case 32:
-          tmp10 = i10.TypesErrorCodeReadOnly();
+          tmp10 = i11.TypesErrorCodeReadOnly();
         case 33:
-          tmp10 = i10.TypesErrorCodeInvalidSeek();
+          tmp10 = i11.TypesErrorCodeInvalidSeek();
         case 34:
-          tmp10 = i10.TypesErrorCodeTextFileBusy();
+          tmp10 = i11.TypesErrorCodeTextFileBusy();
         case 35:
-          tmp10 = i10.TypesErrorCodeCrossDevice();
+          tmp10 = i11.TypesErrorCodeCrossDevice();
         case 36:
           final tmp6 = i0.memory.loadUint8(tmp3.toIntUnsigned(), offset: 8);
           final i0.Option<String> tmp9;
@@ -6062,7 +6516,7 @@ final class _Imported$9 implements i10.Types {
             tmp9 = .none;
           }
 
-          tmp10 = i10.TypesErrorCodeOther(tmp9);
+          tmp10 = i11.TypesErrorCodeOther(tmp9);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -6079,15 +6533,15 @@ final class _Imported$9 implements i10.Types {
   }
 
   @override
-  Future<i0.Result<void, i10.TypesErrorCode>> methodDescriptorUnlinkFileAt({
-    required i0.Borrowed<i10.TypesDescriptor> self,
+  Future<i0.Result<void, i11.TypesErrorCode>> methodDescriptorUnlinkFileAt({
+    required i0.Borrowed<i11.TypesDescriptor> self,
     required String path,
   }) async {
     final tmp0 = i0.AllocatedString.allocateUtf16(path);
     var tmp1 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
     await i0
         .createSubtask(
-          _import105(
+          _import114(
             i2.WasmI32.fromInt(self.handle),
             tmp0.ptr,
             tmp0.packedLength,
@@ -6096,83 +6550,83 @@ final class _Imported$9 implements i10.Types {
         )
         .completion;
     final tmp2 = i0.memory.loadUint8(tmp1.toIntUnsigned(), offset: 0);
-    final i0.Result<void, i10.TypesErrorCode> tmp9;
+    final i0.Result<void, i11.TypesErrorCode> tmp9;
     if (tmp2.toBool()) {
       final tmp3 = i0.memory.loadUint8(tmp1.toIntUnsigned(), offset: 4);
-      final i10.TypesErrorCode tmp8;
+      final i11.TypesErrorCode tmp8;
       switch (tmp3.toIntUnsigned()) {
         case 0:
-          tmp8 = i10.TypesErrorCodeAccess();
+          tmp8 = i11.TypesErrorCodeAccess();
         case 1:
-          tmp8 = i10.TypesErrorCodeAlready();
+          tmp8 = i11.TypesErrorCodeAlready();
         case 2:
-          tmp8 = i10.TypesErrorCodeBadDescriptor();
+          tmp8 = i11.TypesErrorCodeBadDescriptor();
         case 3:
-          tmp8 = i10.TypesErrorCodeBusy();
+          tmp8 = i11.TypesErrorCodeBusy();
         case 4:
-          tmp8 = i10.TypesErrorCodeDeadlock();
+          tmp8 = i11.TypesErrorCodeDeadlock();
         case 5:
-          tmp8 = i10.TypesErrorCodeQuota();
+          tmp8 = i11.TypesErrorCodeQuota();
         case 6:
-          tmp8 = i10.TypesErrorCodeExist();
+          tmp8 = i11.TypesErrorCodeExist();
         case 7:
-          tmp8 = i10.TypesErrorCodeFileTooLarge();
+          tmp8 = i11.TypesErrorCodeFileTooLarge();
         case 8:
-          tmp8 = i10.TypesErrorCodeIllegalByteSequence();
+          tmp8 = i11.TypesErrorCodeIllegalByteSequence();
         case 9:
-          tmp8 = i10.TypesErrorCodeInProgress();
+          tmp8 = i11.TypesErrorCodeInProgress();
         case 10:
-          tmp8 = i10.TypesErrorCodeInterrupted();
+          tmp8 = i11.TypesErrorCodeInterrupted();
         case 11:
-          tmp8 = i10.TypesErrorCodeInvalid();
+          tmp8 = i11.TypesErrorCodeInvalid();
         case 12:
-          tmp8 = i10.TypesErrorCodeIo();
+          tmp8 = i11.TypesErrorCodeIo();
         case 13:
-          tmp8 = i10.TypesErrorCodeIsDirectory();
+          tmp8 = i11.TypesErrorCodeIsDirectory();
         case 14:
-          tmp8 = i10.TypesErrorCodeLoop();
+          tmp8 = i11.TypesErrorCodeLoop();
         case 15:
-          tmp8 = i10.TypesErrorCodeTooManyLinks();
+          tmp8 = i11.TypesErrorCodeTooManyLinks();
         case 16:
-          tmp8 = i10.TypesErrorCodeMessageSize();
+          tmp8 = i11.TypesErrorCodeMessageSize();
         case 17:
-          tmp8 = i10.TypesErrorCodeNameTooLong();
+          tmp8 = i11.TypesErrorCodeNameTooLong();
         case 18:
-          tmp8 = i10.TypesErrorCodeNoDevice();
+          tmp8 = i11.TypesErrorCodeNoDevice();
         case 19:
-          tmp8 = i10.TypesErrorCodeNoEntry();
+          tmp8 = i11.TypesErrorCodeNoEntry();
         case 20:
-          tmp8 = i10.TypesErrorCodeNoLock();
+          tmp8 = i11.TypesErrorCodeNoLock();
         case 21:
-          tmp8 = i10.TypesErrorCodeInsufficientMemory();
+          tmp8 = i11.TypesErrorCodeInsufficientMemory();
         case 22:
-          tmp8 = i10.TypesErrorCodeInsufficientSpace();
+          tmp8 = i11.TypesErrorCodeInsufficientSpace();
         case 23:
-          tmp8 = i10.TypesErrorCodeNotDirectory();
+          tmp8 = i11.TypesErrorCodeNotDirectory();
         case 24:
-          tmp8 = i10.TypesErrorCodeNotEmpty();
+          tmp8 = i11.TypesErrorCodeNotEmpty();
         case 25:
-          tmp8 = i10.TypesErrorCodeNotRecoverable();
+          tmp8 = i11.TypesErrorCodeNotRecoverable();
         case 26:
-          tmp8 = i10.TypesErrorCodeUnsupported();
+          tmp8 = i11.TypesErrorCodeUnsupported();
         case 27:
-          tmp8 = i10.TypesErrorCodeNoTty();
+          tmp8 = i11.TypesErrorCodeNoTty();
         case 28:
-          tmp8 = i10.TypesErrorCodeNoSuchDevice();
+          tmp8 = i11.TypesErrorCodeNoSuchDevice();
         case 29:
-          tmp8 = i10.TypesErrorCodeOverflow();
+          tmp8 = i11.TypesErrorCodeOverflow();
         case 30:
-          tmp8 = i10.TypesErrorCodeNotPermitted();
+          tmp8 = i11.TypesErrorCodeNotPermitted();
         case 31:
-          tmp8 = i10.TypesErrorCodePipe();
+          tmp8 = i11.TypesErrorCodePipe();
         case 32:
-          tmp8 = i10.TypesErrorCodeReadOnly();
+          tmp8 = i11.TypesErrorCodeReadOnly();
         case 33:
-          tmp8 = i10.TypesErrorCodeInvalidSeek();
+          tmp8 = i11.TypesErrorCodeInvalidSeek();
         case 34:
-          tmp8 = i10.TypesErrorCodeTextFileBusy();
+          tmp8 = i11.TypesErrorCodeTextFileBusy();
         case 35:
-          tmp8 = i10.TypesErrorCodeCrossDevice();
+          tmp8 = i11.TypesErrorCodeCrossDevice();
         case 36:
           final tmp4 = i0.memory.loadUint8(tmp1.toIntUnsigned(), offset: 8);
           final i0.Option<String> tmp7;
@@ -6185,7 +6639,7 @@ final class _Imported$9 implements i10.Types {
             tmp7 = .none;
           }
 
-          tmp8 = i10.TypesErrorCodeOther(tmp7);
+          tmp8 = i11.TypesErrorCodeOther(tmp7);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -6202,13 +6656,13 @@ final class _Imported$9 implements i10.Types {
 
   @override
   Future<bool> methodDescriptorIsSameObject({
-    required i0.Borrowed<i10.TypesDescriptor> self,
-    required i0.Borrowed<i10.TypesDescriptor> other,
+    required i0.Borrowed<i11.TypesDescriptor> self,
+    required i0.Borrowed<i11.TypesDescriptor> other,
   }) async {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(1), const i2.WasmI32(1));
     await i0
         .createSubtask(
-          _import106(
+          _import115(
             i2.WasmI32.fromInt(self.handle),
             i2.WasmI32.fromInt(other.handle),
             tmp0,
@@ -6221,92 +6675,92 @@ final class _Imported$9 implements i10.Types {
   }
 
   @override
-  Future<i0.Result<({int lower, int upper}), i10.TypesErrorCode>>
+  Future<i0.Result<({int lower, int upper}), i11.TypesErrorCode>>
   methodDescriptorMetadataHash({
-    required i0.Borrowed<i10.TypesDescriptor> self,
+    required i0.Borrowed<i11.TypesDescriptor> self,
   }) async {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(8), const i2.WasmI32(24));
     await i0
-        .createSubtask(_import107(i2.WasmI32.fromInt(self.handle), tmp0))
+        .createSubtask(_import116(i2.WasmI32.fromInt(self.handle), tmp0))
         .completion;
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
-    final i0.Result<({int lower, int upper}), i10.TypesErrorCode> tmp11;
+    final i0.Result<({int lower, int upper}), i11.TypesErrorCode> tmp11;
     if (tmp1.toBool()) {
       final tmp5 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 8);
-      final i10.TypesErrorCode tmp10;
+      final i11.TypesErrorCode tmp10;
       switch (tmp5.toIntUnsigned()) {
         case 0:
-          tmp10 = i10.TypesErrorCodeAccess();
+          tmp10 = i11.TypesErrorCodeAccess();
         case 1:
-          tmp10 = i10.TypesErrorCodeAlready();
+          tmp10 = i11.TypesErrorCodeAlready();
         case 2:
-          tmp10 = i10.TypesErrorCodeBadDescriptor();
+          tmp10 = i11.TypesErrorCodeBadDescriptor();
         case 3:
-          tmp10 = i10.TypesErrorCodeBusy();
+          tmp10 = i11.TypesErrorCodeBusy();
         case 4:
-          tmp10 = i10.TypesErrorCodeDeadlock();
+          tmp10 = i11.TypesErrorCodeDeadlock();
         case 5:
-          tmp10 = i10.TypesErrorCodeQuota();
+          tmp10 = i11.TypesErrorCodeQuota();
         case 6:
-          tmp10 = i10.TypesErrorCodeExist();
+          tmp10 = i11.TypesErrorCodeExist();
         case 7:
-          tmp10 = i10.TypesErrorCodeFileTooLarge();
+          tmp10 = i11.TypesErrorCodeFileTooLarge();
         case 8:
-          tmp10 = i10.TypesErrorCodeIllegalByteSequence();
+          tmp10 = i11.TypesErrorCodeIllegalByteSequence();
         case 9:
-          tmp10 = i10.TypesErrorCodeInProgress();
+          tmp10 = i11.TypesErrorCodeInProgress();
         case 10:
-          tmp10 = i10.TypesErrorCodeInterrupted();
+          tmp10 = i11.TypesErrorCodeInterrupted();
         case 11:
-          tmp10 = i10.TypesErrorCodeInvalid();
+          tmp10 = i11.TypesErrorCodeInvalid();
         case 12:
-          tmp10 = i10.TypesErrorCodeIo();
+          tmp10 = i11.TypesErrorCodeIo();
         case 13:
-          tmp10 = i10.TypesErrorCodeIsDirectory();
+          tmp10 = i11.TypesErrorCodeIsDirectory();
         case 14:
-          tmp10 = i10.TypesErrorCodeLoop();
+          tmp10 = i11.TypesErrorCodeLoop();
         case 15:
-          tmp10 = i10.TypesErrorCodeTooManyLinks();
+          tmp10 = i11.TypesErrorCodeTooManyLinks();
         case 16:
-          tmp10 = i10.TypesErrorCodeMessageSize();
+          tmp10 = i11.TypesErrorCodeMessageSize();
         case 17:
-          tmp10 = i10.TypesErrorCodeNameTooLong();
+          tmp10 = i11.TypesErrorCodeNameTooLong();
         case 18:
-          tmp10 = i10.TypesErrorCodeNoDevice();
+          tmp10 = i11.TypesErrorCodeNoDevice();
         case 19:
-          tmp10 = i10.TypesErrorCodeNoEntry();
+          tmp10 = i11.TypesErrorCodeNoEntry();
         case 20:
-          tmp10 = i10.TypesErrorCodeNoLock();
+          tmp10 = i11.TypesErrorCodeNoLock();
         case 21:
-          tmp10 = i10.TypesErrorCodeInsufficientMemory();
+          tmp10 = i11.TypesErrorCodeInsufficientMemory();
         case 22:
-          tmp10 = i10.TypesErrorCodeInsufficientSpace();
+          tmp10 = i11.TypesErrorCodeInsufficientSpace();
         case 23:
-          tmp10 = i10.TypesErrorCodeNotDirectory();
+          tmp10 = i11.TypesErrorCodeNotDirectory();
         case 24:
-          tmp10 = i10.TypesErrorCodeNotEmpty();
+          tmp10 = i11.TypesErrorCodeNotEmpty();
         case 25:
-          tmp10 = i10.TypesErrorCodeNotRecoverable();
+          tmp10 = i11.TypesErrorCodeNotRecoverable();
         case 26:
-          tmp10 = i10.TypesErrorCodeUnsupported();
+          tmp10 = i11.TypesErrorCodeUnsupported();
         case 27:
-          tmp10 = i10.TypesErrorCodeNoTty();
+          tmp10 = i11.TypesErrorCodeNoTty();
         case 28:
-          tmp10 = i10.TypesErrorCodeNoSuchDevice();
+          tmp10 = i11.TypesErrorCodeNoSuchDevice();
         case 29:
-          tmp10 = i10.TypesErrorCodeOverflow();
+          tmp10 = i11.TypesErrorCodeOverflow();
         case 30:
-          tmp10 = i10.TypesErrorCodeNotPermitted();
+          tmp10 = i11.TypesErrorCodeNotPermitted();
         case 31:
-          tmp10 = i10.TypesErrorCodePipe();
+          tmp10 = i11.TypesErrorCodePipe();
         case 32:
-          tmp10 = i10.TypesErrorCodeReadOnly();
+          tmp10 = i11.TypesErrorCodeReadOnly();
         case 33:
-          tmp10 = i10.TypesErrorCodeInvalidSeek();
+          tmp10 = i11.TypesErrorCodeInvalidSeek();
         case 34:
-          tmp10 = i10.TypesErrorCodeTextFileBusy();
+          tmp10 = i11.TypesErrorCodeTextFileBusy();
         case 35:
-          tmp10 = i10.TypesErrorCodeCrossDevice();
+          tmp10 = i11.TypesErrorCodeCrossDevice();
         case 36:
           final tmp6 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 12);
           final i0.Option<String> tmp9;
@@ -6319,7 +6773,7 @@ final class _Imported$9 implements i10.Types {
             tmp9 = .none;
           }
 
-          tmp10 = i10.TypesErrorCodeOther(tmp9);
+          tmp10 = i11.TypesErrorCodeOther(tmp9);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -6339,17 +6793,17 @@ final class _Imported$9 implements i10.Types {
   }
 
   @override
-  Future<i0.Result<({int lower, int upper}), i10.TypesErrorCode>>
+  Future<i0.Result<({int lower, int upper}), i11.TypesErrorCode>>
   methodDescriptorMetadataHashAt({
-    required i0.Borrowed<i10.TypesDescriptor> self,
-    required i10.TypesPathFlags pathFlags,
+    required i0.Borrowed<i11.TypesDescriptor> self,
+    required i11.TypesPathFlags pathFlags,
     required String path,
   }) async {
     final tmp0 = i0.AllocatedString.allocateUtf16(path);
     var tmp1 = i0.mallocAligned(const i2.WasmI32(8), const i2.WasmI32(24));
     await i0
         .createSubtask(
-          _import108(
+          _import117(
             i2.WasmI32.fromInt(self.handle),
             pathFlags.toWasmI32(),
             tmp0.ptr,
@@ -6359,83 +6813,83 @@ final class _Imported$9 implements i10.Types {
         )
         .completion;
     final tmp2 = i0.memory.loadUint8(tmp1.toIntUnsigned(), offset: 0);
-    final i0.Result<({int lower, int upper}), i10.TypesErrorCode> tmp12;
+    final i0.Result<({int lower, int upper}), i11.TypesErrorCode> tmp12;
     if (tmp2.toBool()) {
       final tmp6 = i0.memory.loadUint8(tmp1.toIntUnsigned(), offset: 8);
-      final i10.TypesErrorCode tmp11;
+      final i11.TypesErrorCode tmp11;
       switch (tmp6.toIntUnsigned()) {
         case 0:
-          tmp11 = i10.TypesErrorCodeAccess();
+          tmp11 = i11.TypesErrorCodeAccess();
         case 1:
-          tmp11 = i10.TypesErrorCodeAlready();
+          tmp11 = i11.TypesErrorCodeAlready();
         case 2:
-          tmp11 = i10.TypesErrorCodeBadDescriptor();
+          tmp11 = i11.TypesErrorCodeBadDescriptor();
         case 3:
-          tmp11 = i10.TypesErrorCodeBusy();
+          tmp11 = i11.TypesErrorCodeBusy();
         case 4:
-          tmp11 = i10.TypesErrorCodeDeadlock();
+          tmp11 = i11.TypesErrorCodeDeadlock();
         case 5:
-          tmp11 = i10.TypesErrorCodeQuota();
+          tmp11 = i11.TypesErrorCodeQuota();
         case 6:
-          tmp11 = i10.TypesErrorCodeExist();
+          tmp11 = i11.TypesErrorCodeExist();
         case 7:
-          tmp11 = i10.TypesErrorCodeFileTooLarge();
+          tmp11 = i11.TypesErrorCodeFileTooLarge();
         case 8:
-          tmp11 = i10.TypesErrorCodeIllegalByteSequence();
+          tmp11 = i11.TypesErrorCodeIllegalByteSequence();
         case 9:
-          tmp11 = i10.TypesErrorCodeInProgress();
+          tmp11 = i11.TypesErrorCodeInProgress();
         case 10:
-          tmp11 = i10.TypesErrorCodeInterrupted();
+          tmp11 = i11.TypesErrorCodeInterrupted();
         case 11:
-          tmp11 = i10.TypesErrorCodeInvalid();
+          tmp11 = i11.TypesErrorCodeInvalid();
         case 12:
-          tmp11 = i10.TypesErrorCodeIo();
+          tmp11 = i11.TypesErrorCodeIo();
         case 13:
-          tmp11 = i10.TypesErrorCodeIsDirectory();
+          tmp11 = i11.TypesErrorCodeIsDirectory();
         case 14:
-          tmp11 = i10.TypesErrorCodeLoop();
+          tmp11 = i11.TypesErrorCodeLoop();
         case 15:
-          tmp11 = i10.TypesErrorCodeTooManyLinks();
+          tmp11 = i11.TypesErrorCodeTooManyLinks();
         case 16:
-          tmp11 = i10.TypesErrorCodeMessageSize();
+          tmp11 = i11.TypesErrorCodeMessageSize();
         case 17:
-          tmp11 = i10.TypesErrorCodeNameTooLong();
+          tmp11 = i11.TypesErrorCodeNameTooLong();
         case 18:
-          tmp11 = i10.TypesErrorCodeNoDevice();
+          tmp11 = i11.TypesErrorCodeNoDevice();
         case 19:
-          tmp11 = i10.TypesErrorCodeNoEntry();
+          tmp11 = i11.TypesErrorCodeNoEntry();
         case 20:
-          tmp11 = i10.TypesErrorCodeNoLock();
+          tmp11 = i11.TypesErrorCodeNoLock();
         case 21:
-          tmp11 = i10.TypesErrorCodeInsufficientMemory();
+          tmp11 = i11.TypesErrorCodeInsufficientMemory();
         case 22:
-          tmp11 = i10.TypesErrorCodeInsufficientSpace();
+          tmp11 = i11.TypesErrorCodeInsufficientSpace();
         case 23:
-          tmp11 = i10.TypesErrorCodeNotDirectory();
+          tmp11 = i11.TypesErrorCodeNotDirectory();
         case 24:
-          tmp11 = i10.TypesErrorCodeNotEmpty();
+          tmp11 = i11.TypesErrorCodeNotEmpty();
         case 25:
-          tmp11 = i10.TypesErrorCodeNotRecoverable();
+          tmp11 = i11.TypesErrorCodeNotRecoverable();
         case 26:
-          tmp11 = i10.TypesErrorCodeUnsupported();
+          tmp11 = i11.TypesErrorCodeUnsupported();
         case 27:
-          tmp11 = i10.TypesErrorCodeNoTty();
+          tmp11 = i11.TypesErrorCodeNoTty();
         case 28:
-          tmp11 = i10.TypesErrorCodeNoSuchDevice();
+          tmp11 = i11.TypesErrorCodeNoSuchDevice();
         case 29:
-          tmp11 = i10.TypesErrorCodeOverflow();
+          tmp11 = i11.TypesErrorCodeOverflow();
         case 30:
-          tmp11 = i10.TypesErrorCodeNotPermitted();
+          tmp11 = i11.TypesErrorCodeNotPermitted();
         case 31:
-          tmp11 = i10.TypesErrorCodePipe();
+          tmp11 = i11.TypesErrorCodePipe();
         case 32:
-          tmp11 = i10.TypesErrorCodeReadOnly();
+          tmp11 = i11.TypesErrorCodeReadOnly();
         case 33:
-          tmp11 = i10.TypesErrorCodeInvalidSeek();
+          tmp11 = i11.TypesErrorCodeInvalidSeek();
         case 34:
-          tmp11 = i10.TypesErrorCodeTextFileBusy();
+          tmp11 = i11.TypesErrorCodeTextFileBusy();
         case 35:
-          tmp11 = i10.TypesErrorCodeCrossDevice();
+          tmp11 = i11.TypesErrorCodeCrossDevice();
         case 36:
           final tmp7 = i0.memory.loadUint8(tmp1.toIntUnsigned(), offset: 12);
           final i0.Option<String> tmp10;
@@ -6448,7 +6902,7 @@ final class _Imported$9 implements i10.Types {
             tmp10 = .none;
           }
 
-          tmp11 = i10.TypesErrorCodeOther(tmp10);
+          tmp11 = i11.TypesErrorCodeOther(tmp10);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -6468,22 +6922,22 @@ final class _Imported$9 implements i10.Types {
   }
 }
 
-@pragma('wasm:import', r'component._drop$73')
-external i2.WasmVoid _drop$73Raw(i2.WasmI32 handle);
+@pragma('wasm:import', r'component._drop$82')
+external i2.WasmVoid _drop$82Raw(i2.WasmI32 handle);
 
-void _drop$73(int handle) {
-  _drop$73Raw(i2.WasmI32.fromInt(handle));
+void _drop$82(int handle) {
+  _drop$82Raw(i2.WasmI32.fromInt(handle));
 }
 
-@pragma("wasm:import", r"component._import109")
-external i2.WasmVoid _import109(i2.WasmI32 p0);
+@pragma("wasm:import", r"component._import118")
+external i2.WasmVoid _import118(i2.WasmI32 p0);
 
-final class _Imported$10 implements i10.Preopens {
-  const _Imported$10();
+final class _Imported$11 implements i11.Preopens {
+  const _Imported$11();
   @override
-  List<(i0.Owned<i10.TypesDescriptor>, String)> getDirectories() {
+  List<(i0.Owned<i11.TypesDescriptor>, String)> getDirectories() {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(8));
-    _import109(tmp0);
+    _import118(tmp0);
     final tmp1 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 0);
     final tmp2 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 4);
 
@@ -6491,9 +6945,9 @@ final class _Imported$10 implements i10.Preopens {
     final tmp8 = List.generate(tmp2.toIntUnsigned(), growable: false, (i) {
       final elementPtr = i2.WasmI32.fromInt(tmp9 + i * 12);
       final tmp3 = i0.memory.loadInt32(elementPtr.toIntUnsigned(), offset: 0);
-      final tmp4 = i0.Owned<i10.TypesDescriptor>(
+      final tmp4 = i0.Owned<i11.TypesDescriptor>(
         tmp3.toIntUnsigned(),
-        _drop$73,
+        _drop$82,
       );
       final tmp5 = i0.memory.loadInt32(elementPtr.toIntUnsigned(), offset: 4);
       final tmp6 = i0.memory.loadInt32(elementPtr.toIntUnsigned(), offset: 8);
@@ -6507,35 +6961,35 @@ final class _Imported$10 implements i10.Preopens {
   }
 }
 
-@pragma('wasm:import', r'component._drop$87')
-external i2.WasmVoid _drop$87Raw(i2.WasmI32 handle);
+@pragma('wasm:import', r'component._drop$96')
+external i2.WasmVoid _drop$96Raw(i2.WasmI32 handle);
 
-void _drop$87(int handle) {
-  _drop$87Raw(i2.WasmI32.fromInt(handle));
+void _drop$96(int handle) {
+  _drop$96Raw(i2.WasmI32.fromInt(handle));
 }
 
-@pragma('wasm:import', 'component.stream93.new')
-external i2.WasmI64 _streamNew93();
-@pragma('wasm:import', 'component.stream93.read')
-external i2.WasmI32 _streamRead93(
+@pragma('wasm:import', 'component.stream102.new')
+external i2.WasmI64 _streamNew102();
+@pragma('wasm:import', 'component.stream102.read')
+external i2.WasmI32 _streamRead102(
   i2.WasmI32 stream,
   i2.WasmI32 ptr,
   i2.WasmI32 n,
 );
-@pragma('wasm:import', 'component.stream93.write')
-external i2.WasmI32 _streamWrite93(
+@pragma('wasm:import', 'component.stream102.write')
+external i2.WasmI32 _streamWrite102(
   i2.WasmI32 stream,
   i2.WasmI32 ptr,
   i2.WasmI32 n,
 );
-@pragma('wasm:import', 'component.stream93.drop-readable')
-external i2.WasmVoid _streamDropReadable93(i2.WasmI32 stream);
-@pragma('wasm:import', 'component.stream93.drop-writable')
-external i2.WasmVoid _streamDropWritable93(i2.WasmI32 stream);
+@pragma('wasm:import', 'component.stream102.drop-readable')
+external i2.WasmVoid _streamDropReadable102(i2.WasmI32 stream);
+@pragma('wasm:import', 'component.stream102.drop-writable')
+external i2.WasmVoid _streamDropWritable102(i2.WasmI32 stream);
 
-final class _Vtable93
-    implements i0.StreamVtable<List<i0.Owned<i11.TypesTcpSocket>>> {
-  const _Vtable93();
+final class _Vtable102
+    implements i0.StreamVtable<List<i0.Owned<i12.TypesTcpSocket>>> {
+  const _Vtable102();
 
   @override
   int get elementSize => 4;
@@ -6551,7 +7005,7 @@ final class _Vtable93
     for (var i = start; i < end; i++) {
       final ptr = i2.WasmI32.fromInt(address + i * 4);
       final tmp0 = i0.memory.loadInt32(ptr.toIntUnsigned(), offset: 0);
-      final tmp1 = i0.Owned<i11.TypesTcpSocket>(tmp0.toIntUnsigned(), _drop$87);
+      final tmp1 = i0.Owned<i12.TypesTcpSocket>(tmp0.toIntUnsigned(), _drop$96);
       tmp1.drop();
     }
 
@@ -6563,7 +7017,7 @@ final class _Vtable93
   }
 
   @override
-  void writeToBuffer(int address, List<i0.Owned<i11.TypesTcpSocket>> elements) {
+  void writeToBuffer(int address, List<i0.Owned<i12.TypesTcpSocket>> elements) {
     for (final (i, element) in elements.indexed) {
       final wasmAddress = i2.WasmI32.fromInt(address + i);
 
@@ -6576,30 +7030,30 @@ final class _Vtable93
   }
 
   @override
-  List<i0.Owned<i11.TypesTcpSocket>> readFromBuffer(int address, int count) {
+  List<i0.Owned<i12.TypesTcpSocket>> readFromBuffer(int address, int count) {
     return List.generate(count, (i) {
       final ptr = i2.WasmI32.fromInt(address + i * 4);
       final tmp0 = i0.memory.loadInt32(ptr.toIntUnsigned(), offset: 0);
-      final tmp1 = i0.Owned<i11.TypesTcpSocket>(tmp0.toIntUnsigned(), _drop$87);
+      final tmp1 = i0.Owned<i12.TypesTcpSocket>(tmp0.toIntUnsigned(), _drop$96);
       return tmp1;
     });
   }
 
   @override
-  int newStream() => _streamNew93().toInt();
+  int newStream() => _streamNew102().toInt();
   @override
   void dropReadable(int stream) {
-    _streamDropReadable93(i2.WasmI32.fromInt(stream));
+    _streamDropReadable102(i2.WasmI32.fromInt(stream));
   }
 
   @override
   void dropWritable(int stream) {
-    _streamDropWritable93(i2.WasmI32.fromInt(stream));
+    _streamDropWritable102(i2.WasmI32.fromInt(stream));
   }
 
   @override
   int read(int stream, int ptr, int n) {
-    return _streamRead93(
+    return _streamRead102(
       i2.WasmI32.fromInt(stream),
       i2.WasmI32.fromInt(ptr),
       i2.WasmI32.fromInt(n),
@@ -6608,7 +7062,7 @@ final class _Vtable93
 
   @override
   int write(int stream, int ptr, int n) {
-    return _streamWrite93(
+    return _streamWrite102(
       i2.WasmI32.fromInt(stream),
       i2.WasmI32.fromInt(ptr),
       i2.WasmI32.fromInt(n),
@@ -6616,27 +7070,27 @@ final class _Vtable93
   }
 }
 
-@pragma('wasm:import', 'component.stream95.new')
-external i2.WasmI64 _streamNew95();
-@pragma('wasm:import', 'component.stream95.read')
-external i2.WasmI32 _streamRead95(
+@pragma('wasm:import', 'component.stream104.new')
+external i2.WasmI64 _streamNew104();
+@pragma('wasm:import', 'component.stream104.read')
+external i2.WasmI32 _streamRead104(
   i2.WasmI32 stream,
   i2.WasmI32 ptr,
   i2.WasmI32 n,
 );
-@pragma('wasm:import', 'component.stream95.write')
-external i2.WasmI32 _streamWrite95(
+@pragma('wasm:import', 'component.stream104.write')
+external i2.WasmI32 _streamWrite104(
   i2.WasmI32 stream,
   i2.WasmI32 ptr,
   i2.WasmI32 n,
 );
-@pragma('wasm:import', 'component.stream95.drop-readable')
-external i2.WasmVoid _streamDropReadable95(i2.WasmI32 stream);
-@pragma('wasm:import', 'component.stream95.drop-writable')
-external i2.WasmVoid _streamDropWritable95(i2.WasmI32 stream);
+@pragma('wasm:import', 'component.stream104.drop-readable')
+external i2.WasmVoid _streamDropReadable104(i2.WasmI32 stream);
+@pragma('wasm:import', 'component.stream104.drop-writable')
+external i2.WasmVoid _streamDropWritable104(i2.WasmI32 stream);
 
-final class _Vtable95 implements i0.StreamVtable<i4.Uint8List> {
-  const _Vtable95();
+final class _Vtable104 implements i0.StreamVtable<i4.Uint8List> {
+  const _Vtable104();
 
   @override
   int get elementSize => 1;
@@ -6682,20 +7136,20 @@ final class _Vtable95 implements i0.StreamVtable<i4.Uint8List> {
   }
 
   @override
-  int newStream() => _streamNew95().toInt();
+  int newStream() => _streamNew104().toInt();
   @override
   void dropReadable(int stream) {
-    _streamDropReadable95(i2.WasmI32.fromInt(stream));
+    _streamDropReadable104(i2.WasmI32.fromInt(stream));
   }
 
   @override
   void dropWritable(int stream) {
-    _streamDropWritable95(i2.WasmI32.fromInt(stream));
+    _streamDropWritable104(i2.WasmI32.fromInt(stream));
   }
 
   @override
   int read(int stream, int ptr, int n) {
-    return _streamRead95(
+    return _streamRead104(
       i2.WasmI32.fromInt(stream),
       i2.WasmI32.fromInt(ptr),
       i2.WasmI32.fromInt(n),
@@ -6704,7 +7158,7 @@ final class _Vtable95 implements i0.StreamVtable<i4.Uint8List> {
 
   @override
   int write(int stream, int ptr, int n) {
-    return _streamWrite95(
+    return _streamWrite104(
       i2.WasmI32.fromInt(stream),
       i2.WasmI32.fromInt(ptr),
       i2.WasmI32.fromInt(n),
@@ -6712,27 +7166,27 @@ final class _Vtable95 implements i0.StreamVtable<i4.Uint8List> {
   }
 }
 
-@pragma('wasm:import', 'component.future96.new')
-external i2.WasmI64 _futureNew96();
-@pragma('wasm:import', 'component.future96.write')
-external i2.WasmI32 _futureWrite96(i2.WasmI32 future, i2.WasmI32 ptr);
-@pragma('wasm:import', 'component.future96.read')
-external i2.WasmI32 _futureRead96(i2.WasmI32 future, i2.WasmI32 ptr);
-@pragma('wasm:import', 'component.future96.drop-readable')
-external i2.WasmVoid _futureDropReadable96(i2.WasmI32 future);
-@pragma('wasm:import', 'component.future96.drop-writable')
-external i2.WasmVoid _futureDropWritable96(i2.WasmI32 future);
+@pragma('wasm:import', 'component.future105.new')
+external i2.WasmI64 _futureNew105();
+@pragma('wasm:import', 'component.future105.write')
+external i2.WasmI32 _futureWrite105(i2.WasmI32 future, i2.WasmI32 ptr);
+@pragma('wasm:import', 'component.future105.read')
+external i2.WasmI32 _futureRead105(i2.WasmI32 future, i2.WasmI32 ptr);
+@pragma('wasm:import', 'component.future105.drop-readable')
+external i2.WasmVoid _futureDropReadable105(i2.WasmI32 future);
+@pragma('wasm:import', 'component.future105.drop-writable')
+external i2.WasmVoid _futureDropWritable105(i2.WasmI32 future);
 
-final class _Vtable96
-    implements i0.FutureVtable<i0.Result<void, i11.TypesErrorCode>> {
-  const _Vtable96();
+final class _Vtable105
+    implements i0.FutureVtable<i0.Result<void, i12.TypesErrorCode>> {
+  const _Vtable105();
 
   @override
-  int newFuture() => _futureNew96().toInt();
+  int newFuture() => _futureNew105().toInt();
 
   @override
   int read(int future, int buffer) {
-    return _futureRead96(
+    return _futureRead105(
       i2.WasmI32.fromInt(future),
       i2.WasmI32.fromInt(buffer),
     ).toIntUnsigned();
@@ -6740,7 +7194,7 @@ final class _Vtable96
 
   @override
   int write(int future, int buffer) {
-    return _futureWrite96(
+    return _futureWrite105(
       i2.WasmI32.fromInt(future),
       i2.WasmI32.fromInt(buffer),
     ).toIntUnsigned();
@@ -6748,12 +7202,12 @@ final class _Vtable96
 
   @override
   void dropRead(int future) {
-    _futureDropReadable96(i2.WasmI32.fromInt(future));
+    _futureDropReadable105(i2.WasmI32.fromInt(future));
   }
 
   @override
   void dropWrite(int future) {
-    _futureDropWritable96(i2.WasmI32.fromInt(future));
+    _futureDropWritable105(i2.WasmI32.fromInt(future));
   }
 
   @override
@@ -6828,7 +7282,7 @@ final class _Vtable96
   }
 
   @override
-  void store(int address, i0.Result<void, i11.TypesErrorCode> value) {
+  void store(int address, i0.Result<void, i12.TypesErrorCode> value) {
     final wasmAddress = i2.WasmI32.fromInt(address);
 
     switch (value) {
@@ -6846,105 +7300,105 @@ final class _Vtable96
           offset: 0,
         );
         switch (value) {
-          case i11.TypesErrorCodeAccessDenied():
+          case i12.TypesErrorCodeAccessDenied():
             i0.memory.storeInt8(
               wasmAddress.toIntUnsigned(),
               const i2.WasmI32(0),
               offset: 4,
             );
 
-          case i11.TypesErrorCodeNotSupported():
+          case i12.TypesErrorCodeNotSupported():
             i0.memory.storeInt8(
               wasmAddress.toIntUnsigned(),
               const i2.WasmI32(1),
               offset: 4,
             );
 
-          case i11.TypesErrorCodeInvalidArgument():
+          case i12.TypesErrorCodeInvalidArgument():
             i0.memory.storeInt8(
               wasmAddress.toIntUnsigned(),
               const i2.WasmI32(2),
               offset: 4,
             );
 
-          case i11.TypesErrorCodeOutOfMemory():
+          case i12.TypesErrorCodeOutOfMemory():
             i0.memory.storeInt8(
               wasmAddress.toIntUnsigned(),
               const i2.WasmI32(3),
               offset: 4,
             );
 
-          case i11.TypesErrorCodeTimeout():
+          case i12.TypesErrorCodeTimeout():
             i0.memory.storeInt8(
               wasmAddress.toIntUnsigned(),
               const i2.WasmI32(4),
               offset: 4,
             );
 
-          case i11.TypesErrorCodeInvalidState():
+          case i12.TypesErrorCodeInvalidState():
             i0.memory.storeInt8(
               wasmAddress.toIntUnsigned(),
               const i2.WasmI32(5),
               offset: 4,
             );
 
-          case i11.TypesErrorCodeAddressNotBindable():
+          case i12.TypesErrorCodeAddressNotBindable():
             i0.memory.storeInt8(
               wasmAddress.toIntUnsigned(),
               const i2.WasmI32(6),
               offset: 4,
             );
 
-          case i11.TypesErrorCodeAddressInUse():
+          case i12.TypesErrorCodeAddressInUse():
             i0.memory.storeInt8(
               wasmAddress.toIntUnsigned(),
               const i2.WasmI32(7),
               offset: 4,
             );
 
-          case i11.TypesErrorCodeRemoteUnreachable():
+          case i12.TypesErrorCodeRemoteUnreachable():
             i0.memory.storeInt8(
               wasmAddress.toIntUnsigned(),
               const i2.WasmI32(8),
               offset: 4,
             );
 
-          case i11.TypesErrorCodeConnectionRefused():
+          case i12.TypesErrorCodeConnectionRefused():
             i0.memory.storeInt8(
               wasmAddress.toIntUnsigned(),
               const i2.WasmI32(9),
               offset: 4,
             );
 
-          case i11.TypesErrorCodeConnectionBroken():
+          case i12.TypesErrorCodeConnectionBroken():
             i0.memory.storeInt8(
               wasmAddress.toIntUnsigned(),
               const i2.WasmI32(10),
               offset: 4,
             );
 
-          case i11.TypesErrorCodeConnectionReset():
+          case i12.TypesErrorCodeConnectionReset():
             i0.memory.storeInt8(
               wasmAddress.toIntUnsigned(),
               const i2.WasmI32(11),
               offset: 4,
             );
 
-          case i11.TypesErrorCodeConnectionAborted():
+          case i12.TypesErrorCodeConnectionAborted():
             i0.memory.storeInt8(
               wasmAddress.toIntUnsigned(),
               const i2.WasmI32(12),
               offset: 4,
             );
 
-          case i11.TypesErrorCodeDatagramTooLarge():
+          case i12.TypesErrorCodeDatagramTooLarge():
             i0.memory.storeInt8(
               wasmAddress.toIntUnsigned(),
               const i2.WasmI32(13),
               offset: 4,
             );
 
-          case i11.TypesErrorCodeOther(payload: final value):
+          case i12.TypesErrorCodeOther(payload: final value):
             i0.memory.storeInt8(
               wasmAddress.toIntUnsigned(),
               const i2.WasmI32(14),
@@ -6981,43 +7435,43 @@ final class _Vtable96
   }
 
   @override
-  i0.Result<void, i11.TypesErrorCode> load(int address) {
+  i0.Result<void, i12.TypesErrorCode> load(int address) {
     final wasmAddress = i2.WasmI32.fromInt(address);
 
     final tmp0 = i0.memory.loadUint8(wasmAddress.toIntUnsigned(), offset: 0);
-    final i0.Result<void, i11.TypesErrorCode> tmp7;
+    final i0.Result<void, i12.TypesErrorCode> tmp7;
     if (tmp0.toBool()) {
       final tmp1 = i0.memory.loadUint8(wasmAddress.toIntUnsigned(), offset: 4);
-      final i11.TypesErrorCode tmp6;
+      final i12.TypesErrorCode tmp6;
       switch (tmp1.toIntUnsigned()) {
         case 0:
-          tmp6 = i11.TypesErrorCodeAccessDenied();
+          tmp6 = i12.TypesErrorCodeAccessDenied();
         case 1:
-          tmp6 = i11.TypesErrorCodeNotSupported();
+          tmp6 = i12.TypesErrorCodeNotSupported();
         case 2:
-          tmp6 = i11.TypesErrorCodeInvalidArgument();
+          tmp6 = i12.TypesErrorCodeInvalidArgument();
         case 3:
-          tmp6 = i11.TypesErrorCodeOutOfMemory();
+          tmp6 = i12.TypesErrorCodeOutOfMemory();
         case 4:
-          tmp6 = i11.TypesErrorCodeTimeout();
+          tmp6 = i12.TypesErrorCodeTimeout();
         case 5:
-          tmp6 = i11.TypesErrorCodeInvalidState();
+          tmp6 = i12.TypesErrorCodeInvalidState();
         case 6:
-          tmp6 = i11.TypesErrorCodeAddressNotBindable();
+          tmp6 = i12.TypesErrorCodeAddressNotBindable();
         case 7:
-          tmp6 = i11.TypesErrorCodeAddressInUse();
+          tmp6 = i12.TypesErrorCodeAddressInUse();
         case 8:
-          tmp6 = i11.TypesErrorCodeRemoteUnreachable();
+          tmp6 = i12.TypesErrorCodeRemoteUnreachable();
         case 9:
-          tmp6 = i11.TypesErrorCodeConnectionRefused();
+          tmp6 = i12.TypesErrorCodeConnectionRefused();
         case 10:
-          tmp6 = i11.TypesErrorCodeConnectionBroken();
+          tmp6 = i12.TypesErrorCodeConnectionBroken();
         case 11:
-          tmp6 = i11.TypesErrorCodeConnectionReset();
+          tmp6 = i12.TypesErrorCodeConnectionReset();
         case 12:
-          tmp6 = i11.TypesErrorCodeConnectionAborted();
+          tmp6 = i12.TypesErrorCodeConnectionAborted();
         case 13:
-          tmp6 = i11.TypesErrorCodeDatagramTooLarge();
+          tmp6 = i12.TypesErrorCodeDatagramTooLarge();
         case 14:
           final tmp2 = i0.memory.loadUint8(
             wasmAddress.toIntUnsigned(),
@@ -7039,7 +7493,7 @@ final class _Vtable96
             tmp5 = .none;
           }
 
-          tmp6 = i11.TypesErrorCodeOther(tmp5);
+          tmp6 = i12.TypesErrorCodeOther(tmp5);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -7054,10 +7508,10 @@ final class _Vtable96
   }
 }
 
-@pragma("wasm:import", r"component._import127")
-external i2.WasmVoid _import127(i2.WasmI32 p0, i2.WasmI32 p1);
-@pragma("wasm:import", r"component._import128")
-external i2.WasmVoid _import128(
+@pragma("wasm:import", r"component._import136")
+external i2.WasmVoid _import136(i2.WasmI32 p0, i2.WasmI32 p1);
+@pragma("wasm:import", r"component._import137")
+external i2.WasmVoid _import137(
   i2.WasmI32 p0,
   i2.WasmI32 p1,
   i2.WasmI32 p2,
@@ -7073,162 +7527,162 @@ external i2.WasmVoid _import128(
   i2.WasmI32 p12,
   i2.WasmI32 p13,
 );
-@pragma("wasm:import", r"component._import129")
-external i2.WasmI32 _import129(i2.WasmI32 p0, i2.WasmI32 p1);
-@pragma("wasm:import", r"component._import130")
-external i2.WasmVoid _import130(i2.WasmI32 p0, i2.WasmI32 p1);
-@pragma("wasm:import", r"component._import131")
-external i2.WasmI32 _import131(i2.WasmI32 p0, i2.WasmI32 p1);
-@pragma("wasm:import", r"component._import132")
-external i2.WasmVoid _import132(i2.WasmI32 p0, i2.WasmI32 p1);
-@pragma("wasm:import", r"component._import133")
-external i2.WasmVoid _import133(i2.WasmI32 p0, i2.WasmI32 p1);
-@pragma("wasm:import", r"component._import134")
-external i2.WasmVoid _import134(i2.WasmI32 p0, i2.WasmI32 p1);
-@pragma("wasm:import", r"component._import135")
-external i2.WasmI32 _import135(i2.WasmI32 p0);
-@pragma("wasm:import", r"component._import136")
-external i2.WasmI32 _import136(i2.WasmI32 p0);
-@pragma("wasm:import", r"component._import137")
-external i2.WasmVoid _import137(i2.WasmI32 p0, i2.WasmI64 p1, i2.WasmI32 p2);
 @pragma("wasm:import", r"component._import138")
-external i2.WasmVoid _import138(i2.WasmI32 p0, i2.WasmI32 p1);
+external i2.WasmI32 _import138(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import139")
-external i2.WasmVoid _import139(i2.WasmI32 p0, i2.WasmI32 p1, i2.WasmI32 p2);
+external i2.WasmVoid _import139(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import140")
-external i2.WasmVoid _import140(i2.WasmI32 p0, i2.WasmI32 p1);
+external i2.WasmI32 _import140(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import141")
-external i2.WasmVoid _import141(i2.WasmI32 p0, i2.WasmI64 p1, i2.WasmI32 p2);
+external i2.WasmVoid _import141(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import142")
 external i2.WasmVoid _import142(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import143")
-external i2.WasmVoid _import143(i2.WasmI32 p0, i2.WasmI64 p1, i2.WasmI32 p2);
+external i2.WasmVoid _import143(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import144")
-external i2.WasmVoid _import144(i2.WasmI32 p0, i2.WasmI32 p1);
+external i2.WasmI32 _import144(i2.WasmI32 p0);
 @pragma("wasm:import", r"component._import145")
-external i2.WasmVoid _import145(i2.WasmI32 p0, i2.WasmI32 p1, i2.WasmI32 p2);
+external i2.WasmI32 _import145(i2.WasmI32 p0);
 @pragma("wasm:import", r"component._import146")
-external i2.WasmVoid _import146(i2.WasmI32 p0, i2.WasmI32 p1);
+external i2.WasmVoid _import146(i2.WasmI32 p0, i2.WasmI64 p1, i2.WasmI32 p2);
 @pragma("wasm:import", r"component._import147")
-external i2.WasmVoid _import147(i2.WasmI32 p0, i2.WasmI32 p1, i2.WasmI32 p2);
+external i2.WasmVoid _import147(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import148")
-external i2.WasmVoid _import148(i2.WasmI32 p0, i2.WasmI32 p1);
+external i2.WasmVoid _import148(i2.WasmI32 p0, i2.WasmI32 p1, i2.WasmI32 p2);
 @pragma("wasm:import", r"component._import149")
-external i2.WasmVoid _import149(i2.WasmI32 p0, i2.WasmI64 p1, i2.WasmI32 p2);
+external i2.WasmVoid _import149(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import150")
-external i2.WasmVoid _import150(i2.WasmI32 p0, i2.WasmI32 p1);
+external i2.WasmVoid _import150(i2.WasmI32 p0, i2.WasmI64 p1, i2.WasmI32 p2);
 @pragma("wasm:import", r"component._import151")
-external i2.WasmVoid _import151(i2.WasmI32 p0, i2.WasmI64 p1, i2.WasmI32 p2);
-
-@pragma('wasm:import', r'component._drop$88')
-external i2.WasmVoid _drop$88Raw(i2.WasmI32 handle);
-
-void _drop$88(int handle) {
-  _drop$88Raw(i2.WasmI32.fromInt(handle));
-}
-
+external i2.WasmVoid _import151(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import152")
-external i2.WasmVoid _import152(i2.WasmI32 p0, i2.WasmI32 p1);
+external i2.WasmVoid _import152(i2.WasmI32 p0, i2.WasmI64 p1, i2.WasmI32 p2);
+@pragma("wasm:import", r"component._import153")
+external i2.WasmVoid _import153(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import154")
-external i2.WasmVoid _import154(
-  i2.WasmI32 p0,
-  i2.WasmI32 p1,
-  i2.WasmI32 p2,
-  i2.WasmI32 p3,
-  i2.WasmI32 p4,
-  i2.WasmI32 p5,
-  i2.WasmI32 p6,
-  i2.WasmI32 p7,
-  i2.WasmI32 p8,
-  i2.WasmI32 p9,
-  i2.WasmI32 p10,
-  i2.WasmI32 p11,
-  i2.WasmI32 p12,
-  i2.WasmI32 p13,
-);
+external i2.WasmVoid _import154(i2.WasmI32 p0, i2.WasmI32 p1, i2.WasmI32 p2);
 @pragma("wasm:import", r"component._import155")
-external i2.WasmVoid _import155(
-  i2.WasmI32 p0,
-  i2.WasmI32 p1,
-  i2.WasmI32 p2,
-  i2.WasmI32 p3,
-  i2.WasmI32 p4,
-  i2.WasmI32 p5,
-  i2.WasmI32 p6,
-  i2.WasmI32 p7,
-  i2.WasmI32 p8,
-  i2.WasmI32 p9,
-  i2.WasmI32 p10,
-  i2.WasmI32 p11,
-  i2.WasmI32 p12,
-  i2.WasmI32 p13,
-);
+external i2.WasmVoid _import155(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import156")
-external i2.WasmVoid _import156(i2.WasmI32 p0, i2.WasmI32 p1);
+external i2.WasmVoid _import156(i2.WasmI32 p0, i2.WasmI32 p1, i2.WasmI32 p2);
 @pragma("wasm:import", r"component._import157")
-external i2.WasmI32 _import157(i2.WasmI32 p0, i2.WasmI32 p1);
+external i2.WasmVoid _import157(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import158")
-external i2.WasmI32 _import158(i2.WasmI32 p0, i2.WasmI32 p1);
+external i2.WasmVoid _import158(i2.WasmI32 p0, i2.WasmI64 p1, i2.WasmI32 p2);
 @pragma("wasm:import", r"component._import159")
 external i2.WasmVoid _import159(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import160")
-external i2.WasmVoid _import160(i2.WasmI32 p0, i2.WasmI32 p1);
-@pragma("wasm:import", r"component._import161")
-external i2.WasmI32 _import161(i2.WasmI32 p0);
-@pragma("wasm:import", r"component._import162")
-external i2.WasmVoid _import162(i2.WasmI32 p0, i2.WasmI32 p1);
-@pragma("wasm:import", r"component._import163")
-external i2.WasmVoid _import163(i2.WasmI32 p0, i2.WasmI32 p1, i2.WasmI32 p2);
-@pragma("wasm:import", r"component._import164")
-external i2.WasmVoid _import164(i2.WasmI32 p0, i2.WasmI32 p1);
-@pragma("wasm:import", r"component._import165")
-external i2.WasmVoid _import165(i2.WasmI32 p0, i2.WasmI64 p1, i2.WasmI32 p2);
-@pragma("wasm:import", r"component._import166")
-external i2.WasmVoid _import166(i2.WasmI32 p0, i2.WasmI32 p1);
-@pragma("wasm:import", r"component._import167")
-external i2.WasmVoid _import167(i2.WasmI32 p0, i2.WasmI64 p1, i2.WasmI32 p2);
+external i2.WasmVoid _import160(i2.WasmI32 p0, i2.WasmI64 p1, i2.WasmI32 p2);
 
-final class _Imported$11 implements i11.Types {
-  const _Imported$11();
+@pragma('wasm:import', r'component._drop$97')
+external i2.WasmVoid _drop$97Raw(i2.WasmI32 handle);
+
+void _drop$97(int handle) {
+  _drop$97Raw(i2.WasmI32.fromInt(handle));
+}
+
+@pragma("wasm:import", r"component._import161")
+external i2.WasmVoid _import161(i2.WasmI32 p0, i2.WasmI32 p1);
+@pragma("wasm:import", r"component._import163")
+external i2.WasmVoid _import163(
+  i2.WasmI32 p0,
+  i2.WasmI32 p1,
+  i2.WasmI32 p2,
+  i2.WasmI32 p3,
+  i2.WasmI32 p4,
+  i2.WasmI32 p5,
+  i2.WasmI32 p6,
+  i2.WasmI32 p7,
+  i2.WasmI32 p8,
+  i2.WasmI32 p9,
+  i2.WasmI32 p10,
+  i2.WasmI32 p11,
+  i2.WasmI32 p12,
+  i2.WasmI32 p13,
+);
+@pragma("wasm:import", r"component._import164")
+external i2.WasmVoid _import164(
+  i2.WasmI32 p0,
+  i2.WasmI32 p1,
+  i2.WasmI32 p2,
+  i2.WasmI32 p3,
+  i2.WasmI32 p4,
+  i2.WasmI32 p5,
+  i2.WasmI32 p6,
+  i2.WasmI32 p7,
+  i2.WasmI32 p8,
+  i2.WasmI32 p9,
+  i2.WasmI32 p10,
+  i2.WasmI32 p11,
+  i2.WasmI32 p12,
+  i2.WasmI32 p13,
+);
+@pragma("wasm:import", r"component._import165")
+external i2.WasmVoid _import165(i2.WasmI32 p0, i2.WasmI32 p1);
+@pragma("wasm:import", r"component._import166")
+external i2.WasmI32 _import166(i2.WasmI32 p0, i2.WasmI32 p1);
+@pragma("wasm:import", r"component._import167")
+external i2.WasmI32 _import167(i2.WasmI32 p0, i2.WasmI32 p1);
+@pragma("wasm:import", r"component._import168")
+external i2.WasmVoid _import168(i2.WasmI32 p0, i2.WasmI32 p1);
+@pragma("wasm:import", r"component._import169")
+external i2.WasmVoid _import169(i2.WasmI32 p0, i2.WasmI32 p1);
+@pragma("wasm:import", r"component._import170")
+external i2.WasmI32 _import170(i2.WasmI32 p0);
+@pragma("wasm:import", r"component._import171")
+external i2.WasmVoid _import171(i2.WasmI32 p0, i2.WasmI32 p1);
+@pragma("wasm:import", r"component._import172")
+external i2.WasmVoid _import172(i2.WasmI32 p0, i2.WasmI32 p1, i2.WasmI32 p2);
+@pragma("wasm:import", r"component._import173")
+external i2.WasmVoid _import173(i2.WasmI32 p0, i2.WasmI32 p1);
+@pragma("wasm:import", r"component._import174")
+external i2.WasmVoid _import174(i2.WasmI32 p0, i2.WasmI64 p1, i2.WasmI32 p2);
+@pragma("wasm:import", r"component._import175")
+external i2.WasmVoid _import175(i2.WasmI32 p0, i2.WasmI32 p1);
+@pragma("wasm:import", r"component._import176")
+external i2.WasmVoid _import176(i2.WasmI32 p0, i2.WasmI64 p1, i2.WasmI32 p2);
+
+final class _Imported$12 implements i12.Types {
+  const _Imported$12();
   @override
-  i0.Result<i0.Owned<i11.TypesTcpSocket>, i11.TypesErrorCode>
-  staticTcpSocketCreate({required i11.TypesIpAddressFamily addressFamily}) {
+  i0.Result<i0.Owned<i12.TypesTcpSocket>, i12.TypesErrorCode>
+  staticTcpSocketCreate({required i12.TypesIpAddressFamily addressFamily}) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    _import127(addressFamily.index.toWasmI32(), tmp0);
+    _import136(addressFamily.index.toWasmI32(), tmp0);
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
-    final i0.Result<i0.Owned<i11.TypesTcpSocket>, i11.TypesErrorCode> tmp10;
+    final i0.Result<i0.Owned<i12.TypesTcpSocket>, i12.TypesErrorCode> tmp10;
     if (tmp1.toBool()) {
       final tmp4 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 4);
-      final i11.TypesErrorCode tmp9;
+      final i12.TypesErrorCode tmp9;
       switch (tmp4.toIntUnsigned()) {
         case 0:
-          tmp9 = i11.TypesErrorCodeAccessDenied();
+          tmp9 = i12.TypesErrorCodeAccessDenied();
         case 1:
-          tmp9 = i11.TypesErrorCodeNotSupported();
+          tmp9 = i12.TypesErrorCodeNotSupported();
         case 2:
-          tmp9 = i11.TypesErrorCodeInvalidArgument();
+          tmp9 = i12.TypesErrorCodeInvalidArgument();
         case 3:
-          tmp9 = i11.TypesErrorCodeOutOfMemory();
+          tmp9 = i12.TypesErrorCodeOutOfMemory();
         case 4:
-          tmp9 = i11.TypesErrorCodeTimeout();
+          tmp9 = i12.TypesErrorCodeTimeout();
         case 5:
-          tmp9 = i11.TypesErrorCodeInvalidState();
+          tmp9 = i12.TypesErrorCodeInvalidState();
         case 6:
-          tmp9 = i11.TypesErrorCodeAddressNotBindable();
+          tmp9 = i12.TypesErrorCodeAddressNotBindable();
         case 7:
-          tmp9 = i11.TypesErrorCodeAddressInUse();
+          tmp9 = i12.TypesErrorCodeAddressInUse();
         case 8:
-          tmp9 = i11.TypesErrorCodeRemoteUnreachable();
+          tmp9 = i12.TypesErrorCodeRemoteUnreachable();
         case 9:
-          tmp9 = i11.TypesErrorCodeConnectionRefused();
+          tmp9 = i12.TypesErrorCodeConnectionRefused();
         case 10:
-          tmp9 = i11.TypesErrorCodeConnectionBroken();
+          tmp9 = i12.TypesErrorCodeConnectionBroken();
         case 11:
-          tmp9 = i11.TypesErrorCodeConnectionReset();
+          tmp9 = i12.TypesErrorCodeConnectionReset();
         case 12:
-          tmp9 = i11.TypesErrorCodeConnectionAborted();
+          tmp9 = i12.TypesErrorCodeConnectionAborted();
         case 13:
-          tmp9 = i11.TypesErrorCodeDatagramTooLarge();
+          tmp9 = i12.TypesErrorCodeDatagramTooLarge();
         case 14:
           final tmp5 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 8);
           final i0.Option<String> tmp8;
@@ -7241,7 +7695,7 @@ final class _Imported$11 implements i11.Types {
             tmp8 = .none;
           }
 
-          tmp9 = i11.TypesErrorCodeOther(tmp8);
+          tmp9 = i12.TypesErrorCodeOther(tmp8);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -7250,7 +7704,7 @@ final class _Imported$11 implements i11.Types {
       tmp10 = .error(tmp9);
     } else {
       final tmp2 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 4);
-      final tmp3 = i0.Owned<i11.TypesTcpSocket>(tmp2.toIntUnsigned(), _drop$87);
+      final tmp3 = i0.Owned<i12.TypesTcpSocket>(tmp2.toIntUnsigned(), _drop$96);
       tmp10 = .ok(tmp3);
     }
 
@@ -7259,9 +7713,9 @@ final class _Imported$11 implements i11.Types {
   }
 
   @override
-  i0.Result<void, i11.TypesErrorCode> methodTcpSocketBind({
-    required i0.Borrowed<i11.TypesTcpSocket> self,
-    required i11.TypesIpSocketAddress localAddress,
+  i0.Result<void, i12.TypesErrorCode> methodTcpSocketBind({
+    required i0.Borrowed<i12.TypesTcpSocket> self,
+    required i12.TypesIpSocketAddress localAddress,
   }) {
     i2.WasmI32 tmp0;
     i2.WasmI32 tmp1;
@@ -7276,7 +7730,7 @@ final class _Imported$11 implements i11.Types {
     i2.WasmI32 tmp10;
     i2.WasmI32 tmp11;
     switch (localAddress) {
-      case i11.TypesIpSocketAddressIpv4(payload: final value):
+      case i12.TypesIpSocketAddressIpv4(payload: final value):
         tmp0 = const i2.WasmI32(0);
         tmp1 = i2.WasmI32.uint16FromInt(value.port);
         tmp2 = i2.WasmI32.uint8FromInt(value.address.$1);
@@ -7290,7 +7744,7 @@ final class _Imported$11 implements i11.Types {
         tmp10 = const i2.WasmI32(0);
         tmp11 = const i2.WasmI32(0);
 
-      case i11.TypesIpSocketAddressIpv6(payload: final value):
+      case i12.TypesIpSocketAddressIpv6(payload: final value):
         tmp0 = const i2.WasmI32(1);
         tmp1 = i2.WasmI32.uint16FromInt(value.port);
         tmp2 = i2.WasmI32.fromInt(value.flowInfo);
@@ -7305,7 +7759,7 @@ final class _Imported$11 implements i11.Types {
         tmp11 = i2.WasmI32.fromInt(value.scopeId);
     }
     var tmp12 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    _import128(
+    _import137(
       i2.WasmI32.fromInt(self.handle),
       tmp0,
       tmp1,
@@ -7322,39 +7776,39 @@ final class _Imported$11 implements i11.Types {
       tmp12,
     );
     final tmp13 = i0.memory.loadUint8(tmp12.toIntUnsigned(), offset: 0);
-    final i0.Result<void, i11.TypesErrorCode> tmp20;
+    final i0.Result<void, i12.TypesErrorCode> tmp20;
     if (tmp13.toBool()) {
       final tmp14 = i0.memory.loadUint8(tmp12.toIntUnsigned(), offset: 4);
-      final i11.TypesErrorCode tmp19;
+      final i12.TypesErrorCode tmp19;
       switch (tmp14.toIntUnsigned()) {
         case 0:
-          tmp19 = i11.TypesErrorCodeAccessDenied();
+          tmp19 = i12.TypesErrorCodeAccessDenied();
         case 1:
-          tmp19 = i11.TypesErrorCodeNotSupported();
+          tmp19 = i12.TypesErrorCodeNotSupported();
         case 2:
-          tmp19 = i11.TypesErrorCodeInvalidArgument();
+          tmp19 = i12.TypesErrorCodeInvalidArgument();
         case 3:
-          tmp19 = i11.TypesErrorCodeOutOfMemory();
+          tmp19 = i12.TypesErrorCodeOutOfMemory();
         case 4:
-          tmp19 = i11.TypesErrorCodeTimeout();
+          tmp19 = i12.TypesErrorCodeTimeout();
         case 5:
-          tmp19 = i11.TypesErrorCodeInvalidState();
+          tmp19 = i12.TypesErrorCodeInvalidState();
         case 6:
-          tmp19 = i11.TypesErrorCodeAddressNotBindable();
+          tmp19 = i12.TypesErrorCodeAddressNotBindable();
         case 7:
-          tmp19 = i11.TypesErrorCodeAddressInUse();
+          tmp19 = i12.TypesErrorCodeAddressInUse();
         case 8:
-          tmp19 = i11.TypesErrorCodeRemoteUnreachable();
+          tmp19 = i12.TypesErrorCodeRemoteUnreachable();
         case 9:
-          tmp19 = i11.TypesErrorCodeConnectionRefused();
+          tmp19 = i12.TypesErrorCodeConnectionRefused();
         case 10:
-          tmp19 = i11.TypesErrorCodeConnectionBroken();
+          tmp19 = i12.TypesErrorCodeConnectionBroken();
         case 11:
-          tmp19 = i11.TypesErrorCodeConnectionReset();
+          tmp19 = i12.TypesErrorCodeConnectionReset();
         case 12:
-          tmp19 = i11.TypesErrorCodeConnectionAborted();
+          tmp19 = i12.TypesErrorCodeConnectionAborted();
         case 13:
-          tmp19 = i11.TypesErrorCodeDatagramTooLarge();
+          tmp19 = i12.TypesErrorCodeDatagramTooLarge();
         case 14:
           final tmp15 = i0.memory.loadUint8(tmp12.toIntUnsigned(), offset: 8);
           final i0.Option<String> tmp18;
@@ -7373,7 +7827,7 @@ final class _Imported$11 implements i11.Types {
             tmp18 = .none;
           }
 
-          tmp19 = i11.TypesErrorCodeOther(tmp18);
+          tmp19 = i12.TypesErrorCodeOther(tmp18);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -7389,9 +7843,9 @@ final class _Imported$11 implements i11.Types {
   }
 
   @override
-  Future<i0.Result<void, i11.TypesErrorCode>> methodTcpSocketConnect({
-    required i0.Borrowed<i11.TypesTcpSocket> self,
-    required i11.TypesIpSocketAddress remoteAddress,
+  Future<i0.Result<void, i12.TypesErrorCode>> methodTcpSocketConnect({
+    required i0.Borrowed<i12.TypesTcpSocket> self,
+    required i12.TypesIpSocketAddress remoteAddress,
   }) async {
     final tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(36));
     i0.memory.storeInt32(
@@ -7400,7 +7854,7 @@ final class _Imported$11 implements i11.Types {
       offset: 0,
     );
     switch (remoteAddress) {
-      case i11.TypesIpSocketAddressIpv4(payload: final value):
+      case i12.TypesIpSocketAddressIpv4(payload: final value):
         i0.memory.storeInt8(
           (tmp0 + const i2.WasmI32(4)).toIntUnsigned(),
           const i2.WasmI32(0),
@@ -7432,7 +7886,7 @@ final class _Imported$11 implements i11.Types {
           offset: 9,
         );
 
-      case i11.TypesIpSocketAddressIpv6(payload: final value):
+      case i12.TypesIpSocketAddressIpv6(payload: final value):
         i0.memory.storeInt8(
           (tmp0 + const i2.WasmI32(4)).toIntUnsigned(),
           const i2.WasmI32(1),
@@ -7495,41 +7949,41 @@ final class _Imported$11 implements i11.Types {
         );
     }
     var tmp1 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    await i0.createSubtask(_import129(tmp0, tmp1)).completion;
+    await i0.createSubtask(_import138(tmp0, tmp1)).completion;
     final tmp2 = i0.memory.loadUint8(tmp1.toIntUnsigned(), offset: 0);
-    final i0.Result<void, i11.TypesErrorCode> tmp9;
+    final i0.Result<void, i12.TypesErrorCode> tmp9;
     if (tmp2.toBool()) {
       final tmp3 = i0.memory.loadUint8(tmp1.toIntUnsigned(), offset: 4);
-      final i11.TypesErrorCode tmp8;
+      final i12.TypesErrorCode tmp8;
       switch (tmp3.toIntUnsigned()) {
         case 0:
-          tmp8 = i11.TypesErrorCodeAccessDenied();
+          tmp8 = i12.TypesErrorCodeAccessDenied();
         case 1:
-          tmp8 = i11.TypesErrorCodeNotSupported();
+          tmp8 = i12.TypesErrorCodeNotSupported();
         case 2:
-          tmp8 = i11.TypesErrorCodeInvalidArgument();
+          tmp8 = i12.TypesErrorCodeInvalidArgument();
         case 3:
-          tmp8 = i11.TypesErrorCodeOutOfMemory();
+          tmp8 = i12.TypesErrorCodeOutOfMemory();
         case 4:
-          tmp8 = i11.TypesErrorCodeTimeout();
+          tmp8 = i12.TypesErrorCodeTimeout();
         case 5:
-          tmp8 = i11.TypesErrorCodeInvalidState();
+          tmp8 = i12.TypesErrorCodeInvalidState();
         case 6:
-          tmp8 = i11.TypesErrorCodeAddressNotBindable();
+          tmp8 = i12.TypesErrorCodeAddressNotBindable();
         case 7:
-          tmp8 = i11.TypesErrorCodeAddressInUse();
+          tmp8 = i12.TypesErrorCodeAddressInUse();
         case 8:
-          tmp8 = i11.TypesErrorCodeRemoteUnreachable();
+          tmp8 = i12.TypesErrorCodeRemoteUnreachable();
         case 9:
-          tmp8 = i11.TypesErrorCodeConnectionRefused();
+          tmp8 = i12.TypesErrorCodeConnectionRefused();
         case 10:
-          tmp8 = i11.TypesErrorCodeConnectionBroken();
+          tmp8 = i12.TypesErrorCodeConnectionBroken();
         case 11:
-          tmp8 = i11.TypesErrorCodeConnectionReset();
+          tmp8 = i12.TypesErrorCodeConnectionReset();
         case 12:
-          tmp8 = i11.TypesErrorCodeConnectionAborted();
+          tmp8 = i12.TypesErrorCodeConnectionAborted();
         case 13:
-          tmp8 = i11.TypesErrorCodeDatagramTooLarge();
+          tmp8 = i12.TypesErrorCodeDatagramTooLarge();
         case 14:
           final tmp4 = i0.memory.loadUint8(tmp1.toIntUnsigned(), offset: 8);
           final i0.Option<String> tmp7;
@@ -7542,7 +7996,7 @@ final class _Imported$11 implements i11.Types {
             tmp7 = .none;
           }
 
-          tmp8 = i11.TypesErrorCodeOther(tmp7);
+          tmp8 = i12.TypesErrorCodeOther(tmp7);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -7559,48 +8013,48 @@ final class _Imported$11 implements i11.Types {
   }
 
   @override
-  i0.Result<Stream<List<i0.Owned<i11.TypesTcpSocket>>>, i11.TypesErrorCode>
-  methodTcpSocketListen({required i0.Borrowed<i11.TypesTcpSocket> self}) {
+  i0.Result<Stream<List<i0.Owned<i12.TypesTcpSocket>>>, i12.TypesErrorCode>
+  methodTcpSocketListen({required i0.Borrowed<i12.TypesTcpSocket> self}) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    _import130(i2.WasmI32.fromInt(self.handle), tmp0);
+    _import139(i2.WasmI32.fromInt(self.handle), tmp0);
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
     final i0.Result<
-      Stream<List<i0.Owned<i11.TypesTcpSocket>>>,
-      i11.TypesErrorCode
+      Stream<List<i0.Owned<i12.TypesTcpSocket>>>,
+      i12.TypesErrorCode
     >
     tmp10;
     if (tmp1.toBool()) {
       final tmp4 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 4);
-      final i11.TypesErrorCode tmp9;
+      final i12.TypesErrorCode tmp9;
       switch (tmp4.toIntUnsigned()) {
         case 0:
-          tmp9 = i11.TypesErrorCodeAccessDenied();
+          tmp9 = i12.TypesErrorCodeAccessDenied();
         case 1:
-          tmp9 = i11.TypesErrorCodeNotSupported();
+          tmp9 = i12.TypesErrorCodeNotSupported();
         case 2:
-          tmp9 = i11.TypesErrorCodeInvalidArgument();
+          tmp9 = i12.TypesErrorCodeInvalidArgument();
         case 3:
-          tmp9 = i11.TypesErrorCodeOutOfMemory();
+          tmp9 = i12.TypesErrorCodeOutOfMemory();
         case 4:
-          tmp9 = i11.TypesErrorCodeTimeout();
+          tmp9 = i12.TypesErrorCodeTimeout();
         case 5:
-          tmp9 = i11.TypesErrorCodeInvalidState();
+          tmp9 = i12.TypesErrorCodeInvalidState();
         case 6:
-          tmp9 = i11.TypesErrorCodeAddressNotBindable();
+          tmp9 = i12.TypesErrorCodeAddressNotBindable();
         case 7:
-          tmp9 = i11.TypesErrorCodeAddressInUse();
+          tmp9 = i12.TypesErrorCodeAddressInUse();
         case 8:
-          tmp9 = i11.TypesErrorCodeRemoteUnreachable();
+          tmp9 = i12.TypesErrorCodeRemoteUnreachable();
         case 9:
-          tmp9 = i11.TypesErrorCodeConnectionRefused();
+          tmp9 = i12.TypesErrorCodeConnectionRefused();
         case 10:
-          tmp9 = i11.TypesErrorCodeConnectionBroken();
+          tmp9 = i12.TypesErrorCodeConnectionBroken();
         case 11:
-          tmp9 = i11.TypesErrorCodeConnectionReset();
+          tmp9 = i12.TypesErrorCodeConnectionReset();
         case 12:
-          tmp9 = i11.TypesErrorCodeConnectionAborted();
+          tmp9 = i12.TypesErrorCodeConnectionAborted();
         case 13:
-          tmp9 = i11.TypesErrorCodeDatagramTooLarge();
+          tmp9 = i12.TypesErrorCodeDatagramTooLarge();
         case 14:
           final tmp5 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 8);
           final i0.Option<String> tmp8;
@@ -7613,7 +8067,7 @@ final class _Imported$11 implements i11.Types {
             tmp8 = .none;
           }
 
-          tmp9 = i11.TypesErrorCodeOther(tmp8);
+          tmp9 = i12.TypesErrorCodeOther(tmp8);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -7622,7 +8076,7 @@ final class _Imported$11 implements i11.Types {
       tmp10 = .error(tmp9);
     } else {
       final tmp2 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 4);
-      final tmp3 = i0.ReadableStream(tmp2.toIntUnsigned(), const _Vtable93());
+      final tmp3 = i0.ReadableStream(tmp2.toIntUnsigned(), const _Vtable102());
 
       tmp10 = .ok(tmp3);
     }
@@ -7632,71 +8086,71 @@ final class _Imported$11 implements i11.Types {
   }
 
   @override
-  Future<i0.Result<void, i11.TypesErrorCode>> methodTcpSocketSend({
-    required i0.Borrowed<i11.TypesTcpSocket> self,
+  Future<i0.Result<void, i12.TypesErrorCode>> methodTcpSocketSend({
+    required i0.Borrowed<i12.TypesTcpSocket> self,
     required Stream<i4.Uint8List> data,
   }) {
-    final tmp0 = i0.newReadableStream(const _Vtable95(), data).toWasmI32();
-    final tmp1 = _import131(i2.WasmI32.fromInt(self.handle), tmp0);
-    final tmp2 = i0.readFuture(const _Vtable96(), tmp1.toIntUnsigned());
+    final tmp0 = i0.newReadableStream(const _Vtable104(), data).toWasmI32();
+    final tmp1 = _import140(i2.WasmI32.fromInt(self.handle), tmp0);
+    final tmp2 = i0.readFuture(const _Vtable105(), tmp1.toIntUnsigned());
     return tmp2;
   }
 
   @override
-  (Stream<i4.Uint8List>, Future<i0.Result<void, i11.TypesErrorCode>>)
-  methodTcpSocketReceive({required i0.Borrowed<i11.TypesTcpSocket> self}) {
+  (Stream<i4.Uint8List>, Future<i0.Result<void, i12.TypesErrorCode>>)
+  methodTcpSocketReceive({required i0.Borrowed<i12.TypesTcpSocket> self}) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(8));
-    _import132(i2.WasmI32.fromInt(self.handle), tmp0);
+    _import141(i2.WasmI32.fromInt(self.handle), tmp0);
     final tmp1 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 0);
-    final tmp2 = i0.ReadableStream(tmp1.toIntUnsigned(), const _Vtable95());
+    final tmp2 = i0.ReadableStream(tmp1.toIntUnsigned(), const _Vtable104());
     final tmp3 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 4);
-    final tmp4 = i0.readFuture(const _Vtable96(), tmp3.toIntUnsigned());
+    final tmp4 = i0.readFuture(const _Vtable105(), tmp3.toIntUnsigned());
     final tmp5 = (tmp2, tmp4);
     i0.dartFree(tmp0, const i2.WasmI32(8), const i2.WasmI32(4));
     return tmp5;
   }
 
   @override
-  i0.Result<i11.TypesIpSocketAddress, i11.TypesErrorCode>
+  i0.Result<i12.TypesIpSocketAddress, i12.TypesErrorCode>
   methodTcpSocketGetLocalAddress({
-    required i0.Borrowed<i11.TypesTcpSocket> self,
+    required i0.Borrowed<i12.TypesTcpSocket> self,
   }) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(36));
-    _import133(i2.WasmI32.fromInt(self.handle), tmp0);
+    _import142(i2.WasmI32.fromInt(self.handle), tmp0);
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
-    final i0.Result<i11.TypesIpSocketAddress, i11.TypesErrorCode> tmp30;
+    final i0.Result<i12.TypesIpSocketAddress, i12.TypesErrorCode> tmp30;
     if (tmp1.toBool()) {
       final tmp24 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 4);
-      final i11.TypesErrorCode tmp29;
+      final i12.TypesErrorCode tmp29;
       switch (tmp24.toIntUnsigned()) {
         case 0:
-          tmp29 = i11.TypesErrorCodeAccessDenied();
+          tmp29 = i12.TypesErrorCodeAccessDenied();
         case 1:
-          tmp29 = i11.TypesErrorCodeNotSupported();
+          tmp29 = i12.TypesErrorCodeNotSupported();
         case 2:
-          tmp29 = i11.TypesErrorCodeInvalidArgument();
+          tmp29 = i12.TypesErrorCodeInvalidArgument();
         case 3:
-          tmp29 = i11.TypesErrorCodeOutOfMemory();
+          tmp29 = i12.TypesErrorCodeOutOfMemory();
         case 4:
-          tmp29 = i11.TypesErrorCodeTimeout();
+          tmp29 = i12.TypesErrorCodeTimeout();
         case 5:
-          tmp29 = i11.TypesErrorCodeInvalidState();
+          tmp29 = i12.TypesErrorCodeInvalidState();
         case 6:
-          tmp29 = i11.TypesErrorCodeAddressNotBindable();
+          tmp29 = i12.TypesErrorCodeAddressNotBindable();
         case 7:
-          tmp29 = i11.TypesErrorCodeAddressInUse();
+          tmp29 = i12.TypesErrorCodeAddressInUse();
         case 8:
-          tmp29 = i11.TypesErrorCodeRemoteUnreachable();
+          tmp29 = i12.TypesErrorCodeRemoteUnreachable();
         case 9:
-          tmp29 = i11.TypesErrorCodeConnectionRefused();
+          tmp29 = i12.TypesErrorCodeConnectionRefused();
         case 10:
-          tmp29 = i11.TypesErrorCodeConnectionBroken();
+          tmp29 = i12.TypesErrorCodeConnectionBroken();
         case 11:
-          tmp29 = i11.TypesErrorCodeConnectionReset();
+          tmp29 = i12.TypesErrorCodeConnectionReset();
         case 12:
-          tmp29 = i11.TypesErrorCodeConnectionAborted();
+          tmp29 = i12.TypesErrorCodeConnectionAborted();
         case 13:
-          tmp29 = i11.TypesErrorCodeDatagramTooLarge();
+          tmp29 = i12.TypesErrorCodeDatagramTooLarge();
         case 14:
           final tmp25 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 8);
           final i0.Option<String> tmp28;
@@ -7709,7 +8163,7 @@ final class _Imported$11 implements i11.Types {
             tmp28 = .none;
           }
 
-          tmp29 = i11.TypesErrorCodeOther(tmp28);
+          tmp29 = i12.TypesErrorCodeOther(tmp28);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -7718,7 +8172,7 @@ final class _Imported$11 implements i11.Types {
       tmp30 = .error(tmp29);
     } else {
       final tmp2 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 4);
-      final i11.TypesIpSocketAddress tmp23;
+      final i12.TypesIpSocketAddress tmp23;
       switch (tmp2.toIntUnsigned()) {
         case 0:
           final tmp3 = i0.memory.loadUint16(tmp0.toIntUnsigned(), offset: 8);
@@ -7734,7 +8188,7 @@ final class _Imported$11 implements i11.Types {
           );
           final tmp9 = (port: tmp3.toIntUnsigned(), address: tmp8);
 
-          tmp23 = i11.TypesIpSocketAddressIpv4(tmp9);
+          tmp23 = i12.TypesIpSocketAddressIpv4(tmp9);
         case 1:
           final tmp10 = i0.memory.loadUint16(tmp0.toIntUnsigned(), offset: 8);
           final tmp11 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 12);
@@ -7764,7 +8218,7 @@ final class _Imported$11 implements i11.Types {
             scopeId: tmp21.toIntUnsigned(),
           );
 
-          tmp23 = i11.TypesIpSocketAddressIpv6(tmp22);
+          tmp23 = i12.TypesIpSocketAddressIpv6(tmp22);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -7778,46 +8232,46 @@ final class _Imported$11 implements i11.Types {
   }
 
   @override
-  i0.Result<i11.TypesIpSocketAddress, i11.TypesErrorCode>
+  i0.Result<i12.TypesIpSocketAddress, i12.TypesErrorCode>
   methodTcpSocketGetRemoteAddress({
-    required i0.Borrowed<i11.TypesTcpSocket> self,
+    required i0.Borrowed<i12.TypesTcpSocket> self,
   }) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(36));
-    _import134(i2.WasmI32.fromInt(self.handle), tmp0);
+    _import143(i2.WasmI32.fromInt(self.handle), tmp0);
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
-    final i0.Result<i11.TypesIpSocketAddress, i11.TypesErrorCode> tmp30;
+    final i0.Result<i12.TypesIpSocketAddress, i12.TypesErrorCode> tmp30;
     if (tmp1.toBool()) {
       final tmp24 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 4);
-      final i11.TypesErrorCode tmp29;
+      final i12.TypesErrorCode tmp29;
       switch (tmp24.toIntUnsigned()) {
         case 0:
-          tmp29 = i11.TypesErrorCodeAccessDenied();
+          tmp29 = i12.TypesErrorCodeAccessDenied();
         case 1:
-          tmp29 = i11.TypesErrorCodeNotSupported();
+          tmp29 = i12.TypesErrorCodeNotSupported();
         case 2:
-          tmp29 = i11.TypesErrorCodeInvalidArgument();
+          tmp29 = i12.TypesErrorCodeInvalidArgument();
         case 3:
-          tmp29 = i11.TypesErrorCodeOutOfMemory();
+          tmp29 = i12.TypesErrorCodeOutOfMemory();
         case 4:
-          tmp29 = i11.TypesErrorCodeTimeout();
+          tmp29 = i12.TypesErrorCodeTimeout();
         case 5:
-          tmp29 = i11.TypesErrorCodeInvalidState();
+          tmp29 = i12.TypesErrorCodeInvalidState();
         case 6:
-          tmp29 = i11.TypesErrorCodeAddressNotBindable();
+          tmp29 = i12.TypesErrorCodeAddressNotBindable();
         case 7:
-          tmp29 = i11.TypesErrorCodeAddressInUse();
+          tmp29 = i12.TypesErrorCodeAddressInUse();
         case 8:
-          tmp29 = i11.TypesErrorCodeRemoteUnreachable();
+          tmp29 = i12.TypesErrorCodeRemoteUnreachable();
         case 9:
-          tmp29 = i11.TypesErrorCodeConnectionRefused();
+          tmp29 = i12.TypesErrorCodeConnectionRefused();
         case 10:
-          tmp29 = i11.TypesErrorCodeConnectionBroken();
+          tmp29 = i12.TypesErrorCodeConnectionBroken();
         case 11:
-          tmp29 = i11.TypesErrorCodeConnectionReset();
+          tmp29 = i12.TypesErrorCodeConnectionReset();
         case 12:
-          tmp29 = i11.TypesErrorCodeConnectionAborted();
+          tmp29 = i12.TypesErrorCodeConnectionAborted();
         case 13:
-          tmp29 = i11.TypesErrorCodeDatagramTooLarge();
+          tmp29 = i12.TypesErrorCodeDatagramTooLarge();
         case 14:
           final tmp25 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 8);
           final i0.Option<String> tmp28;
@@ -7830,7 +8284,7 @@ final class _Imported$11 implements i11.Types {
             tmp28 = .none;
           }
 
-          tmp29 = i11.TypesErrorCodeOther(tmp28);
+          tmp29 = i12.TypesErrorCodeOther(tmp28);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -7839,7 +8293,7 @@ final class _Imported$11 implements i11.Types {
       tmp30 = .error(tmp29);
     } else {
       final tmp2 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 4);
-      final i11.TypesIpSocketAddress tmp23;
+      final i12.TypesIpSocketAddress tmp23;
       switch (tmp2.toIntUnsigned()) {
         case 0:
           final tmp3 = i0.memory.loadUint16(tmp0.toIntUnsigned(), offset: 8);
@@ -7855,7 +8309,7 @@ final class _Imported$11 implements i11.Types {
           );
           final tmp9 = (port: tmp3.toIntUnsigned(), address: tmp8);
 
-          tmp23 = i11.TypesIpSocketAddressIpv4(tmp9);
+          tmp23 = i12.TypesIpSocketAddressIpv4(tmp9);
         case 1:
           final tmp10 = i0.memory.loadUint16(tmp0.toIntUnsigned(), offset: 8);
           final tmp11 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 12);
@@ -7885,7 +8339,7 @@ final class _Imported$11 implements i11.Types {
             scopeId: tmp21.toIntUnsigned(),
           );
 
-          tmp23 = i11.TypesIpSocketAddressIpv6(tmp22);
+          tmp23 = i12.TypesIpSocketAddressIpv6(tmp22);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -7900,65 +8354,65 @@ final class _Imported$11 implements i11.Types {
 
   @override
   bool methodTcpSocketGetIsListening({
-    required i0.Borrowed<i11.TypesTcpSocket> self,
+    required i0.Borrowed<i12.TypesTcpSocket> self,
   }) {
-    final tmp0 = _import135(i2.WasmI32.fromInt(self.handle));
+    final tmp0 = _import144(i2.WasmI32.fromInt(self.handle));
     return tmp0.toBool();
   }
 
   @override
-  i11.TypesIpAddressFamily methodTcpSocketGetAddressFamily({
-    required i0.Borrowed<i11.TypesTcpSocket> self,
+  i12.TypesIpAddressFamily methodTcpSocketGetAddressFamily({
+    required i0.Borrowed<i12.TypesTcpSocket> self,
   }) {
-    final tmp0 = _import136(i2.WasmI32.fromInt(self.handle));
-    return i11.TypesIpAddressFamily.values[tmp0.toIntUnsigned()];
+    final tmp0 = _import145(i2.WasmI32.fromInt(self.handle));
+    return i12.TypesIpAddressFamily.values[tmp0.toIntUnsigned()];
   }
 
   @override
-  i0.Result<void, i11.TypesErrorCode> methodTcpSocketSetListenBacklogSize({
-    required i0.Borrowed<i11.TypesTcpSocket> self,
+  i0.Result<void, i12.TypesErrorCode> methodTcpSocketSetListenBacklogSize({
+    required i0.Borrowed<i12.TypesTcpSocket> self,
     required int value,
   }) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    _import137(
+    _import146(
       i2.WasmI32.fromInt(self.handle),
       i2.WasmI64.fromInt(value),
       tmp0,
     );
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
-    final i0.Result<void, i11.TypesErrorCode> tmp8;
+    final i0.Result<void, i12.TypesErrorCode> tmp8;
     if (tmp1.toBool()) {
       final tmp2 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 4);
-      final i11.TypesErrorCode tmp7;
+      final i12.TypesErrorCode tmp7;
       switch (tmp2.toIntUnsigned()) {
         case 0:
-          tmp7 = i11.TypesErrorCodeAccessDenied();
+          tmp7 = i12.TypesErrorCodeAccessDenied();
         case 1:
-          tmp7 = i11.TypesErrorCodeNotSupported();
+          tmp7 = i12.TypesErrorCodeNotSupported();
         case 2:
-          tmp7 = i11.TypesErrorCodeInvalidArgument();
+          tmp7 = i12.TypesErrorCodeInvalidArgument();
         case 3:
-          tmp7 = i11.TypesErrorCodeOutOfMemory();
+          tmp7 = i12.TypesErrorCodeOutOfMemory();
         case 4:
-          tmp7 = i11.TypesErrorCodeTimeout();
+          tmp7 = i12.TypesErrorCodeTimeout();
         case 5:
-          tmp7 = i11.TypesErrorCodeInvalidState();
+          tmp7 = i12.TypesErrorCodeInvalidState();
         case 6:
-          tmp7 = i11.TypesErrorCodeAddressNotBindable();
+          tmp7 = i12.TypesErrorCodeAddressNotBindable();
         case 7:
-          tmp7 = i11.TypesErrorCodeAddressInUse();
+          tmp7 = i12.TypesErrorCodeAddressInUse();
         case 8:
-          tmp7 = i11.TypesErrorCodeRemoteUnreachable();
+          tmp7 = i12.TypesErrorCodeRemoteUnreachable();
         case 9:
-          tmp7 = i11.TypesErrorCodeConnectionRefused();
+          tmp7 = i12.TypesErrorCodeConnectionRefused();
         case 10:
-          tmp7 = i11.TypesErrorCodeConnectionBroken();
+          tmp7 = i12.TypesErrorCodeConnectionBroken();
         case 11:
-          tmp7 = i11.TypesErrorCodeConnectionReset();
+          tmp7 = i12.TypesErrorCodeConnectionReset();
         case 12:
-          tmp7 = i11.TypesErrorCodeConnectionAborted();
+          tmp7 = i12.TypesErrorCodeConnectionAborted();
         case 13:
-          tmp7 = i11.TypesErrorCodeDatagramTooLarge();
+          tmp7 = i12.TypesErrorCodeDatagramTooLarge();
         case 14:
           final tmp3 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 8);
           final i0.Option<String> tmp6;
@@ -7971,7 +8425,7 @@ final class _Imported$11 implements i11.Types {
             tmp6 = .none;
           }
 
-          tmp7 = i11.TypesErrorCodeOther(tmp6);
+          tmp7 = i12.TypesErrorCodeOther(tmp6);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -7987,45 +8441,45 @@ final class _Imported$11 implements i11.Types {
   }
 
   @override
-  i0.Result<bool, i11.TypesErrorCode> methodTcpSocketGetKeepAliveEnabled({
-    required i0.Borrowed<i11.TypesTcpSocket> self,
+  i0.Result<bool, i12.TypesErrorCode> methodTcpSocketGetKeepAliveEnabled({
+    required i0.Borrowed<i12.TypesTcpSocket> self,
   }) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    _import138(i2.WasmI32.fromInt(self.handle), tmp0);
+    _import147(i2.WasmI32.fromInt(self.handle), tmp0);
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
-    final i0.Result<bool, i11.TypesErrorCode> tmp9;
+    final i0.Result<bool, i12.TypesErrorCode> tmp9;
     if (tmp1.toBool()) {
       final tmp3 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 4);
-      final i11.TypesErrorCode tmp8;
+      final i12.TypesErrorCode tmp8;
       switch (tmp3.toIntUnsigned()) {
         case 0:
-          tmp8 = i11.TypesErrorCodeAccessDenied();
+          tmp8 = i12.TypesErrorCodeAccessDenied();
         case 1:
-          tmp8 = i11.TypesErrorCodeNotSupported();
+          tmp8 = i12.TypesErrorCodeNotSupported();
         case 2:
-          tmp8 = i11.TypesErrorCodeInvalidArgument();
+          tmp8 = i12.TypesErrorCodeInvalidArgument();
         case 3:
-          tmp8 = i11.TypesErrorCodeOutOfMemory();
+          tmp8 = i12.TypesErrorCodeOutOfMemory();
         case 4:
-          tmp8 = i11.TypesErrorCodeTimeout();
+          tmp8 = i12.TypesErrorCodeTimeout();
         case 5:
-          tmp8 = i11.TypesErrorCodeInvalidState();
+          tmp8 = i12.TypesErrorCodeInvalidState();
         case 6:
-          tmp8 = i11.TypesErrorCodeAddressNotBindable();
+          tmp8 = i12.TypesErrorCodeAddressNotBindable();
         case 7:
-          tmp8 = i11.TypesErrorCodeAddressInUse();
+          tmp8 = i12.TypesErrorCodeAddressInUse();
         case 8:
-          tmp8 = i11.TypesErrorCodeRemoteUnreachable();
+          tmp8 = i12.TypesErrorCodeRemoteUnreachable();
         case 9:
-          tmp8 = i11.TypesErrorCodeConnectionRefused();
+          tmp8 = i12.TypesErrorCodeConnectionRefused();
         case 10:
-          tmp8 = i11.TypesErrorCodeConnectionBroken();
+          tmp8 = i12.TypesErrorCodeConnectionBroken();
         case 11:
-          tmp8 = i11.TypesErrorCodeConnectionReset();
+          tmp8 = i12.TypesErrorCodeConnectionReset();
         case 12:
-          tmp8 = i11.TypesErrorCodeConnectionAborted();
+          tmp8 = i12.TypesErrorCodeConnectionAborted();
         case 13:
-          tmp8 = i11.TypesErrorCodeDatagramTooLarge();
+          tmp8 = i12.TypesErrorCodeDatagramTooLarge();
         case 14:
           final tmp4 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 8);
           final i0.Option<String> tmp7;
@@ -8038,7 +8492,7 @@ final class _Imported$11 implements i11.Types {
             tmp7 = .none;
           }
 
-          tmp8 = i11.TypesErrorCodeOther(tmp7);
+          tmp8 = i12.TypesErrorCodeOther(tmp7);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -8056,50 +8510,50 @@ final class _Imported$11 implements i11.Types {
   }
 
   @override
-  i0.Result<void, i11.TypesErrorCode> methodTcpSocketSetKeepAliveEnabled({
-    required i0.Borrowed<i11.TypesTcpSocket> self,
+  i0.Result<void, i12.TypesErrorCode> methodTcpSocketSetKeepAliveEnabled({
+    required i0.Borrowed<i12.TypesTcpSocket> self,
     required bool value,
   }) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    _import139(
+    _import148(
       i2.WasmI32.fromInt(self.handle),
       i2.WasmI32.fromBool(value),
       tmp0,
     );
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
-    final i0.Result<void, i11.TypesErrorCode> tmp8;
+    final i0.Result<void, i12.TypesErrorCode> tmp8;
     if (tmp1.toBool()) {
       final tmp2 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 4);
-      final i11.TypesErrorCode tmp7;
+      final i12.TypesErrorCode tmp7;
       switch (tmp2.toIntUnsigned()) {
         case 0:
-          tmp7 = i11.TypesErrorCodeAccessDenied();
+          tmp7 = i12.TypesErrorCodeAccessDenied();
         case 1:
-          tmp7 = i11.TypesErrorCodeNotSupported();
+          tmp7 = i12.TypesErrorCodeNotSupported();
         case 2:
-          tmp7 = i11.TypesErrorCodeInvalidArgument();
+          tmp7 = i12.TypesErrorCodeInvalidArgument();
         case 3:
-          tmp7 = i11.TypesErrorCodeOutOfMemory();
+          tmp7 = i12.TypesErrorCodeOutOfMemory();
         case 4:
-          tmp7 = i11.TypesErrorCodeTimeout();
+          tmp7 = i12.TypesErrorCodeTimeout();
         case 5:
-          tmp7 = i11.TypesErrorCodeInvalidState();
+          tmp7 = i12.TypesErrorCodeInvalidState();
         case 6:
-          tmp7 = i11.TypesErrorCodeAddressNotBindable();
+          tmp7 = i12.TypesErrorCodeAddressNotBindable();
         case 7:
-          tmp7 = i11.TypesErrorCodeAddressInUse();
+          tmp7 = i12.TypesErrorCodeAddressInUse();
         case 8:
-          tmp7 = i11.TypesErrorCodeRemoteUnreachable();
+          tmp7 = i12.TypesErrorCodeRemoteUnreachable();
         case 9:
-          tmp7 = i11.TypesErrorCodeConnectionRefused();
+          tmp7 = i12.TypesErrorCodeConnectionRefused();
         case 10:
-          tmp7 = i11.TypesErrorCodeConnectionBroken();
+          tmp7 = i12.TypesErrorCodeConnectionBroken();
         case 11:
-          tmp7 = i11.TypesErrorCodeConnectionReset();
+          tmp7 = i12.TypesErrorCodeConnectionReset();
         case 12:
-          tmp7 = i11.TypesErrorCodeConnectionAborted();
+          tmp7 = i12.TypesErrorCodeConnectionAborted();
         case 13:
-          tmp7 = i11.TypesErrorCodeDatagramTooLarge();
+          tmp7 = i12.TypesErrorCodeDatagramTooLarge();
         case 14:
           final tmp3 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 8);
           final i0.Option<String> tmp6;
@@ -8112,7 +8566,7 @@ final class _Imported$11 implements i11.Types {
             tmp6 = .none;
           }
 
-          tmp7 = i11.TypesErrorCodeOther(tmp6);
+          tmp7 = i12.TypesErrorCodeOther(tmp6);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -8128,45 +8582,45 @@ final class _Imported$11 implements i11.Types {
   }
 
   @override
-  i0.Result<int, i11.TypesErrorCode> methodTcpSocketGetKeepAliveIdleTime({
-    required i0.Borrowed<i11.TypesTcpSocket> self,
+  i0.Result<int, i12.TypesErrorCode> methodTcpSocketGetKeepAliveIdleTime({
+    required i0.Borrowed<i12.TypesTcpSocket> self,
   }) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(8), const i2.WasmI32(24));
-    _import140(i2.WasmI32.fromInt(self.handle), tmp0);
+    _import149(i2.WasmI32.fromInt(self.handle), tmp0);
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
-    final i0.Result<int, i11.TypesErrorCode> tmp9;
+    final i0.Result<int, i12.TypesErrorCode> tmp9;
     if (tmp1.toBool()) {
       final tmp3 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 8);
-      final i11.TypesErrorCode tmp8;
+      final i12.TypesErrorCode tmp8;
       switch (tmp3.toIntUnsigned()) {
         case 0:
-          tmp8 = i11.TypesErrorCodeAccessDenied();
+          tmp8 = i12.TypesErrorCodeAccessDenied();
         case 1:
-          tmp8 = i11.TypesErrorCodeNotSupported();
+          tmp8 = i12.TypesErrorCodeNotSupported();
         case 2:
-          tmp8 = i11.TypesErrorCodeInvalidArgument();
+          tmp8 = i12.TypesErrorCodeInvalidArgument();
         case 3:
-          tmp8 = i11.TypesErrorCodeOutOfMemory();
+          tmp8 = i12.TypesErrorCodeOutOfMemory();
         case 4:
-          tmp8 = i11.TypesErrorCodeTimeout();
+          tmp8 = i12.TypesErrorCodeTimeout();
         case 5:
-          tmp8 = i11.TypesErrorCodeInvalidState();
+          tmp8 = i12.TypesErrorCodeInvalidState();
         case 6:
-          tmp8 = i11.TypesErrorCodeAddressNotBindable();
+          tmp8 = i12.TypesErrorCodeAddressNotBindable();
         case 7:
-          tmp8 = i11.TypesErrorCodeAddressInUse();
+          tmp8 = i12.TypesErrorCodeAddressInUse();
         case 8:
-          tmp8 = i11.TypesErrorCodeRemoteUnreachable();
+          tmp8 = i12.TypesErrorCodeRemoteUnreachable();
         case 9:
-          tmp8 = i11.TypesErrorCodeConnectionRefused();
+          tmp8 = i12.TypesErrorCodeConnectionRefused();
         case 10:
-          tmp8 = i11.TypesErrorCodeConnectionBroken();
+          tmp8 = i12.TypesErrorCodeConnectionBroken();
         case 11:
-          tmp8 = i11.TypesErrorCodeConnectionReset();
+          tmp8 = i12.TypesErrorCodeConnectionReset();
         case 12:
-          tmp8 = i11.TypesErrorCodeConnectionAborted();
+          tmp8 = i12.TypesErrorCodeConnectionAborted();
         case 13:
-          tmp8 = i11.TypesErrorCodeDatagramTooLarge();
+          tmp8 = i12.TypesErrorCodeDatagramTooLarge();
         case 14:
           final tmp4 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 12);
           final i0.Option<String> tmp7;
@@ -8179,7 +8633,7 @@ final class _Imported$11 implements i11.Types {
             tmp7 = .none;
           }
 
-          tmp8 = i11.TypesErrorCodeOther(tmp7);
+          tmp8 = i12.TypesErrorCodeOther(tmp7);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -8197,50 +8651,50 @@ final class _Imported$11 implements i11.Types {
   }
 
   @override
-  i0.Result<void, i11.TypesErrorCode> methodTcpSocketSetKeepAliveIdleTime({
-    required i0.Borrowed<i11.TypesTcpSocket> self,
+  i0.Result<void, i12.TypesErrorCode> methodTcpSocketSetKeepAliveIdleTime({
+    required i0.Borrowed<i12.TypesTcpSocket> self,
     required int value,
   }) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    _import141(
+    _import150(
       i2.WasmI32.fromInt(self.handle),
       i2.WasmI64.fromInt(value),
       tmp0,
     );
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
-    final i0.Result<void, i11.TypesErrorCode> tmp8;
+    final i0.Result<void, i12.TypesErrorCode> tmp8;
     if (tmp1.toBool()) {
       final tmp2 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 4);
-      final i11.TypesErrorCode tmp7;
+      final i12.TypesErrorCode tmp7;
       switch (tmp2.toIntUnsigned()) {
         case 0:
-          tmp7 = i11.TypesErrorCodeAccessDenied();
+          tmp7 = i12.TypesErrorCodeAccessDenied();
         case 1:
-          tmp7 = i11.TypesErrorCodeNotSupported();
+          tmp7 = i12.TypesErrorCodeNotSupported();
         case 2:
-          tmp7 = i11.TypesErrorCodeInvalidArgument();
+          tmp7 = i12.TypesErrorCodeInvalidArgument();
         case 3:
-          tmp7 = i11.TypesErrorCodeOutOfMemory();
+          tmp7 = i12.TypesErrorCodeOutOfMemory();
         case 4:
-          tmp7 = i11.TypesErrorCodeTimeout();
+          tmp7 = i12.TypesErrorCodeTimeout();
         case 5:
-          tmp7 = i11.TypesErrorCodeInvalidState();
+          tmp7 = i12.TypesErrorCodeInvalidState();
         case 6:
-          tmp7 = i11.TypesErrorCodeAddressNotBindable();
+          tmp7 = i12.TypesErrorCodeAddressNotBindable();
         case 7:
-          tmp7 = i11.TypesErrorCodeAddressInUse();
+          tmp7 = i12.TypesErrorCodeAddressInUse();
         case 8:
-          tmp7 = i11.TypesErrorCodeRemoteUnreachable();
+          tmp7 = i12.TypesErrorCodeRemoteUnreachable();
         case 9:
-          tmp7 = i11.TypesErrorCodeConnectionRefused();
+          tmp7 = i12.TypesErrorCodeConnectionRefused();
         case 10:
-          tmp7 = i11.TypesErrorCodeConnectionBroken();
+          tmp7 = i12.TypesErrorCodeConnectionBroken();
         case 11:
-          tmp7 = i11.TypesErrorCodeConnectionReset();
+          tmp7 = i12.TypesErrorCodeConnectionReset();
         case 12:
-          tmp7 = i11.TypesErrorCodeConnectionAborted();
+          tmp7 = i12.TypesErrorCodeConnectionAborted();
         case 13:
-          tmp7 = i11.TypesErrorCodeDatagramTooLarge();
+          tmp7 = i12.TypesErrorCodeDatagramTooLarge();
         case 14:
           final tmp3 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 8);
           final i0.Option<String> tmp6;
@@ -8253,7 +8707,7 @@ final class _Imported$11 implements i11.Types {
             tmp6 = .none;
           }
 
-          tmp7 = i11.TypesErrorCodeOther(tmp6);
+          tmp7 = i12.TypesErrorCodeOther(tmp6);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -8269,45 +8723,45 @@ final class _Imported$11 implements i11.Types {
   }
 
   @override
-  i0.Result<int, i11.TypesErrorCode> methodTcpSocketGetKeepAliveInterval({
-    required i0.Borrowed<i11.TypesTcpSocket> self,
+  i0.Result<int, i12.TypesErrorCode> methodTcpSocketGetKeepAliveInterval({
+    required i0.Borrowed<i12.TypesTcpSocket> self,
   }) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(8), const i2.WasmI32(24));
-    _import142(i2.WasmI32.fromInt(self.handle), tmp0);
+    _import151(i2.WasmI32.fromInt(self.handle), tmp0);
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
-    final i0.Result<int, i11.TypesErrorCode> tmp9;
+    final i0.Result<int, i12.TypesErrorCode> tmp9;
     if (tmp1.toBool()) {
       final tmp3 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 8);
-      final i11.TypesErrorCode tmp8;
+      final i12.TypesErrorCode tmp8;
       switch (tmp3.toIntUnsigned()) {
         case 0:
-          tmp8 = i11.TypesErrorCodeAccessDenied();
+          tmp8 = i12.TypesErrorCodeAccessDenied();
         case 1:
-          tmp8 = i11.TypesErrorCodeNotSupported();
+          tmp8 = i12.TypesErrorCodeNotSupported();
         case 2:
-          tmp8 = i11.TypesErrorCodeInvalidArgument();
+          tmp8 = i12.TypesErrorCodeInvalidArgument();
         case 3:
-          tmp8 = i11.TypesErrorCodeOutOfMemory();
+          tmp8 = i12.TypesErrorCodeOutOfMemory();
         case 4:
-          tmp8 = i11.TypesErrorCodeTimeout();
+          tmp8 = i12.TypesErrorCodeTimeout();
         case 5:
-          tmp8 = i11.TypesErrorCodeInvalidState();
+          tmp8 = i12.TypesErrorCodeInvalidState();
         case 6:
-          tmp8 = i11.TypesErrorCodeAddressNotBindable();
+          tmp8 = i12.TypesErrorCodeAddressNotBindable();
         case 7:
-          tmp8 = i11.TypesErrorCodeAddressInUse();
+          tmp8 = i12.TypesErrorCodeAddressInUse();
         case 8:
-          tmp8 = i11.TypesErrorCodeRemoteUnreachable();
+          tmp8 = i12.TypesErrorCodeRemoteUnreachable();
         case 9:
-          tmp8 = i11.TypesErrorCodeConnectionRefused();
+          tmp8 = i12.TypesErrorCodeConnectionRefused();
         case 10:
-          tmp8 = i11.TypesErrorCodeConnectionBroken();
+          tmp8 = i12.TypesErrorCodeConnectionBroken();
         case 11:
-          tmp8 = i11.TypesErrorCodeConnectionReset();
+          tmp8 = i12.TypesErrorCodeConnectionReset();
         case 12:
-          tmp8 = i11.TypesErrorCodeConnectionAborted();
+          tmp8 = i12.TypesErrorCodeConnectionAborted();
         case 13:
-          tmp8 = i11.TypesErrorCodeDatagramTooLarge();
+          tmp8 = i12.TypesErrorCodeDatagramTooLarge();
         case 14:
           final tmp4 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 12);
           final i0.Option<String> tmp7;
@@ -8320,7 +8774,7 @@ final class _Imported$11 implements i11.Types {
             tmp7 = .none;
           }
 
-          tmp8 = i11.TypesErrorCodeOther(tmp7);
+          tmp8 = i12.TypesErrorCodeOther(tmp7);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -8338,50 +8792,50 @@ final class _Imported$11 implements i11.Types {
   }
 
   @override
-  i0.Result<void, i11.TypesErrorCode> methodTcpSocketSetKeepAliveInterval({
-    required i0.Borrowed<i11.TypesTcpSocket> self,
+  i0.Result<void, i12.TypesErrorCode> methodTcpSocketSetKeepAliveInterval({
+    required i0.Borrowed<i12.TypesTcpSocket> self,
     required int value,
   }) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    _import143(
+    _import152(
       i2.WasmI32.fromInt(self.handle),
       i2.WasmI64.fromInt(value),
       tmp0,
     );
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
-    final i0.Result<void, i11.TypesErrorCode> tmp8;
+    final i0.Result<void, i12.TypesErrorCode> tmp8;
     if (tmp1.toBool()) {
       final tmp2 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 4);
-      final i11.TypesErrorCode tmp7;
+      final i12.TypesErrorCode tmp7;
       switch (tmp2.toIntUnsigned()) {
         case 0:
-          tmp7 = i11.TypesErrorCodeAccessDenied();
+          tmp7 = i12.TypesErrorCodeAccessDenied();
         case 1:
-          tmp7 = i11.TypesErrorCodeNotSupported();
+          tmp7 = i12.TypesErrorCodeNotSupported();
         case 2:
-          tmp7 = i11.TypesErrorCodeInvalidArgument();
+          tmp7 = i12.TypesErrorCodeInvalidArgument();
         case 3:
-          tmp7 = i11.TypesErrorCodeOutOfMemory();
+          tmp7 = i12.TypesErrorCodeOutOfMemory();
         case 4:
-          tmp7 = i11.TypesErrorCodeTimeout();
+          tmp7 = i12.TypesErrorCodeTimeout();
         case 5:
-          tmp7 = i11.TypesErrorCodeInvalidState();
+          tmp7 = i12.TypesErrorCodeInvalidState();
         case 6:
-          tmp7 = i11.TypesErrorCodeAddressNotBindable();
+          tmp7 = i12.TypesErrorCodeAddressNotBindable();
         case 7:
-          tmp7 = i11.TypesErrorCodeAddressInUse();
+          tmp7 = i12.TypesErrorCodeAddressInUse();
         case 8:
-          tmp7 = i11.TypesErrorCodeRemoteUnreachable();
+          tmp7 = i12.TypesErrorCodeRemoteUnreachable();
         case 9:
-          tmp7 = i11.TypesErrorCodeConnectionRefused();
+          tmp7 = i12.TypesErrorCodeConnectionRefused();
         case 10:
-          tmp7 = i11.TypesErrorCodeConnectionBroken();
+          tmp7 = i12.TypesErrorCodeConnectionBroken();
         case 11:
-          tmp7 = i11.TypesErrorCodeConnectionReset();
+          tmp7 = i12.TypesErrorCodeConnectionReset();
         case 12:
-          tmp7 = i11.TypesErrorCodeConnectionAborted();
+          tmp7 = i12.TypesErrorCodeConnectionAborted();
         case 13:
-          tmp7 = i11.TypesErrorCodeDatagramTooLarge();
+          tmp7 = i12.TypesErrorCodeDatagramTooLarge();
         case 14:
           final tmp3 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 8);
           final i0.Option<String> tmp6;
@@ -8394,7 +8848,7 @@ final class _Imported$11 implements i11.Types {
             tmp6 = .none;
           }
 
-          tmp7 = i11.TypesErrorCodeOther(tmp6);
+          tmp7 = i12.TypesErrorCodeOther(tmp6);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -8410,45 +8864,45 @@ final class _Imported$11 implements i11.Types {
   }
 
   @override
-  i0.Result<int, i11.TypesErrorCode> methodTcpSocketGetKeepAliveCount({
-    required i0.Borrowed<i11.TypesTcpSocket> self,
+  i0.Result<int, i12.TypesErrorCode> methodTcpSocketGetKeepAliveCount({
+    required i0.Borrowed<i12.TypesTcpSocket> self,
   }) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    _import144(i2.WasmI32.fromInt(self.handle), tmp0);
+    _import153(i2.WasmI32.fromInt(self.handle), tmp0);
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
-    final i0.Result<int, i11.TypesErrorCode> tmp9;
+    final i0.Result<int, i12.TypesErrorCode> tmp9;
     if (tmp1.toBool()) {
       final tmp3 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 4);
-      final i11.TypesErrorCode tmp8;
+      final i12.TypesErrorCode tmp8;
       switch (tmp3.toIntUnsigned()) {
         case 0:
-          tmp8 = i11.TypesErrorCodeAccessDenied();
+          tmp8 = i12.TypesErrorCodeAccessDenied();
         case 1:
-          tmp8 = i11.TypesErrorCodeNotSupported();
+          tmp8 = i12.TypesErrorCodeNotSupported();
         case 2:
-          tmp8 = i11.TypesErrorCodeInvalidArgument();
+          tmp8 = i12.TypesErrorCodeInvalidArgument();
         case 3:
-          tmp8 = i11.TypesErrorCodeOutOfMemory();
+          tmp8 = i12.TypesErrorCodeOutOfMemory();
         case 4:
-          tmp8 = i11.TypesErrorCodeTimeout();
+          tmp8 = i12.TypesErrorCodeTimeout();
         case 5:
-          tmp8 = i11.TypesErrorCodeInvalidState();
+          tmp8 = i12.TypesErrorCodeInvalidState();
         case 6:
-          tmp8 = i11.TypesErrorCodeAddressNotBindable();
+          tmp8 = i12.TypesErrorCodeAddressNotBindable();
         case 7:
-          tmp8 = i11.TypesErrorCodeAddressInUse();
+          tmp8 = i12.TypesErrorCodeAddressInUse();
         case 8:
-          tmp8 = i11.TypesErrorCodeRemoteUnreachable();
+          tmp8 = i12.TypesErrorCodeRemoteUnreachable();
         case 9:
-          tmp8 = i11.TypesErrorCodeConnectionRefused();
+          tmp8 = i12.TypesErrorCodeConnectionRefused();
         case 10:
-          tmp8 = i11.TypesErrorCodeConnectionBroken();
+          tmp8 = i12.TypesErrorCodeConnectionBroken();
         case 11:
-          tmp8 = i11.TypesErrorCodeConnectionReset();
+          tmp8 = i12.TypesErrorCodeConnectionReset();
         case 12:
-          tmp8 = i11.TypesErrorCodeConnectionAborted();
+          tmp8 = i12.TypesErrorCodeConnectionAborted();
         case 13:
-          tmp8 = i11.TypesErrorCodeDatagramTooLarge();
+          tmp8 = i12.TypesErrorCodeDatagramTooLarge();
         case 14:
           final tmp4 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 8);
           final i0.Option<String> tmp7;
@@ -8461,7 +8915,7 @@ final class _Imported$11 implements i11.Types {
             tmp7 = .none;
           }
 
-          tmp8 = i11.TypesErrorCodeOther(tmp7);
+          tmp8 = i12.TypesErrorCodeOther(tmp7);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -8479,50 +8933,50 @@ final class _Imported$11 implements i11.Types {
   }
 
   @override
-  i0.Result<void, i11.TypesErrorCode> methodTcpSocketSetKeepAliveCount({
-    required i0.Borrowed<i11.TypesTcpSocket> self,
+  i0.Result<void, i12.TypesErrorCode> methodTcpSocketSetKeepAliveCount({
+    required i0.Borrowed<i12.TypesTcpSocket> self,
     required int value,
   }) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    _import145(
+    _import154(
       i2.WasmI32.fromInt(self.handle),
       i2.WasmI32.fromInt(value),
       tmp0,
     );
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
-    final i0.Result<void, i11.TypesErrorCode> tmp8;
+    final i0.Result<void, i12.TypesErrorCode> tmp8;
     if (tmp1.toBool()) {
       final tmp2 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 4);
-      final i11.TypesErrorCode tmp7;
+      final i12.TypesErrorCode tmp7;
       switch (tmp2.toIntUnsigned()) {
         case 0:
-          tmp7 = i11.TypesErrorCodeAccessDenied();
+          tmp7 = i12.TypesErrorCodeAccessDenied();
         case 1:
-          tmp7 = i11.TypesErrorCodeNotSupported();
+          tmp7 = i12.TypesErrorCodeNotSupported();
         case 2:
-          tmp7 = i11.TypesErrorCodeInvalidArgument();
+          tmp7 = i12.TypesErrorCodeInvalidArgument();
         case 3:
-          tmp7 = i11.TypesErrorCodeOutOfMemory();
+          tmp7 = i12.TypesErrorCodeOutOfMemory();
         case 4:
-          tmp7 = i11.TypesErrorCodeTimeout();
+          tmp7 = i12.TypesErrorCodeTimeout();
         case 5:
-          tmp7 = i11.TypesErrorCodeInvalidState();
+          tmp7 = i12.TypesErrorCodeInvalidState();
         case 6:
-          tmp7 = i11.TypesErrorCodeAddressNotBindable();
+          tmp7 = i12.TypesErrorCodeAddressNotBindable();
         case 7:
-          tmp7 = i11.TypesErrorCodeAddressInUse();
+          tmp7 = i12.TypesErrorCodeAddressInUse();
         case 8:
-          tmp7 = i11.TypesErrorCodeRemoteUnreachable();
+          tmp7 = i12.TypesErrorCodeRemoteUnreachable();
         case 9:
-          tmp7 = i11.TypesErrorCodeConnectionRefused();
+          tmp7 = i12.TypesErrorCodeConnectionRefused();
         case 10:
-          tmp7 = i11.TypesErrorCodeConnectionBroken();
+          tmp7 = i12.TypesErrorCodeConnectionBroken();
         case 11:
-          tmp7 = i11.TypesErrorCodeConnectionReset();
+          tmp7 = i12.TypesErrorCodeConnectionReset();
         case 12:
-          tmp7 = i11.TypesErrorCodeConnectionAborted();
+          tmp7 = i12.TypesErrorCodeConnectionAborted();
         case 13:
-          tmp7 = i11.TypesErrorCodeDatagramTooLarge();
+          tmp7 = i12.TypesErrorCodeDatagramTooLarge();
         case 14:
           final tmp3 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 8);
           final i0.Option<String> tmp6;
@@ -8535,7 +8989,7 @@ final class _Imported$11 implements i11.Types {
             tmp6 = .none;
           }
 
-          tmp7 = i11.TypesErrorCodeOther(tmp6);
+          tmp7 = i12.TypesErrorCodeOther(tmp6);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -8551,45 +9005,45 @@ final class _Imported$11 implements i11.Types {
   }
 
   @override
-  i0.Result<int, i11.TypesErrorCode> methodTcpSocketGetHopLimit({
-    required i0.Borrowed<i11.TypesTcpSocket> self,
+  i0.Result<int, i12.TypesErrorCode> methodTcpSocketGetHopLimit({
+    required i0.Borrowed<i12.TypesTcpSocket> self,
   }) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    _import146(i2.WasmI32.fromInt(self.handle), tmp0);
+    _import155(i2.WasmI32.fromInt(self.handle), tmp0);
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
-    final i0.Result<int, i11.TypesErrorCode> tmp9;
+    final i0.Result<int, i12.TypesErrorCode> tmp9;
     if (tmp1.toBool()) {
       final tmp3 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 4);
-      final i11.TypesErrorCode tmp8;
+      final i12.TypesErrorCode tmp8;
       switch (tmp3.toIntUnsigned()) {
         case 0:
-          tmp8 = i11.TypesErrorCodeAccessDenied();
+          tmp8 = i12.TypesErrorCodeAccessDenied();
         case 1:
-          tmp8 = i11.TypesErrorCodeNotSupported();
+          tmp8 = i12.TypesErrorCodeNotSupported();
         case 2:
-          tmp8 = i11.TypesErrorCodeInvalidArgument();
+          tmp8 = i12.TypesErrorCodeInvalidArgument();
         case 3:
-          tmp8 = i11.TypesErrorCodeOutOfMemory();
+          tmp8 = i12.TypesErrorCodeOutOfMemory();
         case 4:
-          tmp8 = i11.TypesErrorCodeTimeout();
+          tmp8 = i12.TypesErrorCodeTimeout();
         case 5:
-          tmp8 = i11.TypesErrorCodeInvalidState();
+          tmp8 = i12.TypesErrorCodeInvalidState();
         case 6:
-          tmp8 = i11.TypesErrorCodeAddressNotBindable();
+          tmp8 = i12.TypesErrorCodeAddressNotBindable();
         case 7:
-          tmp8 = i11.TypesErrorCodeAddressInUse();
+          tmp8 = i12.TypesErrorCodeAddressInUse();
         case 8:
-          tmp8 = i11.TypesErrorCodeRemoteUnreachable();
+          tmp8 = i12.TypesErrorCodeRemoteUnreachable();
         case 9:
-          tmp8 = i11.TypesErrorCodeConnectionRefused();
+          tmp8 = i12.TypesErrorCodeConnectionRefused();
         case 10:
-          tmp8 = i11.TypesErrorCodeConnectionBroken();
+          tmp8 = i12.TypesErrorCodeConnectionBroken();
         case 11:
-          tmp8 = i11.TypesErrorCodeConnectionReset();
+          tmp8 = i12.TypesErrorCodeConnectionReset();
         case 12:
-          tmp8 = i11.TypesErrorCodeConnectionAborted();
+          tmp8 = i12.TypesErrorCodeConnectionAborted();
         case 13:
-          tmp8 = i11.TypesErrorCodeDatagramTooLarge();
+          tmp8 = i12.TypesErrorCodeDatagramTooLarge();
         case 14:
           final tmp4 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 8);
           final i0.Option<String> tmp7;
@@ -8602,7 +9056,7 @@ final class _Imported$11 implements i11.Types {
             tmp7 = .none;
           }
 
-          tmp8 = i11.TypesErrorCodeOther(tmp7);
+          tmp8 = i12.TypesErrorCodeOther(tmp7);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -8620,50 +9074,50 @@ final class _Imported$11 implements i11.Types {
   }
 
   @override
-  i0.Result<void, i11.TypesErrorCode> methodTcpSocketSetHopLimit({
-    required i0.Borrowed<i11.TypesTcpSocket> self,
+  i0.Result<void, i12.TypesErrorCode> methodTcpSocketSetHopLimit({
+    required i0.Borrowed<i12.TypesTcpSocket> self,
     required int value,
   }) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    _import147(
+    _import156(
       i2.WasmI32.fromInt(self.handle),
       i2.WasmI32.uint8FromInt(value),
       tmp0,
     );
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
-    final i0.Result<void, i11.TypesErrorCode> tmp8;
+    final i0.Result<void, i12.TypesErrorCode> tmp8;
     if (tmp1.toBool()) {
       final tmp2 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 4);
-      final i11.TypesErrorCode tmp7;
+      final i12.TypesErrorCode tmp7;
       switch (tmp2.toIntUnsigned()) {
         case 0:
-          tmp7 = i11.TypesErrorCodeAccessDenied();
+          tmp7 = i12.TypesErrorCodeAccessDenied();
         case 1:
-          tmp7 = i11.TypesErrorCodeNotSupported();
+          tmp7 = i12.TypesErrorCodeNotSupported();
         case 2:
-          tmp7 = i11.TypesErrorCodeInvalidArgument();
+          tmp7 = i12.TypesErrorCodeInvalidArgument();
         case 3:
-          tmp7 = i11.TypesErrorCodeOutOfMemory();
+          tmp7 = i12.TypesErrorCodeOutOfMemory();
         case 4:
-          tmp7 = i11.TypesErrorCodeTimeout();
+          tmp7 = i12.TypesErrorCodeTimeout();
         case 5:
-          tmp7 = i11.TypesErrorCodeInvalidState();
+          tmp7 = i12.TypesErrorCodeInvalidState();
         case 6:
-          tmp7 = i11.TypesErrorCodeAddressNotBindable();
+          tmp7 = i12.TypesErrorCodeAddressNotBindable();
         case 7:
-          tmp7 = i11.TypesErrorCodeAddressInUse();
+          tmp7 = i12.TypesErrorCodeAddressInUse();
         case 8:
-          tmp7 = i11.TypesErrorCodeRemoteUnreachable();
+          tmp7 = i12.TypesErrorCodeRemoteUnreachable();
         case 9:
-          tmp7 = i11.TypesErrorCodeConnectionRefused();
+          tmp7 = i12.TypesErrorCodeConnectionRefused();
         case 10:
-          tmp7 = i11.TypesErrorCodeConnectionBroken();
+          tmp7 = i12.TypesErrorCodeConnectionBroken();
         case 11:
-          tmp7 = i11.TypesErrorCodeConnectionReset();
+          tmp7 = i12.TypesErrorCodeConnectionReset();
         case 12:
-          tmp7 = i11.TypesErrorCodeConnectionAborted();
+          tmp7 = i12.TypesErrorCodeConnectionAborted();
         case 13:
-          tmp7 = i11.TypesErrorCodeDatagramTooLarge();
+          tmp7 = i12.TypesErrorCodeDatagramTooLarge();
         case 14:
           final tmp3 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 8);
           final i0.Option<String> tmp6;
@@ -8676,7 +9130,7 @@ final class _Imported$11 implements i11.Types {
             tmp6 = .none;
           }
 
-          tmp7 = i11.TypesErrorCodeOther(tmp6);
+          tmp7 = i12.TypesErrorCodeOther(tmp6);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -8692,45 +9146,45 @@ final class _Imported$11 implements i11.Types {
   }
 
   @override
-  i0.Result<int, i11.TypesErrorCode> methodTcpSocketGetReceiveBufferSize({
-    required i0.Borrowed<i11.TypesTcpSocket> self,
+  i0.Result<int, i12.TypesErrorCode> methodTcpSocketGetReceiveBufferSize({
+    required i0.Borrowed<i12.TypesTcpSocket> self,
   }) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(8), const i2.WasmI32(24));
-    _import148(i2.WasmI32.fromInt(self.handle), tmp0);
+    _import157(i2.WasmI32.fromInt(self.handle), tmp0);
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
-    final i0.Result<int, i11.TypesErrorCode> tmp9;
+    final i0.Result<int, i12.TypesErrorCode> tmp9;
     if (tmp1.toBool()) {
       final tmp3 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 8);
-      final i11.TypesErrorCode tmp8;
+      final i12.TypesErrorCode tmp8;
       switch (tmp3.toIntUnsigned()) {
         case 0:
-          tmp8 = i11.TypesErrorCodeAccessDenied();
+          tmp8 = i12.TypesErrorCodeAccessDenied();
         case 1:
-          tmp8 = i11.TypesErrorCodeNotSupported();
+          tmp8 = i12.TypesErrorCodeNotSupported();
         case 2:
-          tmp8 = i11.TypesErrorCodeInvalidArgument();
+          tmp8 = i12.TypesErrorCodeInvalidArgument();
         case 3:
-          tmp8 = i11.TypesErrorCodeOutOfMemory();
+          tmp8 = i12.TypesErrorCodeOutOfMemory();
         case 4:
-          tmp8 = i11.TypesErrorCodeTimeout();
+          tmp8 = i12.TypesErrorCodeTimeout();
         case 5:
-          tmp8 = i11.TypesErrorCodeInvalidState();
+          tmp8 = i12.TypesErrorCodeInvalidState();
         case 6:
-          tmp8 = i11.TypesErrorCodeAddressNotBindable();
+          tmp8 = i12.TypesErrorCodeAddressNotBindable();
         case 7:
-          tmp8 = i11.TypesErrorCodeAddressInUse();
+          tmp8 = i12.TypesErrorCodeAddressInUse();
         case 8:
-          tmp8 = i11.TypesErrorCodeRemoteUnreachable();
+          tmp8 = i12.TypesErrorCodeRemoteUnreachable();
         case 9:
-          tmp8 = i11.TypesErrorCodeConnectionRefused();
+          tmp8 = i12.TypesErrorCodeConnectionRefused();
         case 10:
-          tmp8 = i11.TypesErrorCodeConnectionBroken();
+          tmp8 = i12.TypesErrorCodeConnectionBroken();
         case 11:
-          tmp8 = i11.TypesErrorCodeConnectionReset();
+          tmp8 = i12.TypesErrorCodeConnectionReset();
         case 12:
-          tmp8 = i11.TypesErrorCodeConnectionAborted();
+          tmp8 = i12.TypesErrorCodeConnectionAborted();
         case 13:
-          tmp8 = i11.TypesErrorCodeDatagramTooLarge();
+          tmp8 = i12.TypesErrorCodeDatagramTooLarge();
         case 14:
           final tmp4 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 12);
           final i0.Option<String> tmp7;
@@ -8743,7 +9197,7 @@ final class _Imported$11 implements i11.Types {
             tmp7 = .none;
           }
 
-          tmp8 = i11.TypesErrorCodeOther(tmp7);
+          tmp8 = i12.TypesErrorCodeOther(tmp7);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -8761,50 +9215,50 @@ final class _Imported$11 implements i11.Types {
   }
 
   @override
-  i0.Result<void, i11.TypesErrorCode> methodTcpSocketSetReceiveBufferSize({
-    required i0.Borrowed<i11.TypesTcpSocket> self,
+  i0.Result<void, i12.TypesErrorCode> methodTcpSocketSetReceiveBufferSize({
+    required i0.Borrowed<i12.TypesTcpSocket> self,
     required int value,
   }) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    _import149(
+    _import158(
       i2.WasmI32.fromInt(self.handle),
       i2.WasmI64.fromInt(value),
       tmp0,
     );
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
-    final i0.Result<void, i11.TypesErrorCode> tmp8;
+    final i0.Result<void, i12.TypesErrorCode> tmp8;
     if (tmp1.toBool()) {
       final tmp2 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 4);
-      final i11.TypesErrorCode tmp7;
+      final i12.TypesErrorCode tmp7;
       switch (tmp2.toIntUnsigned()) {
         case 0:
-          tmp7 = i11.TypesErrorCodeAccessDenied();
+          tmp7 = i12.TypesErrorCodeAccessDenied();
         case 1:
-          tmp7 = i11.TypesErrorCodeNotSupported();
+          tmp7 = i12.TypesErrorCodeNotSupported();
         case 2:
-          tmp7 = i11.TypesErrorCodeInvalidArgument();
+          tmp7 = i12.TypesErrorCodeInvalidArgument();
         case 3:
-          tmp7 = i11.TypesErrorCodeOutOfMemory();
+          tmp7 = i12.TypesErrorCodeOutOfMemory();
         case 4:
-          tmp7 = i11.TypesErrorCodeTimeout();
+          tmp7 = i12.TypesErrorCodeTimeout();
         case 5:
-          tmp7 = i11.TypesErrorCodeInvalidState();
+          tmp7 = i12.TypesErrorCodeInvalidState();
         case 6:
-          tmp7 = i11.TypesErrorCodeAddressNotBindable();
+          tmp7 = i12.TypesErrorCodeAddressNotBindable();
         case 7:
-          tmp7 = i11.TypesErrorCodeAddressInUse();
+          tmp7 = i12.TypesErrorCodeAddressInUse();
         case 8:
-          tmp7 = i11.TypesErrorCodeRemoteUnreachable();
+          tmp7 = i12.TypesErrorCodeRemoteUnreachable();
         case 9:
-          tmp7 = i11.TypesErrorCodeConnectionRefused();
+          tmp7 = i12.TypesErrorCodeConnectionRefused();
         case 10:
-          tmp7 = i11.TypesErrorCodeConnectionBroken();
+          tmp7 = i12.TypesErrorCodeConnectionBroken();
         case 11:
-          tmp7 = i11.TypesErrorCodeConnectionReset();
+          tmp7 = i12.TypesErrorCodeConnectionReset();
         case 12:
-          tmp7 = i11.TypesErrorCodeConnectionAborted();
+          tmp7 = i12.TypesErrorCodeConnectionAborted();
         case 13:
-          tmp7 = i11.TypesErrorCodeDatagramTooLarge();
+          tmp7 = i12.TypesErrorCodeDatagramTooLarge();
         case 14:
           final tmp3 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 8);
           final i0.Option<String> tmp6;
@@ -8817,7 +9271,7 @@ final class _Imported$11 implements i11.Types {
             tmp6 = .none;
           }
 
-          tmp7 = i11.TypesErrorCodeOther(tmp6);
+          tmp7 = i12.TypesErrorCodeOther(tmp6);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -8833,45 +9287,45 @@ final class _Imported$11 implements i11.Types {
   }
 
   @override
-  i0.Result<int, i11.TypesErrorCode> methodTcpSocketGetSendBufferSize({
-    required i0.Borrowed<i11.TypesTcpSocket> self,
+  i0.Result<int, i12.TypesErrorCode> methodTcpSocketGetSendBufferSize({
+    required i0.Borrowed<i12.TypesTcpSocket> self,
   }) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(8), const i2.WasmI32(24));
-    _import150(i2.WasmI32.fromInt(self.handle), tmp0);
+    _import159(i2.WasmI32.fromInt(self.handle), tmp0);
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
-    final i0.Result<int, i11.TypesErrorCode> tmp9;
+    final i0.Result<int, i12.TypesErrorCode> tmp9;
     if (tmp1.toBool()) {
       final tmp3 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 8);
-      final i11.TypesErrorCode tmp8;
+      final i12.TypesErrorCode tmp8;
       switch (tmp3.toIntUnsigned()) {
         case 0:
-          tmp8 = i11.TypesErrorCodeAccessDenied();
+          tmp8 = i12.TypesErrorCodeAccessDenied();
         case 1:
-          tmp8 = i11.TypesErrorCodeNotSupported();
+          tmp8 = i12.TypesErrorCodeNotSupported();
         case 2:
-          tmp8 = i11.TypesErrorCodeInvalidArgument();
+          tmp8 = i12.TypesErrorCodeInvalidArgument();
         case 3:
-          tmp8 = i11.TypesErrorCodeOutOfMemory();
+          tmp8 = i12.TypesErrorCodeOutOfMemory();
         case 4:
-          tmp8 = i11.TypesErrorCodeTimeout();
+          tmp8 = i12.TypesErrorCodeTimeout();
         case 5:
-          tmp8 = i11.TypesErrorCodeInvalidState();
+          tmp8 = i12.TypesErrorCodeInvalidState();
         case 6:
-          tmp8 = i11.TypesErrorCodeAddressNotBindable();
+          tmp8 = i12.TypesErrorCodeAddressNotBindable();
         case 7:
-          tmp8 = i11.TypesErrorCodeAddressInUse();
+          tmp8 = i12.TypesErrorCodeAddressInUse();
         case 8:
-          tmp8 = i11.TypesErrorCodeRemoteUnreachable();
+          tmp8 = i12.TypesErrorCodeRemoteUnreachable();
         case 9:
-          tmp8 = i11.TypesErrorCodeConnectionRefused();
+          tmp8 = i12.TypesErrorCodeConnectionRefused();
         case 10:
-          tmp8 = i11.TypesErrorCodeConnectionBroken();
+          tmp8 = i12.TypesErrorCodeConnectionBroken();
         case 11:
-          tmp8 = i11.TypesErrorCodeConnectionReset();
+          tmp8 = i12.TypesErrorCodeConnectionReset();
         case 12:
-          tmp8 = i11.TypesErrorCodeConnectionAborted();
+          tmp8 = i12.TypesErrorCodeConnectionAborted();
         case 13:
-          tmp8 = i11.TypesErrorCodeDatagramTooLarge();
+          tmp8 = i12.TypesErrorCodeDatagramTooLarge();
         case 14:
           final tmp4 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 12);
           final i0.Option<String> tmp7;
@@ -8884,7 +9338,7 @@ final class _Imported$11 implements i11.Types {
             tmp7 = .none;
           }
 
-          tmp8 = i11.TypesErrorCodeOther(tmp7);
+          tmp8 = i12.TypesErrorCodeOther(tmp7);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -8902,50 +9356,50 @@ final class _Imported$11 implements i11.Types {
   }
 
   @override
-  i0.Result<void, i11.TypesErrorCode> methodTcpSocketSetSendBufferSize({
-    required i0.Borrowed<i11.TypesTcpSocket> self,
+  i0.Result<void, i12.TypesErrorCode> methodTcpSocketSetSendBufferSize({
+    required i0.Borrowed<i12.TypesTcpSocket> self,
     required int value,
   }) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    _import151(
+    _import160(
       i2.WasmI32.fromInt(self.handle),
       i2.WasmI64.fromInt(value),
       tmp0,
     );
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
-    final i0.Result<void, i11.TypesErrorCode> tmp8;
+    final i0.Result<void, i12.TypesErrorCode> tmp8;
     if (tmp1.toBool()) {
       final tmp2 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 4);
-      final i11.TypesErrorCode tmp7;
+      final i12.TypesErrorCode tmp7;
       switch (tmp2.toIntUnsigned()) {
         case 0:
-          tmp7 = i11.TypesErrorCodeAccessDenied();
+          tmp7 = i12.TypesErrorCodeAccessDenied();
         case 1:
-          tmp7 = i11.TypesErrorCodeNotSupported();
+          tmp7 = i12.TypesErrorCodeNotSupported();
         case 2:
-          tmp7 = i11.TypesErrorCodeInvalidArgument();
+          tmp7 = i12.TypesErrorCodeInvalidArgument();
         case 3:
-          tmp7 = i11.TypesErrorCodeOutOfMemory();
+          tmp7 = i12.TypesErrorCodeOutOfMemory();
         case 4:
-          tmp7 = i11.TypesErrorCodeTimeout();
+          tmp7 = i12.TypesErrorCodeTimeout();
         case 5:
-          tmp7 = i11.TypesErrorCodeInvalidState();
+          tmp7 = i12.TypesErrorCodeInvalidState();
         case 6:
-          tmp7 = i11.TypesErrorCodeAddressNotBindable();
+          tmp7 = i12.TypesErrorCodeAddressNotBindable();
         case 7:
-          tmp7 = i11.TypesErrorCodeAddressInUse();
+          tmp7 = i12.TypesErrorCodeAddressInUse();
         case 8:
-          tmp7 = i11.TypesErrorCodeRemoteUnreachable();
+          tmp7 = i12.TypesErrorCodeRemoteUnreachable();
         case 9:
-          tmp7 = i11.TypesErrorCodeConnectionRefused();
+          tmp7 = i12.TypesErrorCodeConnectionRefused();
         case 10:
-          tmp7 = i11.TypesErrorCodeConnectionBroken();
+          tmp7 = i12.TypesErrorCodeConnectionBroken();
         case 11:
-          tmp7 = i11.TypesErrorCodeConnectionReset();
+          tmp7 = i12.TypesErrorCodeConnectionReset();
         case 12:
-          tmp7 = i11.TypesErrorCodeConnectionAborted();
+          tmp7 = i12.TypesErrorCodeConnectionAborted();
         case 13:
-          tmp7 = i11.TypesErrorCodeDatagramTooLarge();
+          tmp7 = i12.TypesErrorCodeDatagramTooLarge();
         case 14:
           final tmp3 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 8);
           final i0.Option<String> tmp6;
@@ -8958,7 +9412,7 @@ final class _Imported$11 implements i11.Types {
             tmp6 = .none;
           }
 
-          tmp7 = i11.TypesErrorCodeOther(tmp6);
+          tmp7 = i12.TypesErrorCodeOther(tmp6);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -8974,44 +9428,44 @@ final class _Imported$11 implements i11.Types {
   }
 
   @override
-  i0.Result<i0.Owned<i11.TypesUdpSocket>, i11.TypesErrorCode>
-  staticUdpSocketCreate({required i11.TypesIpAddressFamily addressFamily}) {
+  i0.Result<i0.Owned<i12.TypesUdpSocket>, i12.TypesErrorCode>
+  staticUdpSocketCreate({required i12.TypesIpAddressFamily addressFamily}) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    _import152(addressFamily.index.toWasmI32(), tmp0);
+    _import161(addressFamily.index.toWasmI32(), tmp0);
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
-    final i0.Result<i0.Owned<i11.TypesUdpSocket>, i11.TypesErrorCode> tmp10;
+    final i0.Result<i0.Owned<i12.TypesUdpSocket>, i12.TypesErrorCode> tmp10;
     if (tmp1.toBool()) {
       final tmp4 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 4);
-      final i11.TypesErrorCode tmp9;
+      final i12.TypesErrorCode tmp9;
       switch (tmp4.toIntUnsigned()) {
         case 0:
-          tmp9 = i11.TypesErrorCodeAccessDenied();
+          tmp9 = i12.TypesErrorCodeAccessDenied();
         case 1:
-          tmp9 = i11.TypesErrorCodeNotSupported();
+          tmp9 = i12.TypesErrorCodeNotSupported();
         case 2:
-          tmp9 = i11.TypesErrorCodeInvalidArgument();
+          tmp9 = i12.TypesErrorCodeInvalidArgument();
         case 3:
-          tmp9 = i11.TypesErrorCodeOutOfMemory();
+          tmp9 = i12.TypesErrorCodeOutOfMemory();
         case 4:
-          tmp9 = i11.TypesErrorCodeTimeout();
+          tmp9 = i12.TypesErrorCodeTimeout();
         case 5:
-          tmp9 = i11.TypesErrorCodeInvalidState();
+          tmp9 = i12.TypesErrorCodeInvalidState();
         case 6:
-          tmp9 = i11.TypesErrorCodeAddressNotBindable();
+          tmp9 = i12.TypesErrorCodeAddressNotBindable();
         case 7:
-          tmp9 = i11.TypesErrorCodeAddressInUse();
+          tmp9 = i12.TypesErrorCodeAddressInUse();
         case 8:
-          tmp9 = i11.TypesErrorCodeRemoteUnreachable();
+          tmp9 = i12.TypesErrorCodeRemoteUnreachable();
         case 9:
-          tmp9 = i11.TypesErrorCodeConnectionRefused();
+          tmp9 = i12.TypesErrorCodeConnectionRefused();
         case 10:
-          tmp9 = i11.TypesErrorCodeConnectionBroken();
+          tmp9 = i12.TypesErrorCodeConnectionBroken();
         case 11:
-          tmp9 = i11.TypesErrorCodeConnectionReset();
+          tmp9 = i12.TypesErrorCodeConnectionReset();
         case 12:
-          tmp9 = i11.TypesErrorCodeConnectionAborted();
+          tmp9 = i12.TypesErrorCodeConnectionAborted();
         case 13:
-          tmp9 = i11.TypesErrorCodeDatagramTooLarge();
+          tmp9 = i12.TypesErrorCodeDatagramTooLarge();
         case 14:
           final tmp5 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 8);
           final i0.Option<String> tmp8;
@@ -9024,7 +9478,7 @@ final class _Imported$11 implements i11.Types {
             tmp8 = .none;
           }
 
-          tmp9 = i11.TypesErrorCodeOther(tmp8);
+          tmp9 = i12.TypesErrorCodeOther(tmp8);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -9033,7 +9487,7 @@ final class _Imported$11 implements i11.Types {
       tmp10 = .error(tmp9);
     } else {
       final tmp2 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 4);
-      final tmp3 = i0.Owned<i11.TypesUdpSocket>(tmp2.toIntUnsigned(), _drop$88);
+      final tmp3 = i0.Owned<i12.TypesUdpSocket>(tmp2.toIntUnsigned(), _drop$97);
       tmp10 = .ok(tmp3);
     }
 
@@ -9042,9 +9496,9 @@ final class _Imported$11 implements i11.Types {
   }
 
   @override
-  i0.Result<void, i11.TypesErrorCode> methodUdpSocketBind({
-    required i0.Borrowed<i11.TypesUdpSocket> self,
-    required i11.TypesIpSocketAddress localAddress,
+  i0.Result<void, i12.TypesErrorCode> methodUdpSocketBind({
+    required i0.Borrowed<i12.TypesUdpSocket> self,
+    required i12.TypesIpSocketAddress localAddress,
   }) {
     i2.WasmI32 tmp0;
     i2.WasmI32 tmp1;
@@ -9059,7 +9513,7 @@ final class _Imported$11 implements i11.Types {
     i2.WasmI32 tmp10;
     i2.WasmI32 tmp11;
     switch (localAddress) {
-      case i11.TypesIpSocketAddressIpv4(payload: final value):
+      case i12.TypesIpSocketAddressIpv4(payload: final value):
         tmp0 = const i2.WasmI32(0);
         tmp1 = i2.WasmI32.uint16FromInt(value.port);
         tmp2 = i2.WasmI32.uint8FromInt(value.address.$1);
@@ -9073,7 +9527,7 @@ final class _Imported$11 implements i11.Types {
         tmp10 = const i2.WasmI32(0);
         tmp11 = const i2.WasmI32(0);
 
-      case i11.TypesIpSocketAddressIpv6(payload: final value):
+      case i12.TypesIpSocketAddressIpv6(payload: final value):
         tmp0 = const i2.WasmI32(1);
         tmp1 = i2.WasmI32.uint16FromInt(value.port);
         tmp2 = i2.WasmI32.fromInt(value.flowInfo);
@@ -9088,7 +9542,7 @@ final class _Imported$11 implements i11.Types {
         tmp11 = i2.WasmI32.fromInt(value.scopeId);
     }
     var tmp12 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    _import154(
+    _import163(
       i2.WasmI32.fromInt(self.handle),
       tmp0,
       tmp1,
@@ -9105,39 +9559,39 @@ final class _Imported$11 implements i11.Types {
       tmp12,
     );
     final tmp13 = i0.memory.loadUint8(tmp12.toIntUnsigned(), offset: 0);
-    final i0.Result<void, i11.TypesErrorCode> tmp20;
+    final i0.Result<void, i12.TypesErrorCode> tmp20;
     if (tmp13.toBool()) {
       final tmp14 = i0.memory.loadUint8(tmp12.toIntUnsigned(), offset: 4);
-      final i11.TypesErrorCode tmp19;
+      final i12.TypesErrorCode tmp19;
       switch (tmp14.toIntUnsigned()) {
         case 0:
-          tmp19 = i11.TypesErrorCodeAccessDenied();
+          tmp19 = i12.TypesErrorCodeAccessDenied();
         case 1:
-          tmp19 = i11.TypesErrorCodeNotSupported();
+          tmp19 = i12.TypesErrorCodeNotSupported();
         case 2:
-          tmp19 = i11.TypesErrorCodeInvalidArgument();
+          tmp19 = i12.TypesErrorCodeInvalidArgument();
         case 3:
-          tmp19 = i11.TypesErrorCodeOutOfMemory();
+          tmp19 = i12.TypesErrorCodeOutOfMemory();
         case 4:
-          tmp19 = i11.TypesErrorCodeTimeout();
+          tmp19 = i12.TypesErrorCodeTimeout();
         case 5:
-          tmp19 = i11.TypesErrorCodeInvalidState();
+          tmp19 = i12.TypesErrorCodeInvalidState();
         case 6:
-          tmp19 = i11.TypesErrorCodeAddressNotBindable();
+          tmp19 = i12.TypesErrorCodeAddressNotBindable();
         case 7:
-          tmp19 = i11.TypesErrorCodeAddressInUse();
+          tmp19 = i12.TypesErrorCodeAddressInUse();
         case 8:
-          tmp19 = i11.TypesErrorCodeRemoteUnreachable();
+          tmp19 = i12.TypesErrorCodeRemoteUnreachable();
         case 9:
-          tmp19 = i11.TypesErrorCodeConnectionRefused();
+          tmp19 = i12.TypesErrorCodeConnectionRefused();
         case 10:
-          tmp19 = i11.TypesErrorCodeConnectionBroken();
+          tmp19 = i12.TypesErrorCodeConnectionBroken();
         case 11:
-          tmp19 = i11.TypesErrorCodeConnectionReset();
+          tmp19 = i12.TypesErrorCodeConnectionReset();
         case 12:
-          tmp19 = i11.TypesErrorCodeConnectionAborted();
+          tmp19 = i12.TypesErrorCodeConnectionAborted();
         case 13:
-          tmp19 = i11.TypesErrorCodeDatagramTooLarge();
+          tmp19 = i12.TypesErrorCodeDatagramTooLarge();
         case 14:
           final tmp15 = i0.memory.loadUint8(tmp12.toIntUnsigned(), offset: 8);
           final i0.Option<String> tmp18;
@@ -9156,7 +9610,7 @@ final class _Imported$11 implements i11.Types {
             tmp18 = .none;
           }
 
-          tmp19 = i11.TypesErrorCodeOther(tmp18);
+          tmp19 = i12.TypesErrorCodeOther(tmp18);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -9172,9 +9626,9 @@ final class _Imported$11 implements i11.Types {
   }
 
   @override
-  i0.Result<void, i11.TypesErrorCode> methodUdpSocketConnect({
-    required i0.Borrowed<i11.TypesUdpSocket> self,
-    required i11.TypesIpSocketAddress remoteAddress,
+  i0.Result<void, i12.TypesErrorCode> methodUdpSocketConnect({
+    required i0.Borrowed<i12.TypesUdpSocket> self,
+    required i12.TypesIpSocketAddress remoteAddress,
   }) {
     i2.WasmI32 tmp0;
     i2.WasmI32 tmp1;
@@ -9189,7 +9643,7 @@ final class _Imported$11 implements i11.Types {
     i2.WasmI32 tmp10;
     i2.WasmI32 tmp11;
     switch (remoteAddress) {
-      case i11.TypesIpSocketAddressIpv4(payload: final value):
+      case i12.TypesIpSocketAddressIpv4(payload: final value):
         tmp0 = const i2.WasmI32(0);
         tmp1 = i2.WasmI32.uint16FromInt(value.port);
         tmp2 = i2.WasmI32.uint8FromInt(value.address.$1);
@@ -9203,7 +9657,7 @@ final class _Imported$11 implements i11.Types {
         tmp10 = const i2.WasmI32(0);
         tmp11 = const i2.WasmI32(0);
 
-      case i11.TypesIpSocketAddressIpv6(payload: final value):
+      case i12.TypesIpSocketAddressIpv6(payload: final value):
         tmp0 = const i2.WasmI32(1);
         tmp1 = i2.WasmI32.uint16FromInt(value.port);
         tmp2 = i2.WasmI32.fromInt(value.flowInfo);
@@ -9218,7 +9672,7 @@ final class _Imported$11 implements i11.Types {
         tmp11 = i2.WasmI32.fromInt(value.scopeId);
     }
     var tmp12 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    _import155(
+    _import164(
       i2.WasmI32.fromInt(self.handle),
       tmp0,
       tmp1,
@@ -9235,39 +9689,39 @@ final class _Imported$11 implements i11.Types {
       tmp12,
     );
     final tmp13 = i0.memory.loadUint8(tmp12.toIntUnsigned(), offset: 0);
-    final i0.Result<void, i11.TypesErrorCode> tmp20;
+    final i0.Result<void, i12.TypesErrorCode> tmp20;
     if (tmp13.toBool()) {
       final tmp14 = i0.memory.loadUint8(tmp12.toIntUnsigned(), offset: 4);
-      final i11.TypesErrorCode tmp19;
+      final i12.TypesErrorCode tmp19;
       switch (tmp14.toIntUnsigned()) {
         case 0:
-          tmp19 = i11.TypesErrorCodeAccessDenied();
+          tmp19 = i12.TypesErrorCodeAccessDenied();
         case 1:
-          tmp19 = i11.TypesErrorCodeNotSupported();
+          tmp19 = i12.TypesErrorCodeNotSupported();
         case 2:
-          tmp19 = i11.TypesErrorCodeInvalidArgument();
+          tmp19 = i12.TypesErrorCodeInvalidArgument();
         case 3:
-          tmp19 = i11.TypesErrorCodeOutOfMemory();
+          tmp19 = i12.TypesErrorCodeOutOfMemory();
         case 4:
-          tmp19 = i11.TypesErrorCodeTimeout();
+          tmp19 = i12.TypesErrorCodeTimeout();
         case 5:
-          tmp19 = i11.TypesErrorCodeInvalidState();
+          tmp19 = i12.TypesErrorCodeInvalidState();
         case 6:
-          tmp19 = i11.TypesErrorCodeAddressNotBindable();
+          tmp19 = i12.TypesErrorCodeAddressNotBindable();
         case 7:
-          tmp19 = i11.TypesErrorCodeAddressInUse();
+          tmp19 = i12.TypesErrorCodeAddressInUse();
         case 8:
-          tmp19 = i11.TypesErrorCodeRemoteUnreachable();
+          tmp19 = i12.TypesErrorCodeRemoteUnreachable();
         case 9:
-          tmp19 = i11.TypesErrorCodeConnectionRefused();
+          tmp19 = i12.TypesErrorCodeConnectionRefused();
         case 10:
-          tmp19 = i11.TypesErrorCodeConnectionBroken();
+          tmp19 = i12.TypesErrorCodeConnectionBroken();
         case 11:
-          tmp19 = i11.TypesErrorCodeConnectionReset();
+          tmp19 = i12.TypesErrorCodeConnectionReset();
         case 12:
-          tmp19 = i11.TypesErrorCodeConnectionAborted();
+          tmp19 = i12.TypesErrorCodeConnectionAborted();
         case 13:
-          tmp19 = i11.TypesErrorCodeDatagramTooLarge();
+          tmp19 = i12.TypesErrorCodeDatagramTooLarge();
         case 14:
           final tmp15 = i0.memory.loadUint8(tmp12.toIntUnsigned(), offset: 8);
           final i0.Option<String> tmp18;
@@ -9286,7 +9740,7 @@ final class _Imported$11 implements i11.Types {
             tmp18 = .none;
           }
 
-          tmp19 = i11.TypesErrorCodeOther(tmp18);
+          tmp19 = i12.TypesErrorCodeOther(tmp18);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -9302,45 +9756,45 @@ final class _Imported$11 implements i11.Types {
   }
 
   @override
-  i0.Result<void, i11.TypesErrorCode> methodUdpSocketDisconnect({
-    required i0.Borrowed<i11.TypesUdpSocket> self,
+  i0.Result<void, i12.TypesErrorCode> methodUdpSocketDisconnect({
+    required i0.Borrowed<i12.TypesUdpSocket> self,
   }) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    _import156(i2.WasmI32.fromInt(self.handle), tmp0);
+    _import165(i2.WasmI32.fromInt(self.handle), tmp0);
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
-    final i0.Result<void, i11.TypesErrorCode> tmp8;
+    final i0.Result<void, i12.TypesErrorCode> tmp8;
     if (tmp1.toBool()) {
       final tmp2 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 4);
-      final i11.TypesErrorCode tmp7;
+      final i12.TypesErrorCode tmp7;
       switch (tmp2.toIntUnsigned()) {
         case 0:
-          tmp7 = i11.TypesErrorCodeAccessDenied();
+          tmp7 = i12.TypesErrorCodeAccessDenied();
         case 1:
-          tmp7 = i11.TypesErrorCodeNotSupported();
+          tmp7 = i12.TypesErrorCodeNotSupported();
         case 2:
-          tmp7 = i11.TypesErrorCodeInvalidArgument();
+          tmp7 = i12.TypesErrorCodeInvalidArgument();
         case 3:
-          tmp7 = i11.TypesErrorCodeOutOfMemory();
+          tmp7 = i12.TypesErrorCodeOutOfMemory();
         case 4:
-          tmp7 = i11.TypesErrorCodeTimeout();
+          tmp7 = i12.TypesErrorCodeTimeout();
         case 5:
-          tmp7 = i11.TypesErrorCodeInvalidState();
+          tmp7 = i12.TypesErrorCodeInvalidState();
         case 6:
-          tmp7 = i11.TypesErrorCodeAddressNotBindable();
+          tmp7 = i12.TypesErrorCodeAddressNotBindable();
         case 7:
-          tmp7 = i11.TypesErrorCodeAddressInUse();
+          tmp7 = i12.TypesErrorCodeAddressInUse();
         case 8:
-          tmp7 = i11.TypesErrorCodeRemoteUnreachable();
+          tmp7 = i12.TypesErrorCodeRemoteUnreachable();
         case 9:
-          tmp7 = i11.TypesErrorCodeConnectionRefused();
+          tmp7 = i12.TypesErrorCodeConnectionRefused();
         case 10:
-          tmp7 = i11.TypesErrorCodeConnectionBroken();
+          tmp7 = i12.TypesErrorCodeConnectionBroken();
         case 11:
-          tmp7 = i11.TypesErrorCodeConnectionReset();
+          tmp7 = i12.TypesErrorCodeConnectionReset();
         case 12:
-          tmp7 = i11.TypesErrorCodeConnectionAborted();
+          tmp7 = i12.TypesErrorCodeConnectionAborted();
         case 13:
-          tmp7 = i11.TypesErrorCodeDatagramTooLarge();
+          tmp7 = i12.TypesErrorCodeDatagramTooLarge();
         case 14:
           final tmp3 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 8);
           final i0.Option<String> tmp6;
@@ -9353,7 +9807,7 @@ final class _Imported$11 implements i11.Types {
             tmp6 = .none;
           }
 
-          tmp7 = i11.TypesErrorCodeOther(tmp6);
+          tmp7 = i12.TypesErrorCodeOther(tmp6);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -9369,10 +9823,10 @@ final class _Imported$11 implements i11.Types {
   }
 
   @override
-  Future<i0.Result<void, i11.TypesErrorCode>> methodUdpSocketSend({
-    required i0.Borrowed<i11.TypesUdpSocket> self,
+  Future<i0.Result<void, i12.TypesErrorCode>> methodUdpSocketSend({
+    required i0.Borrowed<i12.TypesUdpSocket> self,
     required List<int> data,
-    required i0.Option<i11.TypesIpSocketAddress> remoteAddress,
+    required i0.Option<i12.TypesIpSocketAddress> remoteAddress,
   }) async {
     final tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(48));
     i0.memory.storeInt32(
@@ -9414,7 +9868,7 @@ final class _Imported$11 implements i11.Types {
         offset: 0,
       );
       switch (value) {
-        case i11.TypesIpSocketAddressIpv4(payload: final value):
+        case i12.TypesIpSocketAddressIpv4(payload: final value):
           i0.memory.storeInt8(
             (tmp0 + const i2.WasmI32(12)).toIntUnsigned(),
             const i2.WasmI32(0),
@@ -9446,7 +9900,7 @@ final class _Imported$11 implements i11.Types {
             offset: 13,
           );
 
-        case i11.TypesIpSocketAddressIpv6(payload: final value):
+        case i12.TypesIpSocketAddressIpv6(payload: final value):
           i0.memory.storeInt8(
             (tmp0 + const i2.WasmI32(12)).toIntUnsigned(),
             const i2.WasmI32(1),
@@ -9516,41 +9970,41 @@ final class _Imported$11 implements i11.Types {
       );
     }
     var tmp5 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    await i0.createSubtask(_import157(tmp0, tmp5)).completion;
+    await i0.createSubtask(_import166(tmp0, tmp5)).completion;
     final tmp6 = i0.memory.loadUint8(tmp5.toIntUnsigned(), offset: 0);
-    final i0.Result<void, i11.TypesErrorCode> tmp13;
+    final i0.Result<void, i12.TypesErrorCode> tmp13;
     if (tmp6.toBool()) {
       final tmp7 = i0.memory.loadUint8(tmp5.toIntUnsigned(), offset: 4);
-      final i11.TypesErrorCode tmp12;
+      final i12.TypesErrorCode tmp12;
       switch (tmp7.toIntUnsigned()) {
         case 0:
-          tmp12 = i11.TypesErrorCodeAccessDenied();
+          tmp12 = i12.TypesErrorCodeAccessDenied();
         case 1:
-          tmp12 = i11.TypesErrorCodeNotSupported();
+          tmp12 = i12.TypesErrorCodeNotSupported();
         case 2:
-          tmp12 = i11.TypesErrorCodeInvalidArgument();
+          tmp12 = i12.TypesErrorCodeInvalidArgument();
         case 3:
-          tmp12 = i11.TypesErrorCodeOutOfMemory();
+          tmp12 = i12.TypesErrorCodeOutOfMemory();
         case 4:
-          tmp12 = i11.TypesErrorCodeTimeout();
+          tmp12 = i12.TypesErrorCodeTimeout();
         case 5:
-          tmp12 = i11.TypesErrorCodeInvalidState();
+          tmp12 = i12.TypesErrorCodeInvalidState();
         case 6:
-          tmp12 = i11.TypesErrorCodeAddressNotBindable();
+          tmp12 = i12.TypesErrorCodeAddressNotBindable();
         case 7:
-          tmp12 = i11.TypesErrorCodeAddressInUse();
+          tmp12 = i12.TypesErrorCodeAddressInUse();
         case 8:
-          tmp12 = i11.TypesErrorCodeRemoteUnreachable();
+          tmp12 = i12.TypesErrorCodeRemoteUnreachable();
         case 9:
-          tmp12 = i11.TypesErrorCodeConnectionRefused();
+          tmp12 = i12.TypesErrorCodeConnectionRefused();
         case 10:
-          tmp12 = i11.TypesErrorCodeConnectionBroken();
+          tmp12 = i12.TypesErrorCodeConnectionBroken();
         case 11:
-          tmp12 = i11.TypesErrorCodeConnectionReset();
+          tmp12 = i12.TypesErrorCodeConnectionReset();
         case 12:
-          tmp12 = i11.TypesErrorCodeConnectionAborted();
+          tmp12 = i12.TypesErrorCodeConnectionAborted();
         case 13:
-          tmp12 = i11.TypesErrorCodeDatagramTooLarge();
+          tmp12 = i12.TypesErrorCodeDatagramTooLarge();
         case 14:
           final tmp8 = i0.memory.loadUint8(tmp5.toIntUnsigned(), offset: 8);
           final i0.Option<String> tmp11;
@@ -9563,7 +10017,7 @@ final class _Imported$11 implements i11.Types {
             tmp11 = .none;
           }
 
-          tmp12 = i11.TypesErrorCodeOther(tmp11);
+          tmp12 = i12.TypesErrorCodeOther(tmp11);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -9580,49 +10034,49 @@ final class _Imported$11 implements i11.Types {
   }
 
   @override
-  Future<i0.Result<(List<int>, i11.TypesIpSocketAddress), i11.TypesErrorCode>>
+  Future<i0.Result<(List<int>, i12.TypesIpSocketAddress), i12.TypesErrorCode>>
   methodUdpSocketReceive({
-    required i0.Borrowed<i11.TypesUdpSocket> self,
+    required i0.Borrowed<i12.TypesUdpSocket> self,
   }) async {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(44));
     await i0
-        .createSubtask(_import158(i2.WasmI32.fromInt(self.handle), tmp0))
+        .createSubtask(_import167(i2.WasmI32.fromInt(self.handle), tmp0))
         .completion;
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
-    final i0.Result<(List<int>, i11.TypesIpSocketAddress), i11.TypesErrorCode>
+    final i0.Result<(List<int>, i12.TypesIpSocketAddress), i12.TypesErrorCode>
     tmp36;
     if (tmp1.toBool()) {
       final tmp30 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 4);
-      final i11.TypesErrorCode tmp35;
+      final i12.TypesErrorCode tmp35;
       switch (tmp30.toIntUnsigned()) {
         case 0:
-          tmp35 = i11.TypesErrorCodeAccessDenied();
+          tmp35 = i12.TypesErrorCodeAccessDenied();
         case 1:
-          tmp35 = i11.TypesErrorCodeNotSupported();
+          tmp35 = i12.TypesErrorCodeNotSupported();
         case 2:
-          tmp35 = i11.TypesErrorCodeInvalidArgument();
+          tmp35 = i12.TypesErrorCodeInvalidArgument();
         case 3:
-          tmp35 = i11.TypesErrorCodeOutOfMemory();
+          tmp35 = i12.TypesErrorCodeOutOfMemory();
         case 4:
-          tmp35 = i11.TypesErrorCodeTimeout();
+          tmp35 = i12.TypesErrorCodeTimeout();
         case 5:
-          tmp35 = i11.TypesErrorCodeInvalidState();
+          tmp35 = i12.TypesErrorCodeInvalidState();
         case 6:
-          tmp35 = i11.TypesErrorCodeAddressNotBindable();
+          tmp35 = i12.TypesErrorCodeAddressNotBindable();
         case 7:
-          tmp35 = i11.TypesErrorCodeAddressInUse();
+          tmp35 = i12.TypesErrorCodeAddressInUse();
         case 8:
-          tmp35 = i11.TypesErrorCodeRemoteUnreachable();
+          tmp35 = i12.TypesErrorCodeRemoteUnreachable();
         case 9:
-          tmp35 = i11.TypesErrorCodeConnectionRefused();
+          tmp35 = i12.TypesErrorCodeConnectionRefused();
         case 10:
-          tmp35 = i11.TypesErrorCodeConnectionBroken();
+          tmp35 = i12.TypesErrorCodeConnectionBroken();
         case 11:
-          tmp35 = i11.TypesErrorCodeConnectionReset();
+          tmp35 = i12.TypesErrorCodeConnectionReset();
         case 12:
-          tmp35 = i11.TypesErrorCodeConnectionAborted();
+          tmp35 = i12.TypesErrorCodeConnectionAborted();
         case 13:
-          tmp35 = i11.TypesErrorCodeDatagramTooLarge();
+          tmp35 = i12.TypesErrorCodeDatagramTooLarge();
         case 14:
           final tmp31 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 8);
           final i0.Option<String> tmp34;
@@ -9635,7 +10089,7 @@ final class _Imported$11 implements i11.Types {
             tmp34 = .none;
           }
 
-          tmp35 = i11.TypesErrorCodeOther(tmp34);
+          tmp35 = i12.TypesErrorCodeOther(tmp34);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -9655,7 +10109,7 @@ final class _Imported$11 implements i11.Types {
       });
 
       final tmp7 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 12);
-      final i11.TypesIpSocketAddress tmp28;
+      final i12.TypesIpSocketAddress tmp28;
       switch (tmp7.toIntUnsigned()) {
         case 0:
           final tmp8 = i0.memory.loadUint16(tmp0.toIntUnsigned(), offset: 16);
@@ -9671,7 +10125,7 @@ final class _Imported$11 implements i11.Types {
           );
           final tmp14 = (port: tmp8.toIntUnsigned(), address: tmp13);
 
-          tmp28 = i11.TypesIpSocketAddressIpv4(tmp14);
+          tmp28 = i12.TypesIpSocketAddressIpv4(tmp14);
         case 1:
           final tmp15 = i0.memory.loadUint16(tmp0.toIntUnsigned(), offset: 16);
           final tmp16 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 20);
@@ -9701,7 +10155,7 @@ final class _Imported$11 implements i11.Types {
             scopeId: tmp26.toIntUnsigned(),
           );
 
-          tmp28 = i11.TypesIpSocketAddressIpv6(tmp27);
+          tmp28 = i12.TypesIpSocketAddressIpv6(tmp27);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -9716,46 +10170,46 @@ final class _Imported$11 implements i11.Types {
   }
 
   @override
-  i0.Result<i11.TypesIpSocketAddress, i11.TypesErrorCode>
+  i0.Result<i12.TypesIpSocketAddress, i12.TypesErrorCode>
   methodUdpSocketGetLocalAddress({
-    required i0.Borrowed<i11.TypesUdpSocket> self,
+    required i0.Borrowed<i12.TypesUdpSocket> self,
   }) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(36));
-    _import159(i2.WasmI32.fromInt(self.handle), tmp0);
+    _import168(i2.WasmI32.fromInt(self.handle), tmp0);
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
-    final i0.Result<i11.TypesIpSocketAddress, i11.TypesErrorCode> tmp30;
+    final i0.Result<i12.TypesIpSocketAddress, i12.TypesErrorCode> tmp30;
     if (tmp1.toBool()) {
       final tmp24 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 4);
-      final i11.TypesErrorCode tmp29;
+      final i12.TypesErrorCode tmp29;
       switch (tmp24.toIntUnsigned()) {
         case 0:
-          tmp29 = i11.TypesErrorCodeAccessDenied();
+          tmp29 = i12.TypesErrorCodeAccessDenied();
         case 1:
-          tmp29 = i11.TypesErrorCodeNotSupported();
+          tmp29 = i12.TypesErrorCodeNotSupported();
         case 2:
-          tmp29 = i11.TypesErrorCodeInvalidArgument();
+          tmp29 = i12.TypesErrorCodeInvalidArgument();
         case 3:
-          tmp29 = i11.TypesErrorCodeOutOfMemory();
+          tmp29 = i12.TypesErrorCodeOutOfMemory();
         case 4:
-          tmp29 = i11.TypesErrorCodeTimeout();
+          tmp29 = i12.TypesErrorCodeTimeout();
         case 5:
-          tmp29 = i11.TypesErrorCodeInvalidState();
+          tmp29 = i12.TypesErrorCodeInvalidState();
         case 6:
-          tmp29 = i11.TypesErrorCodeAddressNotBindable();
+          tmp29 = i12.TypesErrorCodeAddressNotBindable();
         case 7:
-          tmp29 = i11.TypesErrorCodeAddressInUse();
+          tmp29 = i12.TypesErrorCodeAddressInUse();
         case 8:
-          tmp29 = i11.TypesErrorCodeRemoteUnreachable();
+          tmp29 = i12.TypesErrorCodeRemoteUnreachable();
         case 9:
-          tmp29 = i11.TypesErrorCodeConnectionRefused();
+          tmp29 = i12.TypesErrorCodeConnectionRefused();
         case 10:
-          tmp29 = i11.TypesErrorCodeConnectionBroken();
+          tmp29 = i12.TypesErrorCodeConnectionBroken();
         case 11:
-          tmp29 = i11.TypesErrorCodeConnectionReset();
+          tmp29 = i12.TypesErrorCodeConnectionReset();
         case 12:
-          tmp29 = i11.TypesErrorCodeConnectionAborted();
+          tmp29 = i12.TypesErrorCodeConnectionAborted();
         case 13:
-          tmp29 = i11.TypesErrorCodeDatagramTooLarge();
+          tmp29 = i12.TypesErrorCodeDatagramTooLarge();
         case 14:
           final tmp25 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 8);
           final i0.Option<String> tmp28;
@@ -9768,7 +10222,7 @@ final class _Imported$11 implements i11.Types {
             tmp28 = .none;
           }
 
-          tmp29 = i11.TypesErrorCodeOther(tmp28);
+          tmp29 = i12.TypesErrorCodeOther(tmp28);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -9777,7 +10231,7 @@ final class _Imported$11 implements i11.Types {
       tmp30 = .error(tmp29);
     } else {
       final tmp2 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 4);
-      final i11.TypesIpSocketAddress tmp23;
+      final i12.TypesIpSocketAddress tmp23;
       switch (tmp2.toIntUnsigned()) {
         case 0:
           final tmp3 = i0.memory.loadUint16(tmp0.toIntUnsigned(), offset: 8);
@@ -9793,7 +10247,7 @@ final class _Imported$11 implements i11.Types {
           );
           final tmp9 = (port: tmp3.toIntUnsigned(), address: tmp8);
 
-          tmp23 = i11.TypesIpSocketAddressIpv4(tmp9);
+          tmp23 = i12.TypesIpSocketAddressIpv4(tmp9);
         case 1:
           final tmp10 = i0.memory.loadUint16(tmp0.toIntUnsigned(), offset: 8);
           final tmp11 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 12);
@@ -9823,7 +10277,7 @@ final class _Imported$11 implements i11.Types {
             scopeId: tmp21.toIntUnsigned(),
           );
 
-          tmp23 = i11.TypesIpSocketAddressIpv6(tmp22);
+          tmp23 = i12.TypesIpSocketAddressIpv6(tmp22);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -9837,46 +10291,46 @@ final class _Imported$11 implements i11.Types {
   }
 
   @override
-  i0.Result<i11.TypesIpSocketAddress, i11.TypesErrorCode>
+  i0.Result<i12.TypesIpSocketAddress, i12.TypesErrorCode>
   methodUdpSocketGetRemoteAddress({
-    required i0.Borrowed<i11.TypesUdpSocket> self,
+    required i0.Borrowed<i12.TypesUdpSocket> self,
   }) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(36));
-    _import160(i2.WasmI32.fromInt(self.handle), tmp0);
+    _import169(i2.WasmI32.fromInt(self.handle), tmp0);
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
-    final i0.Result<i11.TypesIpSocketAddress, i11.TypesErrorCode> tmp30;
+    final i0.Result<i12.TypesIpSocketAddress, i12.TypesErrorCode> tmp30;
     if (tmp1.toBool()) {
       final tmp24 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 4);
-      final i11.TypesErrorCode tmp29;
+      final i12.TypesErrorCode tmp29;
       switch (tmp24.toIntUnsigned()) {
         case 0:
-          tmp29 = i11.TypesErrorCodeAccessDenied();
+          tmp29 = i12.TypesErrorCodeAccessDenied();
         case 1:
-          tmp29 = i11.TypesErrorCodeNotSupported();
+          tmp29 = i12.TypesErrorCodeNotSupported();
         case 2:
-          tmp29 = i11.TypesErrorCodeInvalidArgument();
+          tmp29 = i12.TypesErrorCodeInvalidArgument();
         case 3:
-          tmp29 = i11.TypesErrorCodeOutOfMemory();
+          tmp29 = i12.TypesErrorCodeOutOfMemory();
         case 4:
-          tmp29 = i11.TypesErrorCodeTimeout();
+          tmp29 = i12.TypesErrorCodeTimeout();
         case 5:
-          tmp29 = i11.TypesErrorCodeInvalidState();
+          tmp29 = i12.TypesErrorCodeInvalidState();
         case 6:
-          tmp29 = i11.TypesErrorCodeAddressNotBindable();
+          tmp29 = i12.TypesErrorCodeAddressNotBindable();
         case 7:
-          tmp29 = i11.TypesErrorCodeAddressInUse();
+          tmp29 = i12.TypesErrorCodeAddressInUse();
         case 8:
-          tmp29 = i11.TypesErrorCodeRemoteUnreachable();
+          tmp29 = i12.TypesErrorCodeRemoteUnreachable();
         case 9:
-          tmp29 = i11.TypesErrorCodeConnectionRefused();
+          tmp29 = i12.TypesErrorCodeConnectionRefused();
         case 10:
-          tmp29 = i11.TypesErrorCodeConnectionBroken();
+          tmp29 = i12.TypesErrorCodeConnectionBroken();
         case 11:
-          tmp29 = i11.TypesErrorCodeConnectionReset();
+          tmp29 = i12.TypesErrorCodeConnectionReset();
         case 12:
-          tmp29 = i11.TypesErrorCodeConnectionAborted();
+          tmp29 = i12.TypesErrorCodeConnectionAborted();
         case 13:
-          tmp29 = i11.TypesErrorCodeDatagramTooLarge();
+          tmp29 = i12.TypesErrorCodeDatagramTooLarge();
         case 14:
           final tmp25 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 8);
           final i0.Option<String> tmp28;
@@ -9889,7 +10343,7 @@ final class _Imported$11 implements i11.Types {
             tmp28 = .none;
           }
 
-          tmp29 = i11.TypesErrorCodeOther(tmp28);
+          tmp29 = i12.TypesErrorCodeOther(tmp28);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -9898,7 +10352,7 @@ final class _Imported$11 implements i11.Types {
       tmp30 = .error(tmp29);
     } else {
       final tmp2 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 4);
-      final i11.TypesIpSocketAddress tmp23;
+      final i12.TypesIpSocketAddress tmp23;
       switch (tmp2.toIntUnsigned()) {
         case 0:
           final tmp3 = i0.memory.loadUint16(tmp0.toIntUnsigned(), offset: 8);
@@ -9914,7 +10368,7 @@ final class _Imported$11 implements i11.Types {
           );
           final tmp9 = (port: tmp3.toIntUnsigned(), address: tmp8);
 
-          tmp23 = i11.TypesIpSocketAddressIpv4(tmp9);
+          tmp23 = i12.TypesIpSocketAddressIpv4(tmp9);
         case 1:
           final tmp10 = i0.memory.loadUint16(tmp0.toIntUnsigned(), offset: 8);
           final tmp11 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 12);
@@ -9944,7 +10398,7 @@ final class _Imported$11 implements i11.Types {
             scopeId: tmp21.toIntUnsigned(),
           );
 
-          tmp23 = i11.TypesIpSocketAddressIpv6(tmp22);
+          tmp23 = i12.TypesIpSocketAddressIpv6(tmp22);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -9958,53 +10412,53 @@ final class _Imported$11 implements i11.Types {
   }
 
   @override
-  i11.TypesIpAddressFamily methodUdpSocketGetAddressFamily({
-    required i0.Borrowed<i11.TypesUdpSocket> self,
+  i12.TypesIpAddressFamily methodUdpSocketGetAddressFamily({
+    required i0.Borrowed<i12.TypesUdpSocket> self,
   }) {
-    final tmp0 = _import161(i2.WasmI32.fromInt(self.handle));
-    return i11.TypesIpAddressFamily.values[tmp0.toIntUnsigned()];
+    final tmp0 = _import170(i2.WasmI32.fromInt(self.handle));
+    return i12.TypesIpAddressFamily.values[tmp0.toIntUnsigned()];
   }
 
   @override
-  i0.Result<int, i11.TypesErrorCode> methodUdpSocketGetUnicastHopLimit({
-    required i0.Borrowed<i11.TypesUdpSocket> self,
+  i0.Result<int, i12.TypesErrorCode> methodUdpSocketGetUnicastHopLimit({
+    required i0.Borrowed<i12.TypesUdpSocket> self,
   }) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    _import162(i2.WasmI32.fromInt(self.handle), tmp0);
+    _import171(i2.WasmI32.fromInt(self.handle), tmp0);
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
-    final i0.Result<int, i11.TypesErrorCode> tmp9;
+    final i0.Result<int, i12.TypesErrorCode> tmp9;
     if (tmp1.toBool()) {
       final tmp3 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 4);
-      final i11.TypesErrorCode tmp8;
+      final i12.TypesErrorCode tmp8;
       switch (tmp3.toIntUnsigned()) {
         case 0:
-          tmp8 = i11.TypesErrorCodeAccessDenied();
+          tmp8 = i12.TypesErrorCodeAccessDenied();
         case 1:
-          tmp8 = i11.TypesErrorCodeNotSupported();
+          tmp8 = i12.TypesErrorCodeNotSupported();
         case 2:
-          tmp8 = i11.TypesErrorCodeInvalidArgument();
+          tmp8 = i12.TypesErrorCodeInvalidArgument();
         case 3:
-          tmp8 = i11.TypesErrorCodeOutOfMemory();
+          tmp8 = i12.TypesErrorCodeOutOfMemory();
         case 4:
-          tmp8 = i11.TypesErrorCodeTimeout();
+          tmp8 = i12.TypesErrorCodeTimeout();
         case 5:
-          tmp8 = i11.TypesErrorCodeInvalidState();
+          tmp8 = i12.TypesErrorCodeInvalidState();
         case 6:
-          tmp8 = i11.TypesErrorCodeAddressNotBindable();
+          tmp8 = i12.TypesErrorCodeAddressNotBindable();
         case 7:
-          tmp8 = i11.TypesErrorCodeAddressInUse();
+          tmp8 = i12.TypesErrorCodeAddressInUse();
         case 8:
-          tmp8 = i11.TypesErrorCodeRemoteUnreachable();
+          tmp8 = i12.TypesErrorCodeRemoteUnreachable();
         case 9:
-          tmp8 = i11.TypesErrorCodeConnectionRefused();
+          tmp8 = i12.TypesErrorCodeConnectionRefused();
         case 10:
-          tmp8 = i11.TypesErrorCodeConnectionBroken();
+          tmp8 = i12.TypesErrorCodeConnectionBroken();
         case 11:
-          tmp8 = i11.TypesErrorCodeConnectionReset();
+          tmp8 = i12.TypesErrorCodeConnectionReset();
         case 12:
-          tmp8 = i11.TypesErrorCodeConnectionAborted();
+          tmp8 = i12.TypesErrorCodeConnectionAborted();
         case 13:
-          tmp8 = i11.TypesErrorCodeDatagramTooLarge();
+          tmp8 = i12.TypesErrorCodeDatagramTooLarge();
         case 14:
           final tmp4 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 8);
           final i0.Option<String> tmp7;
@@ -10017,7 +10471,7 @@ final class _Imported$11 implements i11.Types {
             tmp7 = .none;
           }
 
-          tmp8 = i11.TypesErrorCodeOther(tmp7);
+          tmp8 = i12.TypesErrorCodeOther(tmp7);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -10035,50 +10489,50 @@ final class _Imported$11 implements i11.Types {
   }
 
   @override
-  i0.Result<void, i11.TypesErrorCode> methodUdpSocketSetUnicastHopLimit({
-    required i0.Borrowed<i11.TypesUdpSocket> self,
+  i0.Result<void, i12.TypesErrorCode> methodUdpSocketSetUnicastHopLimit({
+    required i0.Borrowed<i12.TypesUdpSocket> self,
     required int value,
   }) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    _import163(
+    _import172(
       i2.WasmI32.fromInt(self.handle),
       i2.WasmI32.uint8FromInt(value),
       tmp0,
     );
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
-    final i0.Result<void, i11.TypesErrorCode> tmp8;
+    final i0.Result<void, i12.TypesErrorCode> tmp8;
     if (tmp1.toBool()) {
       final tmp2 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 4);
-      final i11.TypesErrorCode tmp7;
+      final i12.TypesErrorCode tmp7;
       switch (tmp2.toIntUnsigned()) {
         case 0:
-          tmp7 = i11.TypesErrorCodeAccessDenied();
+          tmp7 = i12.TypesErrorCodeAccessDenied();
         case 1:
-          tmp7 = i11.TypesErrorCodeNotSupported();
+          tmp7 = i12.TypesErrorCodeNotSupported();
         case 2:
-          tmp7 = i11.TypesErrorCodeInvalidArgument();
+          tmp7 = i12.TypesErrorCodeInvalidArgument();
         case 3:
-          tmp7 = i11.TypesErrorCodeOutOfMemory();
+          tmp7 = i12.TypesErrorCodeOutOfMemory();
         case 4:
-          tmp7 = i11.TypesErrorCodeTimeout();
+          tmp7 = i12.TypesErrorCodeTimeout();
         case 5:
-          tmp7 = i11.TypesErrorCodeInvalidState();
+          tmp7 = i12.TypesErrorCodeInvalidState();
         case 6:
-          tmp7 = i11.TypesErrorCodeAddressNotBindable();
+          tmp7 = i12.TypesErrorCodeAddressNotBindable();
         case 7:
-          tmp7 = i11.TypesErrorCodeAddressInUse();
+          tmp7 = i12.TypesErrorCodeAddressInUse();
         case 8:
-          tmp7 = i11.TypesErrorCodeRemoteUnreachable();
+          tmp7 = i12.TypesErrorCodeRemoteUnreachable();
         case 9:
-          tmp7 = i11.TypesErrorCodeConnectionRefused();
+          tmp7 = i12.TypesErrorCodeConnectionRefused();
         case 10:
-          tmp7 = i11.TypesErrorCodeConnectionBroken();
+          tmp7 = i12.TypesErrorCodeConnectionBroken();
         case 11:
-          tmp7 = i11.TypesErrorCodeConnectionReset();
+          tmp7 = i12.TypesErrorCodeConnectionReset();
         case 12:
-          tmp7 = i11.TypesErrorCodeConnectionAborted();
+          tmp7 = i12.TypesErrorCodeConnectionAborted();
         case 13:
-          tmp7 = i11.TypesErrorCodeDatagramTooLarge();
+          tmp7 = i12.TypesErrorCodeDatagramTooLarge();
         case 14:
           final tmp3 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 8);
           final i0.Option<String> tmp6;
@@ -10091,7 +10545,7 @@ final class _Imported$11 implements i11.Types {
             tmp6 = .none;
           }
 
-          tmp7 = i11.TypesErrorCodeOther(tmp6);
+          tmp7 = i12.TypesErrorCodeOther(tmp6);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -10107,45 +10561,45 @@ final class _Imported$11 implements i11.Types {
   }
 
   @override
-  i0.Result<int, i11.TypesErrorCode> methodUdpSocketGetReceiveBufferSize({
-    required i0.Borrowed<i11.TypesUdpSocket> self,
+  i0.Result<int, i12.TypesErrorCode> methodUdpSocketGetReceiveBufferSize({
+    required i0.Borrowed<i12.TypesUdpSocket> self,
   }) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(8), const i2.WasmI32(24));
-    _import164(i2.WasmI32.fromInt(self.handle), tmp0);
+    _import173(i2.WasmI32.fromInt(self.handle), tmp0);
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
-    final i0.Result<int, i11.TypesErrorCode> tmp9;
+    final i0.Result<int, i12.TypesErrorCode> tmp9;
     if (tmp1.toBool()) {
       final tmp3 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 8);
-      final i11.TypesErrorCode tmp8;
+      final i12.TypesErrorCode tmp8;
       switch (tmp3.toIntUnsigned()) {
         case 0:
-          tmp8 = i11.TypesErrorCodeAccessDenied();
+          tmp8 = i12.TypesErrorCodeAccessDenied();
         case 1:
-          tmp8 = i11.TypesErrorCodeNotSupported();
+          tmp8 = i12.TypesErrorCodeNotSupported();
         case 2:
-          tmp8 = i11.TypesErrorCodeInvalidArgument();
+          tmp8 = i12.TypesErrorCodeInvalidArgument();
         case 3:
-          tmp8 = i11.TypesErrorCodeOutOfMemory();
+          tmp8 = i12.TypesErrorCodeOutOfMemory();
         case 4:
-          tmp8 = i11.TypesErrorCodeTimeout();
+          tmp8 = i12.TypesErrorCodeTimeout();
         case 5:
-          tmp8 = i11.TypesErrorCodeInvalidState();
+          tmp8 = i12.TypesErrorCodeInvalidState();
         case 6:
-          tmp8 = i11.TypesErrorCodeAddressNotBindable();
+          tmp8 = i12.TypesErrorCodeAddressNotBindable();
         case 7:
-          tmp8 = i11.TypesErrorCodeAddressInUse();
+          tmp8 = i12.TypesErrorCodeAddressInUse();
         case 8:
-          tmp8 = i11.TypesErrorCodeRemoteUnreachable();
+          tmp8 = i12.TypesErrorCodeRemoteUnreachable();
         case 9:
-          tmp8 = i11.TypesErrorCodeConnectionRefused();
+          tmp8 = i12.TypesErrorCodeConnectionRefused();
         case 10:
-          tmp8 = i11.TypesErrorCodeConnectionBroken();
+          tmp8 = i12.TypesErrorCodeConnectionBroken();
         case 11:
-          tmp8 = i11.TypesErrorCodeConnectionReset();
+          tmp8 = i12.TypesErrorCodeConnectionReset();
         case 12:
-          tmp8 = i11.TypesErrorCodeConnectionAborted();
+          tmp8 = i12.TypesErrorCodeConnectionAborted();
         case 13:
-          tmp8 = i11.TypesErrorCodeDatagramTooLarge();
+          tmp8 = i12.TypesErrorCodeDatagramTooLarge();
         case 14:
           final tmp4 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 12);
           final i0.Option<String> tmp7;
@@ -10158,7 +10612,7 @@ final class _Imported$11 implements i11.Types {
             tmp7 = .none;
           }
 
-          tmp8 = i11.TypesErrorCodeOther(tmp7);
+          tmp8 = i12.TypesErrorCodeOther(tmp7);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -10176,50 +10630,50 @@ final class _Imported$11 implements i11.Types {
   }
 
   @override
-  i0.Result<void, i11.TypesErrorCode> methodUdpSocketSetReceiveBufferSize({
-    required i0.Borrowed<i11.TypesUdpSocket> self,
+  i0.Result<void, i12.TypesErrorCode> methodUdpSocketSetReceiveBufferSize({
+    required i0.Borrowed<i12.TypesUdpSocket> self,
     required int value,
   }) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    _import165(
+    _import174(
       i2.WasmI32.fromInt(self.handle),
       i2.WasmI64.fromInt(value),
       tmp0,
     );
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
-    final i0.Result<void, i11.TypesErrorCode> tmp8;
+    final i0.Result<void, i12.TypesErrorCode> tmp8;
     if (tmp1.toBool()) {
       final tmp2 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 4);
-      final i11.TypesErrorCode tmp7;
+      final i12.TypesErrorCode tmp7;
       switch (tmp2.toIntUnsigned()) {
         case 0:
-          tmp7 = i11.TypesErrorCodeAccessDenied();
+          tmp7 = i12.TypesErrorCodeAccessDenied();
         case 1:
-          tmp7 = i11.TypesErrorCodeNotSupported();
+          tmp7 = i12.TypesErrorCodeNotSupported();
         case 2:
-          tmp7 = i11.TypesErrorCodeInvalidArgument();
+          tmp7 = i12.TypesErrorCodeInvalidArgument();
         case 3:
-          tmp7 = i11.TypesErrorCodeOutOfMemory();
+          tmp7 = i12.TypesErrorCodeOutOfMemory();
         case 4:
-          tmp7 = i11.TypesErrorCodeTimeout();
+          tmp7 = i12.TypesErrorCodeTimeout();
         case 5:
-          tmp7 = i11.TypesErrorCodeInvalidState();
+          tmp7 = i12.TypesErrorCodeInvalidState();
         case 6:
-          tmp7 = i11.TypesErrorCodeAddressNotBindable();
+          tmp7 = i12.TypesErrorCodeAddressNotBindable();
         case 7:
-          tmp7 = i11.TypesErrorCodeAddressInUse();
+          tmp7 = i12.TypesErrorCodeAddressInUse();
         case 8:
-          tmp7 = i11.TypesErrorCodeRemoteUnreachable();
+          tmp7 = i12.TypesErrorCodeRemoteUnreachable();
         case 9:
-          tmp7 = i11.TypesErrorCodeConnectionRefused();
+          tmp7 = i12.TypesErrorCodeConnectionRefused();
         case 10:
-          tmp7 = i11.TypesErrorCodeConnectionBroken();
+          tmp7 = i12.TypesErrorCodeConnectionBroken();
         case 11:
-          tmp7 = i11.TypesErrorCodeConnectionReset();
+          tmp7 = i12.TypesErrorCodeConnectionReset();
         case 12:
-          tmp7 = i11.TypesErrorCodeConnectionAborted();
+          tmp7 = i12.TypesErrorCodeConnectionAborted();
         case 13:
-          tmp7 = i11.TypesErrorCodeDatagramTooLarge();
+          tmp7 = i12.TypesErrorCodeDatagramTooLarge();
         case 14:
           final tmp3 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 8);
           final i0.Option<String> tmp6;
@@ -10232,7 +10686,7 @@ final class _Imported$11 implements i11.Types {
             tmp6 = .none;
           }
 
-          tmp7 = i11.TypesErrorCodeOther(tmp6);
+          tmp7 = i12.TypesErrorCodeOther(tmp6);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -10248,45 +10702,45 @@ final class _Imported$11 implements i11.Types {
   }
 
   @override
-  i0.Result<int, i11.TypesErrorCode> methodUdpSocketGetSendBufferSize({
-    required i0.Borrowed<i11.TypesUdpSocket> self,
+  i0.Result<int, i12.TypesErrorCode> methodUdpSocketGetSendBufferSize({
+    required i0.Borrowed<i12.TypesUdpSocket> self,
   }) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(8), const i2.WasmI32(24));
-    _import166(i2.WasmI32.fromInt(self.handle), tmp0);
+    _import175(i2.WasmI32.fromInt(self.handle), tmp0);
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
-    final i0.Result<int, i11.TypesErrorCode> tmp9;
+    final i0.Result<int, i12.TypesErrorCode> tmp9;
     if (tmp1.toBool()) {
       final tmp3 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 8);
-      final i11.TypesErrorCode tmp8;
+      final i12.TypesErrorCode tmp8;
       switch (tmp3.toIntUnsigned()) {
         case 0:
-          tmp8 = i11.TypesErrorCodeAccessDenied();
+          tmp8 = i12.TypesErrorCodeAccessDenied();
         case 1:
-          tmp8 = i11.TypesErrorCodeNotSupported();
+          tmp8 = i12.TypesErrorCodeNotSupported();
         case 2:
-          tmp8 = i11.TypesErrorCodeInvalidArgument();
+          tmp8 = i12.TypesErrorCodeInvalidArgument();
         case 3:
-          tmp8 = i11.TypesErrorCodeOutOfMemory();
+          tmp8 = i12.TypesErrorCodeOutOfMemory();
         case 4:
-          tmp8 = i11.TypesErrorCodeTimeout();
+          tmp8 = i12.TypesErrorCodeTimeout();
         case 5:
-          tmp8 = i11.TypesErrorCodeInvalidState();
+          tmp8 = i12.TypesErrorCodeInvalidState();
         case 6:
-          tmp8 = i11.TypesErrorCodeAddressNotBindable();
+          tmp8 = i12.TypesErrorCodeAddressNotBindable();
         case 7:
-          tmp8 = i11.TypesErrorCodeAddressInUse();
+          tmp8 = i12.TypesErrorCodeAddressInUse();
         case 8:
-          tmp8 = i11.TypesErrorCodeRemoteUnreachable();
+          tmp8 = i12.TypesErrorCodeRemoteUnreachable();
         case 9:
-          tmp8 = i11.TypesErrorCodeConnectionRefused();
+          tmp8 = i12.TypesErrorCodeConnectionRefused();
         case 10:
-          tmp8 = i11.TypesErrorCodeConnectionBroken();
+          tmp8 = i12.TypesErrorCodeConnectionBroken();
         case 11:
-          tmp8 = i11.TypesErrorCodeConnectionReset();
+          tmp8 = i12.TypesErrorCodeConnectionReset();
         case 12:
-          tmp8 = i11.TypesErrorCodeConnectionAborted();
+          tmp8 = i12.TypesErrorCodeConnectionAborted();
         case 13:
-          tmp8 = i11.TypesErrorCodeDatagramTooLarge();
+          tmp8 = i12.TypesErrorCodeDatagramTooLarge();
         case 14:
           final tmp4 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 12);
           final i0.Option<String> tmp7;
@@ -10299,7 +10753,7 @@ final class _Imported$11 implements i11.Types {
             tmp7 = .none;
           }
 
-          tmp8 = i11.TypesErrorCodeOther(tmp7);
+          tmp8 = i12.TypesErrorCodeOther(tmp7);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -10317,50 +10771,50 @@ final class _Imported$11 implements i11.Types {
   }
 
   @override
-  i0.Result<void, i11.TypesErrorCode> methodUdpSocketSetSendBufferSize({
-    required i0.Borrowed<i11.TypesUdpSocket> self,
+  i0.Result<void, i12.TypesErrorCode> methodUdpSocketSetSendBufferSize({
+    required i0.Borrowed<i12.TypesUdpSocket> self,
     required int value,
   }) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
-    _import167(
+    _import176(
       i2.WasmI32.fromInt(self.handle),
       i2.WasmI64.fromInt(value),
       tmp0,
     );
     final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
-    final i0.Result<void, i11.TypesErrorCode> tmp8;
+    final i0.Result<void, i12.TypesErrorCode> tmp8;
     if (tmp1.toBool()) {
       final tmp2 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 4);
-      final i11.TypesErrorCode tmp7;
+      final i12.TypesErrorCode tmp7;
       switch (tmp2.toIntUnsigned()) {
         case 0:
-          tmp7 = i11.TypesErrorCodeAccessDenied();
+          tmp7 = i12.TypesErrorCodeAccessDenied();
         case 1:
-          tmp7 = i11.TypesErrorCodeNotSupported();
+          tmp7 = i12.TypesErrorCodeNotSupported();
         case 2:
-          tmp7 = i11.TypesErrorCodeInvalidArgument();
+          tmp7 = i12.TypesErrorCodeInvalidArgument();
         case 3:
-          tmp7 = i11.TypesErrorCodeOutOfMemory();
+          tmp7 = i12.TypesErrorCodeOutOfMemory();
         case 4:
-          tmp7 = i11.TypesErrorCodeTimeout();
+          tmp7 = i12.TypesErrorCodeTimeout();
         case 5:
-          tmp7 = i11.TypesErrorCodeInvalidState();
+          tmp7 = i12.TypesErrorCodeInvalidState();
         case 6:
-          tmp7 = i11.TypesErrorCodeAddressNotBindable();
+          tmp7 = i12.TypesErrorCodeAddressNotBindable();
         case 7:
-          tmp7 = i11.TypesErrorCodeAddressInUse();
+          tmp7 = i12.TypesErrorCodeAddressInUse();
         case 8:
-          tmp7 = i11.TypesErrorCodeRemoteUnreachable();
+          tmp7 = i12.TypesErrorCodeRemoteUnreachable();
         case 9:
-          tmp7 = i11.TypesErrorCodeConnectionRefused();
+          tmp7 = i12.TypesErrorCodeConnectionRefused();
         case 10:
-          tmp7 = i11.TypesErrorCodeConnectionBroken();
+          tmp7 = i12.TypesErrorCodeConnectionBroken();
         case 11:
-          tmp7 = i11.TypesErrorCodeConnectionReset();
+          tmp7 = i12.TypesErrorCodeConnectionReset();
         case 12:
-          tmp7 = i11.TypesErrorCodeConnectionAborted();
+          tmp7 = i12.TypesErrorCodeConnectionAborted();
         case 13:
-          tmp7 = i11.TypesErrorCodeDatagramTooLarge();
+          tmp7 = i12.TypesErrorCodeDatagramTooLarge();
         case 14:
           final tmp3 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 8);
           final i0.Option<String> tmp6;
@@ -10373,7 +10827,7 @@ final class _Imported$11 implements i11.Types {
             tmp6 = .none;
           }
 
-          tmp7 = i11.TypesErrorCodeOther(tmp6);
+          tmp7 = i12.TypesErrorCodeOther(tmp6);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -10389,35 +10843,35 @@ final class _Imported$11 implements i11.Types {
   }
 }
 
-@pragma("wasm:import", r"component._import168")
-external i2.WasmI32 _import168(i2.WasmI32 p0, i2.WasmI32 p1, i2.WasmI32 p2);
+@pragma("wasm:import", r"component._import177")
+external i2.WasmI32 _import177(i2.WasmI32 p0, i2.WasmI32 p1, i2.WasmI32 p2);
 
-final class _Imported$12 implements i11.IpNameLookup {
-  const _Imported$12();
+final class _Imported$13 implements i12.IpNameLookup {
+  const _Imported$13();
   @override
-  Future<i0.Result<List<i11.TypesIpAddress>, i11.IpNameLookupErrorCode>>
+  Future<i0.Result<List<i12.TypesIpAddress>, i12.IpNameLookupErrorCode>>
   resolveAddresses({required String name}) async {
     final tmp0 = i0.AllocatedString.allocateUtf16(name);
     var tmp1 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(20));
     await i0
-        .createSubtask(_import168(tmp0.ptr, tmp0.packedLength, tmp1))
+        .createSubtask(_import177(tmp0.ptr, tmp0.packedLength, tmp1))
         .completion;
     final tmp2 = i0.memory.loadUint8(tmp1.toIntUnsigned(), offset: 0);
-    final i0.Result<List<i11.TypesIpAddress>, i11.IpNameLookupErrorCode> tmp29;
+    final i0.Result<List<i12.TypesIpAddress>, i12.IpNameLookupErrorCode> tmp29;
     if (tmp2.toBool()) {
       final tmp23 = i0.memory.loadUint8(tmp1.toIntUnsigned(), offset: 4);
-      final i11.IpNameLookupErrorCode tmp28;
+      final i12.IpNameLookupErrorCode tmp28;
       switch (tmp23.toIntUnsigned()) {
         case 0:
-          tmp28 = i11.IpNameLookupErrorCodeAccessDenied();
+          tmp28 = i12.IpNameLookupErrorCodeAccessDenied();
         case 1:
-          tmp28 = i11.IpNameLookupErrorCodeInvalidArgument();
+          tmp28 = i12.IpNameLookupErrorCodeInvalidArgument();
         case 2:
-          tmp28 = i11.IpNameLookupErrorCodeNameUnresolvable();
+          tmp28 = i12.IpNameLookupErrorCodeNameUnresolvable();
         case 3:
-          tmp28 = i11.IpNameLookupErrorCodeTemporaryResolverFailure();
+          tmp28 = i12.IpNameLookupErrorCodeTemporaryResolverFailure();
         case 4:
-          tmp28 = i11.IpNameLookupErrorCodePermanentResolverFailure();
+          tmp28 = i12.IpNameLookupErrorCodePermanentResolverFailure();
         case 5:
           final tmp24 = i0.memory.loadUint8(tmp1.toIntUnsigned(), offset: 8);
           final i0.Option<String> tmp27;
@@ -10430,7 +10884,7 @@ final class _Imported$12 implements i11.IpNameLookup {
             tmp27 = .none;
           }
 
-          tmp28 = i11.IpNameLookupErrorCodeOther(tmp27);
+          tmp28 = i12.IpNameLookupErrorCodeOther(tmp27);
 
         default:
           throw ArgumentError('Invalid discrimant value for variant');
@@ -10445,7 +10899,7 @@ final class _Imported$12 implements i11.IpNameLookup {
       final tmp21 = List.generate(tmp4.toIntUnsigned(), growable: false, (i) {
         final elementPtr = i2.WasmI32.fromInt(tmp22 + i * 18);
         final tmp5 = i0.memory.loadUint8(elementPtr.toIntUnsigned(), offset: 0);
-        final i11.TypesIpAddress tmp20;
+        final i12.TypesIpAddress tmp20;
         switch (tmp5.toIntUnsigned()) {
           case 0:
             final tmp6 = i0.memory.loadUint8(
@@ -10471,7 +10925,7 @@ final class _Imported$12 implements i11.IpNameLookup {
               tmp9.toIntUnsigned(),
             );
 
-            tmp20 = i11.TypesIpAddressIpv4(tmp10);
+            tmp20 = i12.TypesIpAddressIpv4(tmp10);
           case 1:
             final tmp11 = i0.memory.loadUint16(
               elementPtr.toIntUnsigned(),
@@ -10516,7 +10970,7 @@ final class _Imported$12 implements i11.IpNameLookup {
               tmp18.toIntUnsigned(),
             );
 
-            tmp20 = i11.TypesIpAddressIpv6(tmp19);
+            tmp20 = i12.TypesIpAddressIpv6(tmp19);
 
           default:
             throw ArgumentError('Invalid discrimant value for variant');
@@ -10533,17 +10987,17 @@ final class _Imported$12 implements i11.IpNameLookup {
   }
 }
 
-@pragma("wasm:import", r"component._import169")
-external i2.WasmVoid _import169(i2.WasmI64 p0, i2.WasmI32 p1);
-@pragma("wasm:import", r"component._import170")
-external i2.WasmI64 _import170();
+@pragma("wasm:import", r"component._import178")
+external i2.WasmVoid _import178(i2.WasmI64 p0, i2.WasmI32 p1);
+@pragma("wasm:import", r"component._import179")
+external i2.WasmI64 _import179();
 
-final class _Imported$13 implements i12.Random {
-  const _Imported$13();
+final class _Imported$14 implements i13.Random {
+  const _Imported$14();
   @override
   List<int> getRandomBytes({required int maxLen}) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(8));
-    _import169(i2.WasmI64.fromInt(maxLen), tmp0);
+    _import178(i2.WasmI64.fromInt(maxLen), tmp0);
     final tmp1 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 0);
     final tmp2 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 4);
 
@@ -10561,22 +11015,22 @@ final class _Imported$13 implements i12.Random {
 
   @override
   int getRandomU64() {
-    final tmp0 = _import170();
+    final tmp0 = _import179();
     return tmp0.toInt();
   }
 }
 
-@pragma("wasm:import", r"component._import171")
-external i2.WasmVoid _import171(i2.WasmI64 p0, i2.WasmI32 p1);
-@pragma("wasm:import", r"component._import172")
-external i2.WasmI64 _import172();
+@pragma("wasm:import", r"component._import180")
+external i2.WasmVoid _import180(i2.WasmI64 p0, i2.WasmI32 p1);
+@pragma("wasm:import", r"component._import181")
+external i2.WasmI64 _import181();
 
-final class _Imported$14 implements i12.Insecure {
-  const _Imported$14();
+final class _Imported$15 implements i13.Insecure {
+  const _Imported$15();
   @override
   List<int> getInsecureRandomBytes({required int maxLen}) {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(8));
-    _import171(i2.WasmI64.fromInt(maxLen), tmp0);
+    _import180(i2.WasmI64.fromInt(maxLen), tmp0);
     final tmp1 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 0);
     final tmp2 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 4);
 
@@ -10594,20 +11048,20 @@ final class _Imported$14 implements i12.Insecure {
 
   @override
   int getInsecureRandomU64() {
-    final tmp0 = _import172();
+    final tmp0 = _import181();
     return tmp0.toInt();
   }
 }
 
-@pragma("wasm:import", r"component._import173")
-external i2.WasmVoid _import173(i2.WasmI32 p0);
+@pragma("wasm:import", r"component._import182")
+external i2.WasmVoid _import182(i2.WasmI32 p0);
 
-final class _Imported$15 implements i12.InsecureSeed {
-  const _Imported$15();
+final class _Imported$16 implements i13.InsecureSeed {
+  const _Imported$16();
   @override
   (int, int) getInsecureSeed() {
     var tmp0 = i0.mallocAligned(const i2.WasmI32(8), const i2.WasmI32(16));
-    _import173(tmp0);
+    _import182(tmp0);
     final tmp1 = i0.memory.loadInt64(tmp0.toIntUnsigned(), offset: 0);
     final tmp2 = i0.memory.loadInt64(tmp0.toIntUnsigned(), offset: 8);
     final tmp3 = (tmp1.toInt(), tmp2.toInt());
@@ -10616,47 +11070,48 @@ final class _Imported$15 implements i12.InsecureSeed {
   }
 }
 
-late i8.Run _unnamedExport18;
+late i9.Run _unnamedExport19;
 
 final class TuiAppImports {
   const TuiAppImports._();
 
-  i1.Tty get termTty => const _Imported$32();
-  i1.Crash get termCrash => const _Imported$33();
+  i1.Tty get termTty => const _Imported$33();
+  i1.Crash get termCrash => const _Imported$34();
   i3.Client get httpClient => const _Imported$1();
-  i5.Session get pluginHostSession => const _Imported$2();
-  i6.Policy get policyPolicy => const _Imported$4();
-  i7.Process get processProcess => const _Imported$31();
-  i8.Environment get cliEnvironment => const _Imported$16();
-  i8.Exit get cliExit => const _Imported$17();
-  i8.Stdin get cliStdin => const _Imported$20();
-  i8.Stdout get cliStdout => const _Imported$21();
-  i8.Stderr get cliStderr => const _Imported$22();
-  i8.TerminalStdin get cliTerminalStdin => const _Imported$25();
-  i8.TerminalStdout get cliTerminalStdout => const _Imported$26();
-  i8.TerminalStderr get cliTerminalStderr => const _Imported$27();
-  i9.MonotonicClock get clocksMonotonicClock => const _Imported$6();
-  i9.SystemClock get clocksSystemClock => const _Imported$7();
-  i10.Types get filesystemTypes => const _Imported$9();
-  i10.Preopens get filesystemPreopens => const _Imported$10();
-  i11.Types get socketsTypes => const _Imported$11();
-  i11.IpNameLookup get socketsIpNameLookup => const _Imported$12();
-  i12.Random get randomRandom => const _Imported$13();
-  i12.Insecure get randomInsecure => const _Imported$14();
-  i12.InsecureSeed get randomInsecureSeed => const _Imported$15();
+  i5.Session get pluginHostSession => const _Imported$3();
+  i6.Registry get pluginAdminRegistry => const _Imported$2();
+  i7.Policy get policyPolicy => const _Imported$5();
+  i8.Process get processProcess => const _Imported$32();
+  i9.Environment get cliEnvironment => const _Imported$17();
+  i9.Exit get cliExit => const _Imported$18();
+  i9.Stdin get cliStdin => const _Imported$21();
+  i9.Stdout get cliStdout => const _Imported$22();
+  i9.Stderr get cliStderr => const _Imported$23();
+  i9.TerminalStdin get cliTerminalStdin => const _Imported$26();
+  i9.TerminalStdout get cliTerminalStdout => const _Imported$27();
+  i9.TerminalStderr get cliTerminalStderr => const _Imported$28();
+  i10.MonotonicClock get clocksMonotonicClock => const _Imported$7();
+  i10.SystemClock get clocksSystemClock => const _Imported$8();
+  i11.Types get filesystemTypes => const _Imported$10();
+  i11.Preopens get filesystemPreopens => const _Imported$11();
+  i12.Types get socketsTypes => const _Imported$12();
+  i12.IpNameLookup get socketsIpNameLookup => const _Imported$13();
+  i13.Random get randomRandom => const _Imported$14();
+  i13.Insecure get randomInsecure => const _Imported$15();
+  i13.InsecureSeed get randomInsecureSeed => const _Imported$16();
 }
 
-@i13.RecordUse()
-void tuiAppComponent(i8.Run Function(TuiAppImports) defineComponent) {
+@i14.RecordUse()
+void tuiAppComponent(i9.Run Function(TuiAppImports) defineComponent) {
   final res = defineComponent(const TuiAppImports._());
-  _unnamedExport18 = res;
+  _unnamedExport19 = res;
 }
 
 @pragma('wasm:export', r'component_0')
 i2.WasmI32 _component_0() {
   final asyncExitCode = i0.spawnTask(
     run: () async {
-      final tmp0 = await _unnamedExport18.run();
+      final tmp0 = await _unnamedExport19.run();
       i2.WasmI32 tmp1;
       switch (tmp0) {
         case i0.OkResult(:final value):

@@ -240,6 +240,23 @@ pub struct GuestFlags {
     pub layout_plugin: Option<std::path::PathBuf>,
     pub layout_plugin_watch: bool,
     pub layout_plugin_deadline_ms: Option<u64>,
+
+    /// The dynamic multi-plugin registry + trusted compile service
+    /// (`tina:plugin-admin/registry`): toolchain roots the HOST owns.
+    /// Absent flags leave compile() answering `unavailable` while
+    /// load/unload/reload/list still work for pre-built artifacts.
+    pub plugin_compile_dart_sdk: Option<std::path::PathBuf>,
+    pub plugin_compile_wasm_home: Option<std::path::PathBuf>,
+    pub plugin_compile_work: Option<std::path::PathBuf>,
+
+    /// The consented rare path (`--plugin-compile-allow-custom-wit`):
+    /// non-standard WIT worlds may run witgen. Off by default; the engine
+    /// additionally asks humanOnly before calling compile-custom.
+    pub plugin_compile_allow_custom_wit: bool,
+
+    /// The durable local-consent book (`--plugin-consent-file=path`);
+    /// defaults to ~/.tina/plugins/local-consent.json.
+    pub plugin_consent_file: Option<std::path::PathBuf>,
 }
 
 /// Parses the shared session flags. `--engine=` and positional paths are
@@ -289,6 +306,32 @@ pub fn parse_flags(args: impl Iterator<Item = String>) -> Result<GuestFlags> {
             flags.plugin_read_context = true;
         } else if arg == "--plugin-watch" {
             flags.plugin_watch = true;
+        } else if let Some(path) = arg.strip_prefix("--plugin-compile-dart-sdk=") {
+            wasmtime::ensure!(
+                flags.plugin_compile_dart_sdk.is_none(),
+                "--plugin-compile-dart-sdk given more than once"
+            );
+            flags.plugin_compile_dart_sdk = Some(path.into());
+        } else if let Some(path) = arg.strip_prefix("--plugin-compile-wasm-home=") {
+            wasmtime::ensure!(
+                flags.plugin_compile_wasm_home.is_none(),
+                "--plugin-compile-wasm-home given more than once"
+            );
+            flags.plugin_compile_wasm_home = Some(path.into());
+        } else if arg == "--plugin-compile-allow-custom-wit" {
+            flags.plugin_compile_allow_custom_wit = true;
+        } else if let Some(path) = arg.strip_prefix("--plugin-consent-file=") {
+            wasmtime::ensure!(
+                flags.plugin_consent_file.is_none(),
+                "--plugin-consent-file given more than once"
+            );
+            flags.plugin_consent_file = Some(path.into());
+        } else if let Some(path) = arg.strip_prefix("--plugin-compile-work=") {
+            wasmtime::ensure!(
+                flags.plugin_compile_work.is_none(),
+                "--plugin-compile-work given more than once"
+            );
+            flags.plugin_compile_work = Some(path.into());
         } else if let Some(path) = arg.strip_prefix("--layout-plugin=") {
             wasmtime::ensure!(
                 flags.layout_plugin.is_none(),
@@ -355,6 +398,8 @@ pub(crate) struct Prepared {
     pub stdin_tx: Option<tokio::sync::mpsc::Sender<bytes::Bytes>>,
     pub plugin_runtime: Option<std::sync::Arc<tina_plugin::TinaPluginRuntime>>,
     pub layout_runtime: Option<std::sync::Arc<crate::tina_layout::LayoutPluginRuntime>>,
+    /// The dynamic multi-plugin registry behind tina:plugin-admin/registry.
+    pub plugin_admin: std::sync::Arc<crate::plugin_registry_admin::MultiPluginRegistry>,
 }
 
 pub(crate) fn prepare(
@@ -633,6 +678,58 @@ pub(crate) fn prepare(
         None
     };
 
+    // The dynamic multi-plugin registry (`tina:plugin-admin/registry`):
+    // the layer above the boot-time single plugin. The compile service
+    // mounts only when the toolchain roots are configured; load/unload/
+    // reload/list and consent always work.
+    let plugin_admin = {
+        let work_root = flags
+            .plugin_compile_work
+            .clone()
+            .unwrap_or_else(|| std::env::temp_dir().join("tina-plugin-builds"));
+        // Durable consent: ~/.tina/plugins/local-consent.json (the same
+        // file the CLI's local builds write), never a temp dir — a
+        // remembered decision must survive reboots.
+        let consent_file = flags.plugin_consent_file.clone().unwrap_or_else(|| {
+            let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
+            std::path::PathBuf::from(home)
+                .join(".tina/plugins/local-consent.json")
+        });
+        let compile = match (
+            &flags.plugin_compile_dart_sdk,
+            &flags.plugin_compile_wasm_home,
+        ) {
+            (Some(dart_sdk), Some(wasm_home)) => {
+                Some(crate::compile_service::CompileServiceConfig {
+                    dart_sdk: dart_sdk.clone(),
+                    wasm_home: wasm_home.clone(),
+                    work_root: work_root.join("build"),
+                    step_timeout: crate::compile_service::DEFAULT_STEP_TIMEOUT,
+                    // The pinned standard-world bindings are EMBEDDED in
+                    // this binary (compile_service's EMBEDDED_BINDINGS):
+                    // bindings_dir stays None so the service materializes
+                    // them into the work root. A CARGO_MANIFEST_DIR path
+                    // here would bake the build checkout into shipped
+                    // binaries — and user machines have no checkout.
+                    bindings_dir: None,
+                    allow_custom_wit: flags.plugin_compile_allow_custom_wit,
+                    // Plugin sources must live inside a preopen: the
+                    // capability policy's read roots are the honest set.
+                    allowed_source_roots: policy
+                        .preopens()
+                        .iter()
+                        .map(|preopen| std::path::PathBuf::from(&preopen.host))
+                        .collect(),
+                })
+            }
+            _ => None,
+        };
+        std::sync::Arc::new(crate::plugin_registry_admin::MultiPluginRegistry::new(
+            consent_file, compile,
+        ))
+    };
+    boot_mark("host:plugin-admin");
+
     // The layout-strategy plugin (`--layout-plugin=path`): zero
     // capabilities by admission; deadlines default to the tight layout
     // budget (see tina_layout). `--layout-plugin-watch` re-reads the
@@ -733,6 +830,7 @@ pub(crate) fn prepare(
         stdin_tx,
         plugin_runtime,
         layout_runtime,
+        plugin_admin,
     })
 }
 
@@ -741,10 +839,11 @@ pub(crate) fn prepare(
 /// trace + timeline backends, WASI p3, the tina:http / tina:process /
 /// tina:policy mediators, and the plugin session. The TUI leg adds
 /// `tina:term` on top (see `tina_term.rs`).
-pub(crate) fn build_linker(
+pub fn build_linker(
     engine: &wasmtime::Engine,
     plugin_runtime: &Option<std::sync::Arc<tina_plugin::TinaPluginRuntime>>,
     layout_runtime: &Option<std::sync::Arc<crate::tina_layout::LayoutPluginRuntime>>,
+    plugin_admin: &std::sync::Arc<crate::plugin_registry_admin::MultiPluginRegistry>,
 ) -> Result<Linker<HostState>> {
     let mut linker = Linker::new(engine);
     {
@@ -945,6 +1044,305 @@ pub(crate) fn build_linker(
         })?;
     }
 
+    // The dynamic registry (`tina:plugin-admin/registry@0.1.0`): compile /
+    // load / unload / reload / list over the multi-plugin registry, plus
+    // the hash-keyed local-consent book. Only components importing the
+    // interface reach these bindings.
+    {
+        use wasmtime::component::Val;
+        let mut root = linker.root();
+        let mut registry_linker = root.instance("tina:plugin-admin/registry@0.1.0")?;
+        let admin = plugin_admin.clone();
+        registry_linker.func_new_concurrent(
+            "compile",
+            move |_accessor, _ty, params, results| {
+                let parsed = (|| -> Result<String> {
+                    wasmtime::ensure!(
+                        params.len() == 1 && results.len() == 1,
+                        "unexpected registry.compile signature"
+                    );
+                    let Val::String(source_dir) = &params[0] else {
+                        wasmtime::bail!("source-dir is not a string");
+                    };
+                    Ok(source_dir.clone())
+                })();
+                let admin = admin.clone();
+                Box::pin(async move {
+                    let outcome = tokio::task::spawn_blocking(move || {
+                        let source_dir = parsed.map_err(|error| {
+                            eprintln!("tina-wasm-host: registry.compile: {error}");
+                            crate::plugin_registry_admin::RegistryError::Failed
+                        })?;
+                        admin.compile(std::path::Path::new(&source_dir))
+                    })
+                    .await
+                    .map_err(plugin_admin_join_failure)
+                    .and_then(|joined| joined);
+                    results[0] = match outcome {
+                        Ok(outcome) => Val::Result(Ok(Some(Box::new(Val::Record(vec![
+                            (
+                                "artifact".into(),
+                                Val::String(outcome.artifact.to_string_lossy().into_owned()),
+                            ),
+                            ("sha256".into(), Val::String(outcome.sha256)),
+                        ]))))),
+                        Err(error) => registry_error_val(error),
+                    };
+                    Ok(())
+                })
+            },
+        )?;
+        {
+            let admin = plugin_admin.clone();
+            registry_linker.func_new_concurrent(
+                "compile-custom",
+                move |_accessor, _ty, params, results| {
+                    let parsed = (|| -> Result<String> {
+                        wasmtime::ensure!(
+                            params.len() == 1 && results.len() == 1,
+                            "unexpected registry.compile-custom signature"
+                        );
+                        let Val::String(source_dir) = &params[0] else {
+                            wasmtime::bail!("source-dir is not a string");
+                        };
+                        Ok(source_dir.clone())
+                    })();
+                    let admin = admin.clone();
+                    Box::pin(async move {
+                        let outcome = tokio::task::spawn_blocking(move || {
+                            let source_dir = parsed.map_err(|error| {
+                                eprintln!(
+                                    "tina-wasm-host: registry.compile-custom: {error}"
+                                );
+                                crate::plugin_registry_admin::RegistryError::Failed
+                            })?;
+                            admin.compile_custom(std::path::Path::new(&source_dir))
+                        })
+                        .await
+                        .map_err(plugin_admin_join_failure)
+                        .and_then(|joined| joined);
+                        results[0] = match outcome {
+                            Ok(outcome) => Val::Result(Ok(Some(Box::new(Val::Record(vec![
+                                (
+                                    "artifact".into(),
+                                    Val::String(
+                                        outcome.artifact.to_string_lossy().into_owned(),
+                                    ),
+                                ),
+                                ("sha256".into(), Val::String(outcome.sha256)),
+                            ]))))),
+                            Err(error) => registry_error_val(error),
+                        };
+                        Ok(())
+                    })
+                },
+            )?;
+        }
+        {
+            let admin = plugin_admin.clone();
+            registry_linker.func_new_concurrent(
+                "prompt",
+                move |_accessor, _ty, params, results| {
+                    let parsed = (|| -> Result<(String, String, String)> {
+                        wasmtime::ensure!(
+                            params.len() == 3 && results.len() == 1,
+                            "unexpected registry.prompt signature"
+                        );
+                        let mut strings = Vec::new();
+                        for param in params {
+                            match param {
+                                Val::String(value) => strings.push(value.clone()),
+                                _ => wasmtime::bail!("registry.prompt: string expected"),
+                            }
+                        }
+                        Ok((strings[0].clone(), strings[1].clone(), strings[2].clone()))
+                    })();
+                    let admin = admin.clone();
+                    Box::pin(async move {
+                        let outcome = tokio::task::spawn_blocking(move || {
+                            let (id, session_id, model) = parsed.map_err(|error| {
+                                eprintln!(
+                                    "tina-wasm-host: registry.prompt: {error}"
+                                );
+                                crate::plugin_registry_admin::RegistryError::Failed
+                            })?;
+                            admin.prompt(
+                                &id,
+                                crate::plugin_loader::PluginCallFrame {
+                                    session_id,
+                                    model,
+                                },
+                            )
+                        })
+                        .await
+                        .map_err(plugin_admin_join_failure)
+                        .and_then(|joined| joined);
+                        results[0] = match outcome {
+                            Ok(section) => {
+                                Val::Result(Ok(Some(Box::new(Val::String(section)))))
+                            }
+                            Err(error) => registry_error_val(error),
+                        };
+                        Ok(())
+                    })
+                },
+            )?;
+        }
+        for name in ["load", "reload", "unload"] {
+            let admin = plugin_admin.clone();
+            let hook_name = name.to_owned();
+            registry_linker.func_new_concurrent(
+                &name,
+                move |_accessor, _ty, params, results| {
+                    let name = hook_name.clone();
+                    enum Request {
+                        Load { id: String, artifact: String, grants: Vec<String> },
+                        Reload { id: String },
+                        Unload { id: String },
+                    }
+                    let request = (|| -> Result<Request> {
+                        wasmtime::ensure!(
+                            !results.is_empty(),
+                            "unexpected registry.{name} signature"
+                        );
+                        let string_at = |index: usize| match params.get(index) {
+                            Some(Val::String(value)) => Ok(value.clone()),
+                            _ => wasmtime::bail!("registry.{name}: argument {index} is not a string"),
+                        };
+                        match name.as_str() {
+                            "load" if params.len() != 3 => {
+                                wasmtime::bail!("unexpected registry.load signature")
+                            }
+                            "load" => {}
+                            _ if params.len() != 1 => {
+                                wasmtime::bail!("unexpected registry.{name} signature")
+                            }
+                            _ => {}
+                        }
+                        let id = string_at(0)?;
+                        Ok(match name.as_str() {
+                            "load" => Request::Load {
+                                id,
+                                artifact: string_at(1)?,
+                                grants: match params.get(2) {
+                                    Some(Val::List(items)) => {
+                                        let mut grants = Vec::with_capacity(items.len());
+                                        for item in items {
+                                            match item {
+                                                Val::String(grant) => {
+                                                    grants.push(grant.clone())
+                                                }
+                                                _ => wasmtime::bail!(
+                                                    "registry.load: grant is not a string"
+                                                ),
+                                            }
+                                        }
+                                        grants
+                                    }
+                                    _ => wasmtime::bail!("registry.load: grants is not a list"),
+                                },
+                            },
+                            "reload" => Request::Reload { id },
+                            _ => Request::Unload { id },
+                        })
+                    })();
+                    let admin = admin.clone();
+                    let name = name.clone();
+                    Box::pin(async move {
+                        let outcome = tokio::task::spawn_blocking(move || match (name.as_str(), request) {
+                            (
+                                "load",
+                                Ok(Request::Load { id, artifact, grants }),
+                            ) => admin
+                                .load(&id, std::path::Path::new(&artifact), &grants, "local")
+                                .map(|_| ()),
+                            ("reload", Ok(Request::Reload { id })) => {
+                                admin.reload(&id).map(|_| ())
+                            }
+                            ("unload", Ok(Request::Unload { id })) => admin.unload(&id),
+                            _ => Err(crate::plugin_registry_admin::RegistryError::Failed),
+                        })
+                        .await
+                        .map_err(plugin_admin_join_failure)
+                        .and_then(|joined| joined);
+                        results[0] = match outcome {
+                            Ok(()) => Val::Result(Ok(None)),
+                            Err(error) => registry_error_val(error),
+                        };
+                        Ok(())
+                    })
+                },
+            )?;
+        }
+        let admin = plugin_admin.clone();
+        // list-plugins is ASYNC in the WIT (every heavy registry op is),
+        // so it rides func_new_concurrent like its siblings: a sync
+        // binding here failed every REBUILT engine component at
+        // instantiation with a "type mismatch with async".
+        registry_linker.func_new_concurrent(
+            "list-plugins",
+            move |_accessor, _ty, params, results| {
+                let admin = admin.clone();
+                Box::pin(async move {
+                    wasmtime::ensure!(
+                        params.is_empty() && results.len() == 1,
+                        "unexpected registry.list signature"
+                    );
+                    let rows = tokio::task::spawn_blocking(move || admin.list())
+                        .await
+                        .map_err(plugin_admin_join_failure)
+                        .and_then(|joined| joined);
+                    results[0] = match rows {
+                        Ok(rows) => {
+                            let items = rows
+                                .into_iter()
+                                .map(|entry| {
+                                    Val::Record(vec![
+                                        ("id".into(), Val::String(entry.id)),
+                                        ("plugin-id".into(), Val::String(entry.plugin_id)),
+                                        ("generation".into(), Val::U64(entry.generation)),
+                                        ("open".into(), Val::Bool(entry.open)),
+                                        ("origin".into(), Val::String(entry.origin)),
+                                        ("artifact-hash".into(), Val::String(entry.artifact_hash)),
+                                    ])
+                                })
+                                .collect::<Vec<_>>();
+                            Val::Result(Ok(Some(Box::new(Val::List(items)))))
+                        }
+                        Err(error) => registry_error_val(error),
+                    };
+                    Ok(())
+                })
+            },
+        )?;
+        let admin = plugin_admin.clone();
+        registry_linker.func_new("consented", move |_store, _ty, params, results| {
+            wasmtime::ensure!(
+                params.len() == 1 && results.len() == 1,
+                "unexpected registry.consented signature"
+            );
+            let hash = match &params[0] {
+                Val::String(hash) => hash.clone(),
+                _ => wasmtime::bail!("artifact-hash is not a string"),
+            };
+            results[0] = Val::Bool(admin.consented(&hash));
+            Ok(())
+        })?;
+        let admin = plugin_admin.clone();
+        registry_linker.func_new("remember-consent", move |_store, _ty, params, results| {
+            wasmtime::ensure!(
+                params.len() == 1 && results.is_empty(),
+                "unexpected registry.remember-consent signature"
+            );
+            let hash = match &params[0] {
+                Val::String(hash) => hash.clone(),
+                _ => wasmtime::bail!("artifact-hash is not a string"),
+            };
+            admin.remember_consent(&hash);
+            Ok(())
+        })?;
+    }
+
     // The layout bridge (`tina:layout/bridge@1.0.0`): the TUI's solve
     // calls land here and the host routes them to the mounted strategy
     // plugin's own Store (components never call components). Absent,
@@ -1041,6 +1439,7 @@ pub async fn run_guest(
         stdin_tx: _,
         plugin_runtime,
         layout_runtime,
+        plugin_admin,
     } = prepare(&component_bytes, precompiled, &flags, false, false)?;
     let Some(run_instance_index) = component.get_export_index(None, "wasmdart:tests/tested-module")
     else {
@@ -1057,7 +1456,7 @@ pub async fn run_guest(
     };
 
 
-    let linker = build_linker(&engine, &plugin_runtime, &layout_runtime)?;
+    let linker = build_linker(&engine, &plugin_runtime, &layout_runtime, &plugin_admin)?;
     boot_mark("host:linker-build");
     let instance = linker.instantiate_async(&mut store, &component).await?;
     boot_mark("host:instantiate");
@@ -1111,6 +1510,23 @@ pub async fn run_guest(
         .await?
 }
 
+fn registry_error_val(error: crate::plugin_registry_admin::RegistryError) -> Val {
+    let (tag, payload) = match error {
+        crate::plugin_registry_admin::RegistryError::Denied => ("denied", None),
+        crate::plugin_registry_admin::RegistryError::Unavailable => ("unavailable", None),
+        crate::plugin_registry_admin::RegistryError::Failed => ("failed", None),
+    };
+    Val::Result(Err(Some(Box::new(Val::Variant(tag.to_owned(), payload)))))
+}
+
+/// A registry task panicked (or its join channel closed): the panic's own
+/// rendering is the only place the cause exists, so it lands in the loud
+/// log before the payload-less `failed` variant answers the engine.
+fn plugin_admin_join_failure(error: tokio::task::JoinError) -> crate::plugin_registry_admin::RegistryError {
+    eprintln!("tina-wasm-host: plugin registry task panicked: {error}");
+    crate::plugin_registry_admin::RegistryError::Failed
+}
+
 fn plugin_error_val(error: tina_plugin::TinaPluginError) -> Val {
     let (tag, payload) = match error {
         tina_plugin::TinaPluginError::Denied => ("denied", None),
@@ -1149,10 +1565,9 @@ impl HostState {
         self.http.clone()
     }
 
-    /// A minimal state for `tina_process`'s unit tests: no WASI, an idle
-    /// HTTP client, no preopens, and a legacy policy so the guest-carried
+    /// A minimal state for unit/integration tests: no WASI, an idle HTTP
+    /// client, no preopens, and a legacy policy so the guest-carried
     /// profile stays the command authority.
-    #[cfg(test)]
     pub fn for_tests() -> Self {
         HostState {
             _private_mounts: Vec::new(),

@@ -130,7 +130,7 @@ Future<int> _build(PluginCache cache, _PluginFlags flags,
   }
   final directory = Directory(source);
   final name = pluginSourceName(directory);
-  service ??= PluginBuildService(cache: cache, compiler: sdkWasmCompiler());
+  service ??= PluginBuildService(cache: cache, compiler: trustedWasmCompiler());
   final LocalPluginBuild build;
   try {
     build = await service.prepare(directory, name);

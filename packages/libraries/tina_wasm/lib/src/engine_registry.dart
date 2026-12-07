@@ -8,14 +8,19 @@ library;
 import 'package:tina_approvals/tina_approvals.dart' as tina_approvals;
 import 'package:tina_activity/tina_activity.dart' show ActivityPlugin;
 import 'package:tina_context/tina_context.dart'
-    show ContextPlugin, contextBudgetSetting, contextResponseReserveSetting,
-    defaultContextBudgetTokens, defaultContextResponseReserveTokens;
+    show
+        ContextPlugin,
+        contextBudgetSetting,
+        contextResponseReserveSetting,
+        defaultContextBudgetTokens,
+        defaultContextResponseReserveTokens;
 import 'package:tina_grok_guard/tina_grok_guard.dart' show grokGuardDefinition;
 import 'package:tina_tasks/tina_tasks.dart' show TasksPlugin;
 import 'package:tina_chat/tina_chat.dart'
     show ChatPlugin, terminalAlertsSetting;
 import 'package:tina_host/tina_host.dart' hide PluginManager;
 import 'package:tina_mode/tina_mode.dart';
+import 'package:tina_plugin_registry/build_flow.dart' show LocalPluginBuild;
 import 'package:tina_tools/tina_tools.dart' as tt;
 import 'package:tina_session_controls/tina_session_controls.dart';
 import 'package:tina_system_instruction/tina_system_instruction.dart';
@@ -25,6 +30,7 @@ import 'package:tina/src/session_context.dart';
 
 import 'portable_tools_plugin.dart';
 import 'plugin_admin.dart';
+import 'registry_port.dart';
 import 'plugin_manager.dart';
 import 'remote_prompt_plugin.dart';
 import 'wasm_persistence_plugin.dart';
@@ -50,9 +56,7 @@ const approvalRequester = tina_approvals.approvalRequester;
 final toolSession = tt.toolProvider;
 
 // `tina/context`, as the native catalog serves it.
-const _workingContext = PluginCapability<ContextPlugin>(
-  'tina/working-context',
-);
+const _workingContext = PluginCapability<ContextPlugin>('tina/working-context');
 
 /// The wasm registry: every first-party plugin whose dependency tree
 /// compiles without `dart:io`/`dart:ffi`, driven by the same definitions
@@ -78,6 +82,13 @@ PluginRegistry<SessionPluginContext> wasmEngineRegistry({
   /// environment (TINA_ENGINE_PLUGIN_ORIGIN/HASH/BUILT), for
   /// /plugins status. Null keeps status as it was.
   PluginArtifactOrigin? pluginArtifact,
+
+  /// The host's dynamic registry (`tina:plugin-admin/registry`), from the
+  /// component's generated imports. When present — with the mode-policy
+  /// capability in the context — the admin plugin's build tool compiles
+  /// through the host's trusted service instead of falling back to the
+  /// front end.
+  PluginRegistryPort? pluginRegistryPort,
 }) {
   // One lease book shared by the prompt adapter and the /plugins command:
   // the manager is the single writer, the adapter derives its lease from
@@ -87,189 +98,221 @@ PluginRegistry<SessionPluginContext> wasmEngineRegistry({
   // an extension opens a lease.
   final promptManager = PluginManager(bridge: remotePromptHost);
   return PluginRegistry<SessionPluginContext>(
-  requiredCapabilities: [modelAccess],
-  definitions: [
-    if (persistenceStore != null)
+    requiredCapabilities: [modelAccess],
+    definitions: [
+      if (persistenceStore != null)
+        PluginDefinition<SessionPluginContext>(
+          'tina/persistence',
+          (c) {
+            final plugin = WasmPersistencePlugin(
+              store: persistenceStore,
+              settings: c.settings,
+            );
+            onPersistence?.call(plugin);
+            return plugin;
+          },
+          live: false,
+          description:
+              'Saves conversations in the preopened store, resumes sessions.',
+        ),
       PluginDefinition<SessionPluginContext>(
-        'tina/persistence',
-        (c) {
-          final plugin = WasmPersistencePlugin(
-            store: persistenceStore,
-            settings: c.settings,
-          );
-          onPersistence?.call(plugin);
+        'tina/system-instruction',
+        (_) => const SystemInstructionPlugin(),
+        description: 'Supplies the agent identity and base instructions for conversations.',
+      ),
+      PluginDefinition<SessionPluginContext>(
+        'tina/providers',
+        (c) => c.providerPolicy!,
+        provides: [modelAccess],
+        // Structural: a packaged session engine cannot serve a session
+        // without its provider, even when the config names only unknown
+        // plugins (those are skipped and recorded instead).
+        alwaysSelected: true,
+        description: 'Connects configured models and providers and enforces request and token limits.',
+      ),
+      PluginDefinition.dependingOn<SessionPluginContext, ModePolicySource>(
+        'tina/mode',
+        dependency: modePolicySource,
+        create: (c, source) => ModeControlsPlugin(source.modePolicy),
+        live: true,
+        description: 'Adds mode controls for the tools permission policy.',
+      ),
+      PluginDefinition.dependingOn<
+        SessionPluginContext,
+        tina_approvals.ApprovalRequester
+      >(
+        'tina/tools',
+        dependency: approvalRequester,
+        create: (c, approvals) {
+          // Capability-typed (commit 28): the portable plugin's
+          // approvals seam, reached by check — a foreign payload mounts
+          // uninstrumented instead of cast-and-throw.
+          final plugin = c.tools;
+          if (plugin is PortableToolsPlugin) plugin.attachApprovals(approvals);
           return plugin;
         },
-        live: false,
-        description:
-            'Saves conversations in the preopened store, resumes sessions.',
+        provides: [toolProvider, modePolicySource, toolSession],
+        description: 'File tools (read, write, edit) over the preopened workspace with permission policy.',
       ),
-    PluginDefinition<SessionPluginContext>(
-      'tina/system-instruction',
-      (_) => const SystemInstructionPlugin(),
-      description: 'Supplies the agent identity and base instructions for conversations.',
-    ),
-    PluginDefinition<SessionPluginContext>(
-      'tina/providers',
-      (c) => c.providerPolicy!,
-      provides: [modelAccess],
-      // Structural: a packaged session engine cannot serve a session
-      // without its provider, even when the config names only unknown
-      // plugins (those are skipped and recorded instead).
-      alwaysSelected: true,
-      description: 'Connects configured models and providers and enforces request and token limits.',
-    ),
-    PluginDefinition.dependingOn<SessionPluginContext, ModePolicySource>(
-      'tina/mode',
-      dependency: modePolicySource,
-      create: (c, source) => ModeControlsPlugin(source.modePolicy),
-      live: true,
-      description: 'Adds mode controls for the tools permission policy.',
-    ),
-    PluginDefinition.dependingOn<
-      SessionPluginContext,
-      tina_approvals.ApprovalRequester
-    >(
-      'tina/tools',
-      dependency: approvalRequester,
-      create: (c, approvals) {
-        // Capability-typed (commit 28): the portable plugin's
-        // approvals seam, reached by check — a foreign payload mounts
-        // uninstrumented instead of cast-and-throw.
-        final plugin = c.tools;
-        if (plugin is PortableToolsPlugin) plugin.attachApprovals(approvals);
-        return plugin;
-      },
-      provides: [toolProvider, modePolicySource, toolSession],
-      description: 'File tools (read, write, edit) over the preopened workspace with permission policy.',
-    ),
-    tina_approvals.approvalsDefinition<SessionPluginContext>(),
-    PluginDefinition<SessionPluginContext>(
-      'tina/approvals-stream',
-      (_) => tina_approvals.StreamApprovalChannel(),
-      provides: [approvalChannel],
-      description: 'Delivers approval requests to the attached client over the pipes protocol.',
-    ),
-    PluginDefinition<SessionPluginContext>(
-      'tina/session-controls',
-      (c) => SessionControlsPlugin(
-        terminal: c.terminal,
-        modelCatalog: c.modelCatalog,
-        currentModel: c.currentModel,
-        switchModel: c.switchModel,
-      ),
-      description: 'Conversation controls (model, reasoning, stop).',
-    ),
-    // The live chat projection: token streaming reaches the attached front
-    // end as `tina/chat-tui` feature previews in snapshot events. The same
-    // definition the native catalog serves (snapshot_catalog maps it).
-    PluginDefinition<SessionPluginContext>(
-      'tina/chat-tui',
-      (c) => ChatPlugin(
-        model: c.model,
-        tokenCap: c.limits.sessionTokens,
-        currentTokenCap: () => c.currentLimits.sessionTokens,
-        showSessionId: c.openStore != null,
-        terminalAlertsEnabled: () =>
-            c.settings?.read(terminalAlertsSetting).value ?? true,
-        sessionTokens: c.providerPolicy == null
-            ? null
-            : () => c.providerPolicy!.sessionTokens,
-        sessionEstimatedTokens: c.providerPolicy == null
-            ? null
-            : () => c.providerPolicy!.sessionEstimatedTokens,
-      ),
-      description:
-          'Projects the live conversation preview (streaming tokens, model, '
-          'token spend) to the attached front end.',
-      live: true,
-    ),
-    // The same portable plugins the native catalog registers, in its
-    // order: the guard, the status-bar markers, the activity browser,
-    // the task queue, and the working-context pair. The context plugin
-    // runs its in-memory shape here: the experimental file mirror is a
-    // native-only slice (dart:io + the console viewer); budgets and
-    // observation are served unchanged.
-    grokGuardDefinition<SessionPluginContext>(),
-    PluginDefinition<SessionPluginContext>(
-      'tina/token-rate-tui',
-      (_) => PresentationPlugin<void>(id: 'tina/token-rate-tui', source: null),
-      live: true,
-      description:
-          'Shows a live tokens-per-second gauge for the active model turn in the status bar.',
-    ),
-    PluginDefinition<SessionPluginContext>(
-      'tina/activity-tui',
-      (c) => ActivityPlugin(terminal: c.terminal, printTranscript: false),
-      live: true,
-      description:
-          'Shows tool progress, results, file diffs and subagent activity in the activity browser.',
-    ),
-    PluginDefinition<SessionPluginContext>(
-      'tina/tasks',
-      (c) => TasksPlugin(terminal: c.terminal),
-      live: true,
-      description:
-          'Maintains a queue of follow-up tasks distinct from the plan, and auto-advances when the current task completes.',
-    ),
-    PluginDefinition.dependingOn<SessionPluginContext, tt.ToolSessionSource>(
-      'tina/context',
-      dependency: toolSession,
-      provides: [_workingContext],
-      settings: [contextBudgetSetting, contextResponseReserveSetting],
-      create: (c, _) => ContextPlugin(
-        readResponseReserveTokens: () =>
-            c.settings?.read(contextResponseReserveSetting).value ??
-            defaultContextResponseReserveTokens,
-        readBudgetTokens: () =>
-            c.settings?.read(contextBudgetSetting).value ??
-            defaultContextBudgetTokens,
-      ),
-      description:
-          'Experimental: lets the agent edit its working conversation through a temporary file. Preserves the original log and pauses automatic and manual compaction while loaded. Changes require restart. The wasm build serves budgets and observation; the file mirror is native-only.',
-      live: false,
-    ),
-    PluginDefinition.dependingOn<SessionPluginContext, ContextPlugin>(
-      'tina/context-tui',
-      dependency: _workingContext,
-      create: (c, _) => PresentationPlugin<void>(
-        id: 'tina/context-tui',
-        source: null,
-        commands: [
-          Command(
-            name: 'context',
-            description: 'inspect accepted working context and edits',
-            allowWhileRunning: true,
-            handler: (_) => c.terminal.writeln(
-              'The context viewer requires the interactive console.',
-            ),
-          ),
-        ],
-      ),
-      description:
-          'Adds /context to inspect accepted working messages, estimated tokens, pending file edits and the latest accepted changes. Requires tina/context.',
-      live: true,
-    ),
-    if (includeRemotePromptPlugin)
+      tina_approvals.approvalsDefinition<SessionPluginContext>(),
       PluginDefinition<SessionPluginContext>(
-        RemotePromptPlugin.pluginId,
-        (_) => RemotePromptPlugin(remotePromptHost, manager: promptManager),
+        'tina/approvals-stream',
+        (_) => tina_approvals.StreamApprovalChannel(),
+        provides: [approvalChannel],
+        description: 'Delivers approval requests to the attached client over the pipes protocol.',
+      ),
+      PluginDefinition<SessionPluginContext>(
+        'tina/session-controls',
+        (c) => SessionControlsPlugin(
+          terminal: c.terminal,
+          modelCatalog: c.modelCatalog,
+          currentModel: c.currentModel,
+          switchModel: c.switchModel,
+        ),
+        description: 'Conversation controls (model, reasoning, stop).',
+      ),
+      // The live chat projection: token streaming reaches the attached front
+      // end as `tina/chat-tui` feature previews in snapshot events. The same
+      // definition the native catalog serves (snapshot_catalog maps it).
+      PluginDefinition<SessionPluginContext>(
+        'tina/chat-tui',
+        (c) => ChatPlugin(
+          model: c.model,
+          tokenCap: c.limits.sessionTokens,
+          currentTokenCap: () => c.currentLimits.sessionTokens,
+          showSessionId: c.openStore != null,
+          terminalAlertsEnabled: () =>
+              c.settings?.read(terminalAlertsSetting).value ?? true,
+          sessionTokens: c.providerPolicy == null
+              ? null
+              : () => c.providerPolicy!.sessionTokens,
+          sessionEstimatedTokens: c.providerPolicy == null
+              ? null
+              : () => c.providerPolicy!.sessionEstimatedTokens,
+        ),
+        description:
+            'Projects the live conversation preview (streaming tokens, model, '
+            'token spend) to the attached front end.',
         live: true,
-        description: 'Adds one host-mediated prompt section per turn.',
       ),
-    // Mounted on every wasm session (owner ruling, v0.10.12): a plain
-    // session gets the lifecycle tools and the capability prompt section
-    // too, with the lease book idle until an extension opens one.
-    PluginDefinition<SessionPluginContext>(
-      WasmPluginAdminPlugin.pluginId,
-      (c) => WasmPluginAdminPlugin(
-        artifact: pluginArtifact,
-        manager: promptManager,
-        terminal: c.terminal,
+      // The same portable plugins the native catalog registers, in its
+      // order: the guard, the status-bar markers, the activity browser,
+      // the task queue, and the working-context pair. The context plugin
+      // runs its in-memory shape here: the experimental file mirror is a
+      // native-only slice (dart:io + the console viewer); budgets and
+      // observation are served unchanged.
+      grokGuardDefinition<SessionPluginContext>(),
+      PluginDefinition<SessionPluginContext>(
+        'tina/token-rate-tui',
+        (_) =>
+            PresentationPlugin<void>(id: 'tina/token-rate-tui', source: null),
+        live: true,
+        description: 'Shows a live tokens-per-second gauge for the active model turn in the status bar.',
       ),
-      description: 'Wasm plugin status and reload (/plugins) plus the '
-          'agent lifecycle tools (plugin_build/plugin_reload/plugin_status).',
-    ),
-  ],
-);
+      PluginDefinition<SessionPluginContext>(
+        'tina/activity-tui',
+        (c) => ActivityPlugin(terminal: c.terminal, printTranscript: false),
+        live: true,
+        description: 'Shows tool progress, results, file diffs and subagent activity in the activity browser.',
+      ),
+      PluginDefinition<SessionPluginContext>(
+        'tina/tasks',
+        (c) => TasksPlugin(terminal: c.terminal),
+        live: true,
+        description: 'Maintains a queue of follow-up tasks distinct from the plan, and auto-advances when the current task completes.',
+      ),
+      PluginDefinition.dependingOn<SessionPluginContext, tt.ToolSessionSource>(
+        'tina/context',
+        dependency: toolSession,
+        provides: [_workingContext],
+        settings: [contextBudgetSetting, contextResponseReserveSetting],
+        create: (c, _) => ContextPlugin(
+          readResponseReserveTokens: () =>
+              c.settings?.read(contextResponseReserveSetting).value ??
+              defaultContextResponseReserveTokens,
+          readBudgetTokens: () =>
+              c.settings?.read(contextBudgetSetting).value ??
+              defaultContextBudgetTokens,
+        ),
+        description: 'Experimental: lets the agent edit its working conversation through a temporary file. Preserves the original log and pauses automatic and manual compaction while loaded. Changes require restart. The wasm build serves budgets and observation; the file mirror is native-only.',
+        live: false,
+      ),
+      PluginDefinition.dependingOn<SessionPluginContext, ContextPlugin>(
+        'tina/context-tui',
+        dependency: _workingContext,
+        create: (c, _) => PresentationPlugin<void>(
+          id: 'tina/context-tui',
+          source: null,
+          commands: [
+            Command(
+              name: 'context',
+              description: 'inspect accepted working context and edits',
+              allowWhileRunning: true,
+              handler: (_) => c.terminal.writeln(
+                'The context viewer requires the interactive console.',
+              ),
+            ),
+          ],
+        ),
+        description: 'Adds /context to inspect accepted working messages, estimated tokens, pending file edits and the latest accepted changes. Requires tina/context.',
+        live: true,
+      ),
+      if (includeRemotePromptPlugin)
+        PluginDefinition<SessionPluginContext>(
+          RemotePromptPlugin.pluginId,
+          (_) => RemotePromptPlugin(remotePromptHost, manager: promptManager),
+          live: true,
+          description: 'Adds one host-mediated prompt section per turn.',
+        ),
+      // Mounted on every wasm session (owner ruling, v0.10.12): a plain
+      // session gets the lifecycle tools and the capability prompt section
+      // too, with the lease book idle until an extension opens one.
+      PluginDefinition<SessionPluginContext>(
+        WasmPluginAdminPlugin.pluginId,
+        (c) {
+          // Consent for a new artifact hash is a human decision routed
+          // through the session's mode policy (humanOnly: no auto-mode
+          // classifier may approve a build install). Without the policy
+          // capability the seams stay partial and the tool reports the
+          // honest fallback.
+          final policy = c.capability<ModePolicySource>();
+          final consentPrompt = policy == null
+              ? null
+              : (LocalPluginBuild build) async {
+                  final decision = await policy.modePolicy.request(
+                    operation: 'install local plugin build',
+                    target: '${build.name} ${build.version}',
+                    reason:
+                        'Install the locally built plugin '
+                        '${build.name} (hash ${build.hash.substring(0, 12)}…)? '
+                        'Consent is remembered per artifact hash.',
+                    humanOnly: true,
+                    context: {
+                      'permission_scope': 'network',
+                      'authorization_identity': 'plugin-build/${build.name}',
+                      'required_permissions': ['network'],
+                    },
+                  );
+                  return switch (decision) {
+                    tina_approvals.ApprovalDecision.allow ||
+                    tina_approvals.ApprovalDecision.allowAlways ||
+                    tina_approvals.ApprovalDecision.allowWorkspace ||
+                    tina_approvals.ApprovalDecision.allowGlobal => true,
+                    _ => false,
+                  };
+                };
+          return WasmPluginAdminPlugin(
+            artifact: pluginArtifact,
+            manager: promptManager,
+            terminal: c.terminal,
+            registry: pluginRegistryPort,
+            consentPrompt: consentPrompt,
+          );
+        },
+        description:
+            'Wasm plugin status and reload (/plugins) plus the '
+            'agent lifecycle tools (plugin_build/plugin_reload/plugin_status).',
+      ),
+    ],
+  );
 }

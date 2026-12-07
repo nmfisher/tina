@@ -1,0 +1,84 @@
+package tina:plugin-admin@0.1.0;
+
+/// The dynamic multi-plugin layer, offered to the engine component. The
+/// boot-time single plugin stays on tina:plugin-host/session untouched;
+/// everything here is mountable at runtime.
+///
+/// compile() rides the host's trusted compile service: the pipeline runs
+/// as host-controlled subprocesses with plugin input treated strictly as
+/// data — plugin-supplied hook code never executes on the build machine.
+interface registry {
+  variant error {
+    /// The grants list named a capability the running host does not accept,
+    /// or the lease is not controllable.
+    denied,
+    /// The compile service or registry is not configured on this host.
+    unavailable,
+    /// A subprocess, admission check or load failed.
+    failed,
+  }
+
+  record compile-outcome {
+    /// Absolute path of the stamped component the host wrote.
+    artifact: string,
+    /// sha256 of the artifact bytes (hex, lowercase) — the consent key.
+    sha256: string,
+  }
+
+  record plugin-entry {
+    /// The caller-chosen registry id (from load).
+    id: string,
+    /// The descriptor id the component reports.
+    plugin-id: string,
+    /// Advances across every reload of THIS plugin.
+    generation: u64,
+    open: bool,
+    /// 'local' (built here) | 'registry' (installed artifact).
+    origin: string,
+    artifact-hash: string,
+  }
+
+  /// Compiles a plugin source directory through the trusted service.
+  /// Standard worlds (the pinned bindings snapshot) never run witgen;
+  /// a non-standard world answers `denied` — the caller may then ask
+  /// (humanOnly) and use `compile-custom`.
+  compile: async func(source-dir: string) -> result<compile-outcome, error>;
+
+  /// The consented rare path: compiles a NON-standard WIT world by
+  /// running witgen. Refused (`unavailable`) unless the host launched
+  /// with --plugin-compile-allow-custom-wit; the caller must ask the
+  /// human first (humanOnly) — the launch flag plus the ask are the
+  /// double gate.
+  compile-custom: async func(source-dir: string) -> result<compile-outcome, error>;
+
+  /// Mounts [artifact] under [id]. [grants] are the canonical capability
+  /// strings (plugin-registry design §2); the running host accepts exactly
+  /// 'session.read-context' — anything else is denied (fail closed).
+  load: async func(id: string, artifact: string, grants: list<string>) -> result<_, error>;
+
+  /// Drops the plugin's live lease and its registry entry.
+  unload: async func(id: string) -> result<_, error>;
+
+  /// Closes the live lease and re-reads the artifact: a fresh component
+  /// instance; this plugin's generation advances by one. In-instance state
+  /// not persisted through the artifact is lost.
+  reload: async func(id: string) -> result<_, error>;
+
+  /// Every mounted plugin with its live generation.
+  list-plugins: async func() -> result<list<plugin-entry>, error>;
+
+  /// Runs the plugin's prompt hook: the host mediates the call into the
+  /// plugin's own Store (session.wit on-prompt's shape, per plugin id).
+  /// The lease/lifecycle bookkeeping is the host's; the caller only
+  /// names the registry id.
+  prompt: async func(
+    id: string,
+    session-id: string,
+    model: string,
+  ) -> result<string, error>;
+
+  /// Local-trust consent, hash-keyed (plugin-registry design §9): consent
+  /// is asked once per artifact hash and remembered durably by the host.
+  consented: func(artifact-hash: string) -> bool;
+  remember-consent: func(artifact-hash: string);
+}

@@ -23,6 +23,18 @@
 ///    install without reloading. No watcher, no polling.
 library;
 
+/// Thrown by a compile seam when the source targets a NON-standard WIT
+/// world: the standard path (pre-generated bindings) refuses, and the
+/// flow may offer the consented custom-world compile ([PluginBuildFlow
+/// .customCompile]) instead.
+final class PluginCustomWorldRequired implements Exception {
+  const PluginCustomWorldRequired(this.message);
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 /// A clean, user-facing build failure: what is missing and what to do,
 /// never a stack trace.
 final class PluginBuildException implements Exception {
@@ -31,10 +43,9 @@ final class PluginBuildException implements Exception {
   final String? stderr;
 
   @override
-  String toString() =>
-      stderr == null || stderr!.trim().isEmpty
-          ? message
-          : '$message\ncompiler output:\n$stderr';
+  String toString() => stderr == null || stderr!.trim().isEmpty
+      ? message
+      : '$message\ncompiler output:\n$stderr';
 }
 
 /// A successful local build and its cache destination.
@@ -115,6 +126,7 @@ final class PluginBuildFlow {
     required this.notice,
     required this.reload,
     required this.attached,
+    this.customCompile,
   });
 
   /// Compiles and returns the build, or throws
@@ -136,10 +148,32 @@ final class PluginBuildFlow {
   /// Whether a plugin is currently attached to the session.
   final bool Function() attached;
 
+  /// The consented custom-world compile (witgen): the seam ASKS the
+  /// human itself (humanOnly) before compiling. Null → a non-standard
+  /// world is a clean failure.
+  final Future<LocalPluginBuild> Function(String sourcePath)? customCompile;
+
   Future<PluginBuildReport> run(String sourcePath) async {
-    final LocalPluginBuild build;
+    // Not final: the custom-world catch assigns after a throwing try.
+    LocalPluginBuild build;
     try {
       build = await buildArtifact(sourcePath);
+    } on PluginCustomWorldRequired {
+      final customCompile = this.customCompile;
+      if (customCompile == null) {
+        final message = 'the source targets a non-standard WIT world and this '
+            'composition cannot run the consented custom-world compile';
+        notice('plugins build failed: $message');
+        return PluginBuildReport(failure: message);
+      }
+      notice('the source targets a non-standard WIT world: the custom '
+          'compile runs witgen after consent');
+      try {
+        build = await customCompile(sourcePath);
+      } on PluginBuildException catch (error) {
+        notice('plugins build failed: $error');
+        return PluginBuildReport(failure: '$error');
+      }
     } on PluginBuildException catch (error) {
       notice('plugins build failed: $error');
       return PluginBuildReport(failure: '$error');

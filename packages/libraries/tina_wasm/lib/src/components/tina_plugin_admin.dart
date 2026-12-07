@@ -1,0 +1,96 @@
+// ignore_for_file: type=warning
+import r'package:wasm_components/wasm_components.dart' as i0;
+
+sealed class RegistryError {
+  const RegistryError._();
+  const factory RegistryError.denied() = RegistryErrorDenied;
+  const factory RegistryError.unavailable() = RegistryErrorUnavailable;
+  const factory RegistryError.failed() = RegistryErrorFailed;
+}
+
+final class RegistryErrorDenied extends RegistryError {
+  const RegistryErrorDenied() : super._();
+}
+
+final class RegistryErrorUnavailable extends RegistryError {
+  const RegistryErrorUnavailable() : super._();
+}
+
+final class RegistryErrorFailed extends RegistryError {
+  const RegistryErrorFailed() : super._();
+}
+
+/// The dynamic multi-plugin layer, offered to the engine component. The
+/// boot-time single plugin stays on tina:plugin-host/session untouched;
+/// everything here is mountable at runtime.
+///
+/// compile() rides the host's trusted compile service: the pipeline runs
+/// as host-controlled subprocesses with plugin input treated strictly as
+/// data — plugin-supplied hook code never executes on the build machine.
+abstract interface class Registry {
+  /// Compiles a plugin source directory through the trusted service.
+  /// Standard worlds (the pinned bindings snapshot) never run witgen;
+  /// a non-standard world answers `denied` — the caller may then ask
+  /// (humanOnly) and use `compile-custom`.
+  Future<i0.Result<({String artifact, String sha256}), RegistryError>> compile({
+    required String sourceDir,
+  });
+
+  /// The consented rare path: compiles a NON-standard WIT world by
+  /// running witgen. Refused (`unavailable`) unless the host launched
+  /// with --plugin-compile-allow-custom-wit; the caller must ask the
+  /// human first (humanOnly) — the launch flag plus the ask are the
+  /// double gate.
+  Future<i0.Result<({String artifact, String sha256}), RegistryError>>
+  compileCustom({required String sourceDir});
+
+  /// Mounts [artifact] under [id]. [grants] are the canonical capability
+  /// strings (plugin-registry design §2); the running host accepts exactly
+  /// 'session.read-context' — anything else is denied (fail closed).
+  Future<i0.Result<void, RegistryError>> load({
+    required String id,
+    required String artifact,
+    required List<String> grants,
+  });
+
+  /// Drops the plugin's live lease and its registry entry.
+  Future<i0.Result<void, RegistryError>> unload({required String id});
+
+  /// Closes the live lease and re-reads the artifact: a fresh component
+  /// instance; this plugin's generation advances by one. In-instance state
+  /// not persisted through the artifact is lost.
+  Future<i0.Result<void, RegistryError>> reload({required String id});
+
+  /// Every mounted plugin with its live generation.
+  Future<
+    i0.Result<
+      List<
+        ({
+          String id,
+          String pluginId,
+          int generation,
+          bool open,
+          String origin,
+          String artifactHash,
+        })
+      >,
+      RegistryError
+    >
+  >
+  listPlugins();
+
+  /// Runs the plugin's prompt hook: the host mediates the call into the
+  /// plugin's own Store (session.wit on-prompt's shape, per plugin id).
+  /// The lease/lifecycle bookkeeping is the host's; the caller only
+  /// names the registry id.
+  Future<i0.Result<String, RegistryError>> prompt({
+    required String id,
+    required String sessionId,
+    required String model,
+  });
+
+  /// Local-trust consent, hash-keyed (plugin-registry design §9): consent
+  /// is asked once per artifact hash and remembered durably by the host.
+  bool consented({required String artifactHash});
+  void rememberConsent({required String artifactHash});
+}

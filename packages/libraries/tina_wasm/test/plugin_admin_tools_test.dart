@@ -1,7 +1,8 @@
-/// The agent-facing lifecycle tools (commit 25): the three tool schemas
+/// The agent-facing lifecycle tools (commit 25): the five tool schemas
 /// in the loop's snapshot, the single onPrompt section, and the
-/// plugin_build/plugin_reload/plugin_status executors through a real
-/// loop — the shared build flow's semantics are pinned in
+/// plugin_build/plugin_reload/plugin_status/plugin_load/plugin_unload
+/// executors through a real loop — the shared build flow's semantics are
+/// pinned in
 /// tina_plugin_registry's build_flow_test; these pin the wiring.
 library;
 
@@ -114,7 +115,7 @@ void main() {
     return finished;
   }
 
-  test('the three tools appear in the loop snapshot with descriptions',
+  test('the five tools appear in the loop snapshot with descriptions',
       () async {
     final admin = WasmPluginAdminPlugin(manager: manager, terminal: terminal);
     final provider = ScriptedProvider([scriptedReply('hi')]);
@@ -128,16 +129,33 @@ void main() {
     expect(byName, contains(WasmPluginAdminPlugin.pluginBuildTool));
     expect(byName, contains(WasmPluginAdminPlugin.pluginReloadTool));
     expect(byName, contains(WasmPluginAdminPlugin.pluginStatusTool));
-    for (final name
-        in const [WasmPluginAdminPlugin.pluginBuildTool, WasmPluginAdminPlugin.pluginReloadTool, WasmPluginAdminPlugin.pluginStatusTool]) {
+    expect(byName, contains(WasmPluginAdminPlugin.pluginLoadTool));
+    expect(byName, contains(WasmPluginAdminPlugin.pluginUnloadTool));
+    for (final name in const [
+      WasmPluginAdminPlugin.pluginBuildTool,
+      WasmPluginAdminPlugin.pluginReloadTool,
+      WasmPluginAdminPlugin.pluginStatusTool,
+      WasmPluginAdminPlugin.pluginLoadTool,
+      WasmPluginAdminPlugin.pluginUnloadTool,
+    ]) {
       expect(byName[name]!.description, isNotEmpty, reason: name);
       expect(byName[name]!.inputSchema['type'], 'object', reason: name);
     }
-    expect(byName[WasmPluginAdminPlugin.pluginBuildTool]!.inputSchema['required'],
-        contains('source_dir'));
+    expect(
+      byName[WasmPluginAdminPlugin.pluginBuildTool]!.inputSchema['required'],
+      contains('source_dir'),
+    );
+    expect(
+      byName[WasmPluginAdminPlugin.pluginLoadTool]!.inputSchema['required'],
+      containsAll(['id', 'artifact']),
+    );
+    expect(
+      byName[WasmPluginAdminPlugin.pluginUnloadTool]!.inputSchema['required'],
+      ['id'],
+    );
   });
 
-  test('onPrompt adds exactly one lifecycle section', () {
+  test('onPrompt adds exactly one lifecycle section', () async {
     final admin = WasmPluginAdminPlugin(manager: manager, terminal: terminal);
     final context = TurnContext(
       CancelToken(),
@@ -147,7 +165,7 @@ void main() {
       pinnedTools: [],
     );
 
-    admin.onPrompt(context);
+    await admin.onPrompt(context);
 
     expect(context.promptSections, hasLength(1));
     final text = context.promptSections.single;
@@ -156,6 +174,8 @@ void main() {
       WasmPluginAdminPlugin.pluginBuildTool,
       WasmPluginAdminPlugin.pluginReloadTool,
       WasmPluginAdminPlugin.pluginStatusTool,
+      WasmPluginAdminPlugin.pluginLoadTool,
+      WasmPluginAdminPlugin.pluginUnloadTool,
       'consent is asked once per artifact hash',
       'fresh plugin instance',
       'capability/policy gate',
