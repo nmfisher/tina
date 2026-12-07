@@ -583,6 +583,7 @@ impl TinaPluginRuntime {
         lease: &str,
     ) -> Result<Vec<crate::plugin_loader::PluginTool>, wasmtime::Error> {
         let mut boundary = self.boundary.lock().map_err(|_| wasmtime::Error::msg("boundary poisoned"))?;
+        self.flush_pending_drains(&mut boundary);
         let handle = self
             .registry
             .lock()
@@ -595,12 +596,28 @@ impl TinaPluginRuntime {
                 ))
             })?;
         let result = boundary.list_tools(handle);
-        self.registry
+        let drain_now = self
+            .registry
             .lock()
-            .map(|mut registry| {
-                registry.dispatch_end(lease);
-            })
+            .map(|mut registry| registry.dispatch_end(lease))
             .map_err(|_| wasmtime::Error::msg("registry poisoned"))?;
+        // Mirror boundary_execute_tool's settlement: a trapping listing
+        // retires the Store (force_dispose) — no Ready-state lease may
+        // keep pointing at a retired Store — and deferred drains flush
+        // here where the boundary is exclusively held.
+        if result.is_err() {
+            let mut loud_buffer = Vec::new();
+            self.registry
+                .lock()
+                .map(|mut registry| registry.force_dispose(lease, &mut loud_buffer))
+                .map_err(|_| wasmtime::Error::msg("registry poisoned"))?;
+            for message in loud_buffer {
+                self.loud(message);
+            }
+        } else if drain_now {
+            self.complete_drain(&mut boundary, lease);
+        }
+        self.flush_pending_drains(&mut boundary);
         result
     }
 
