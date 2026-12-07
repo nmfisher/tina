@@ -67,12 +67,17 @@ interface registry {
   /// strings (plugin-registry design §2) under an enforce-or-fail-closed
   /// contract: 'session.read-context' (context reads) and
   /// 'engine-service-call' (the engine-service call gate) are ENFORCED
-  /// here; 'engine-service-import' is DECLARED (the world mandates the
-  /// import, admission pins its shape, and it carries no callable
-  /// authority). The 'network', 'filesystem:…' and 'session-store:…'
-  /// surfaces have no enforcement plumbing in this host build: they are
-  /// REFUSED (`denied`) rather than accepted-but-ignored, and unknown or
-  /// malformed strings fail closed the same way. DEFAULT: a plugin
+  /// here. The keys are tied one way: a read-context plugin also carries
+  /// the call authority, because the context broker sits BEHIND the
+  /// engine-service import — without call authority the read-context
+  /// grant could not deliver its promise. The broker still gates the
+  /// requests themselves. 'engine-service-import' is DECLARED (the world
+  /// mandates the import, admission pins its shape, and it carries no
+  /// callable authority). The 'network', 'filesystem:…' and
+  /// 'session-store:…' surfaces have no enforcement plumbing in this
+  /// host build: they are REFUSED (`denied`) rather than
+  /// accepted-but-ignored, and unknown or malformed strings fail closed
+  /// the same way. DEFAULT: a plugin
   /// declaring no grants gets nothing beyond prompt/context.
   load: async func(id: string, artifact: string, grants: list<string>) -> result<_, error>;
 

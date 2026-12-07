@@ -462,9 +462,17 @@ impl MultiPluginRegistry {
         //   (refused above, not accepted-but-unenforced).
         let policy = PluginPolicy {
             allow_engine_service_import: true,
-            allow_engine_service_call: grants
-                .iter()
-                .any(|grant| grant == ENGINE_SERVICE_CALL_GRANT),
+            // The engine-service store gate opens for the stand-alone
+            // call grant OR for session.read-context: the context broker
+            // sits BEHIND the engine-service import, so a read-context
+            // plugin must be able to call it — the broker still gates
+            // the requests themselves. The boot-time runtime ties these
+            // the same way (TinaPluginRuntime::with_policy); the
+            // registry path must not disagree.
+            allow_engine_service_call: read_context
+                || grants
+                    .iter()
+                    .any(|grant| grant == ENGINE_SERVICE_CALL_GRANT),
         };
         // The artifact-root gate: `is_within` fails CLOSED (an
         // uncanonicalizable path is never provably inside). It only
@@ -692,8 +700,13 @@ mod grants_enforcement {
         dir
     }
 
-    /// The `engine-service-call` grant threads into the runtime's store
-    /// gate: this is THE enforcement of the grant. The boundary behavior
+    /// The grant -> PluginPolicy -> store gate wiring: the gate opens for
+    /// the stand-alone `engine-service-call` grant AND for
+    /// `session.read-context` — the context broker sits BEHIND the
+    /// engine-service import, so a read-context plugin must be able to
+    /// call it (the broker still gates the requests themselves; the
+    /// boot-time runtime ties the keys the same way). The meaningful
+    /// negative: NO grants leaves the gate closed. The boundary behavior
     /// behind the gate (a call with the gate closed answers `denied`
     /// before the broker is ever consulted) lives in the engine-service
     /// binding; on toolchain machines the slice e2e exercises it end to
@@ -730,20 +743,27 @@ mod grants_enforcement {
                 "local",
             )
             .expect("call grant mounts");
+        registry
+            .load("bare", &artifact, &[], "local")
+            .expect("no grants mounts");
 
         let entries = registry.entries.lock().expect("entries");
-        for (id, expected) in [("no-call", false), ("with-call", true)] {
+        for (id, expected) in
+            [("no-call", true), ("with-call", true), ("bare", false)]
+        {
             let entry = entries.get(id).expect("entry mounted");
             assert_eq!(
                 entry.runtime.allows_engine_service_call(&entry.lease),
                 Some(expected),
-                "{id}: the call grant must decide the store gate"
+                "{id}: read-context or the call grant opens the gate; \
+                 no grants keeps it closed"
             );
         }
         drop(entries);
 
         registry.unload("no-call").ok();
         registry.unload("with-call").ok();
+        registry.unload("bare").ok();
         std::fs::remove_dir_all(&root).ok();
     }
 }
