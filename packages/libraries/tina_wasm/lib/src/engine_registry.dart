@@ -288,9 +288,14 @@ PluginRegistry<SessionPluginContext> wasmEngineRegistry({
                         'Consent is remembered per artifact hash.',
                     humanOnly: true,
                     context: {
-                      'permission_scope': 'network',
+                      // Honest tagging: a local build mounts with NO
+                      // grants (the capability gate stays) and compiles
+                      // with the local toolchain — nothing network-scoped
+                      // happens in this operation.
+                      'permission_scope': 'local-build',
                       'authorization_identity': 'plugin-build/${build.name}',
-                      'required_permissions': ['network'],
+                      'required_permissions': <String>[],
+                      'grants': 'none (the capability gate stays)',
                     },
                   );
                   return switch (decision) {
