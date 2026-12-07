@@ -110,3 +110,18 @@ tina's `tool/build_wasm_runner.sh` uses):
     OVR
 
 Rust side is self-contained: `cargo test` needs nothing from wasm.dart.
+
+## Dart embedder bundle (PR 2 of SDK bundling)
+
+`toolchain/build_dart_embedder.sh` builds, from the Dart SDK source at a
+pinned tag (3.14.0), the static archive of the Dart AOT runtime — the VM as
+a precompiled runtime plus `dart:io`/`bin` natives — and packages it with the
+embedder headers and the dart2wasm snapshot + platform dill as
+`libtina_dart_compiler-deps-<tag>-<target>.tar.gz` (+ `.sha256`). PR 3 links
+it into `libtina_dart_compiler`; `.github/workflows/dart-embedder.yml` runs
+the script natively per target and publishes the bundles as release assets
+under `dart-embedder-<tag>`, so normal tina CI never compiles the Dart VM.
+Layout, link recipe and the things the build learned the hard way (the
+runtime must be PRODUCT to load the SDK's snapshots; its objects must be
+`-fPIC` to link into a cdylib; libc++ ships statically; the Linux link stays
+on the SDK sysroot's GLIBC floor) are in `toolchain/dart_embedder/README.md`.
