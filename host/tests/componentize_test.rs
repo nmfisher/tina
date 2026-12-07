@@ -489,15 +489,20 @@ fn the_standard_path_componentizes_in_process_with_zero_subprocesses() {
     // The artifact: stamped, admitted, and behaving.
     let bytes = std::fs::read(&outcome.artifact).expect("artifact");
     stamp_embedder_abi(&bytes).expect_err("already stamped once");
-    let imports = component_imports(&bytes);
+    // The import surface is the host's admitted vocabulary for a Dart
+    // plugin: the WIT imports plus the embedder's implicit dependencies
+    // (the order follows the module's own import order, which the SDK
+    // platform dill's build orders differently from the libraries spec).
+    let mut imports = component_imports(&bytes);
+    imports.sort();
     assert_eq!(
         imports,
         [
-            "tina:plugin-probe/service-types@0.1.0",
             "tina:plugin-probe/engine-service@0.1.0",
-            "wasi:random/insecure@0.3.0",
-            "wasi:cli/types@0.3.0",
+            "tina:plugin-probe/service-types@0.1.0",
             "wasi:cli/stdout@0.3.0",
+            "wasi:cli/types@0.3.0",
+            "wasi:random/insecure@0.3.0",
             "wasm:dart/trace@1.0.0",
         ]
     );

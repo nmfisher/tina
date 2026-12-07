@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use sha2::{Digest, Sha256};
 use tina_wasm_host::compile_service::{
-    bindgen_asset_name, native_assets_manifest, CompileService, CompileServiceConfig,
+    SdkLibraries, bindgen_asset_name, native_assets_manifest, CompileService, CompileServiceConfig,
 };
 
 static UNIQUE: AtomicU64 = AtomicU64::new(0);
@@ -471,6 +471,42 @@ fn the_in_process_componentizer_refuses_a_non_dart2wasm_module() {
     let log = read_invocations(&root);
     assert!(log.contains("dartaotruntime"), "{log}");
     assert!(!log.contains("componentize") && !log.contains("dart run"), "{log}");
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn dart2wasm_takes_the_platform_dill_when_the_sdk_ships_one() {
+    // dart2wasm 3.14 accepts `--platform <dill> --standalone` instead of
+    // `--libraries-spec lib/libraries.json` + lib/: the SDK libraries
+    // compiled once, not per compile. With the dill under the SDK the
+    // invocation carries --platform and nothing else; without it, the
+    // libraries spec as before.
+    let root = scratch("platform-dill");
+    let source = plugin_source(&root);
+    let sdk = root.join("sdk");
+    std::fs::create_dir_all(sdk.join("lib/_internal")).expect("dill dir");
+    std::fs::write(sdk.join("lib/_internal/dart2wasm_standalone_platform.dill"), "fake-dill")
+        .expect("fake dill");
+    let with_dill = service(&root);
+    let output = root.join("out/greet.component.wasm");
+    std::fs::create_dir_all(output.parent().expect("out parent")).expect("out dir");
+    with_dill.compile(&source, &output).expect("compiles");
+    let log = read_invocations(&root);
+    assert!(
+        log.contains(&format!("--platform {}", sdk.join("lib/_internal/dart2wasm_standalone_platform.dill").display())),
+        "{log}"
+    );
+    assert!(log.contains("--standalone"), "{log}");
+    assert!(!log.contains("--libraries-spec"), "{log}");
+    assert_eq!(with_dill.config().sdk_libraries(), SdkLibraries::PlatformDill);
+
+    std::fs::remove_file(sdk.join("lib/_internal/dart2wasm_standalone_platform.dill")).expect("no dill");
+    let output = root.join("out/greet2.component.wasm");
+    let without_dill = service(&root);
+    assert_eq!(without_dill.config().sdk_libraries(), SdkLibraries::LibrariesSpec);
+    without_dill.compile(&source, &output).expect("compiles");
+    let log = read_invocations(&root);
+    assert!(log.contains("--libraries-spec"), "{log}");
     std::fs::remove_dir_all(&root).ok();
 }
 

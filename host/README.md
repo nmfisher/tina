@@ -126,6 +126,22 @@ executed) has ONE external process left on its standard path: dart2wasm
   (`tests/componentize_test.rs`, `TINA_WASM_COMPONENTIZE_BIN`) compiles
   the greet fixture both ways and asserts both load and behave.
 
+**The dart2wasm contract** (what an embedder must ship): `bin/dartaotruntime`
++ `bin/snapshots/dart2wasm_product.snapshot` invoked as
+`dartaotruntime dart2wasm_product.snapshot --platform
+<sdk>/lib/_internal/dart2wasm_standalone_platform.dill --standalone
+--packages <package_config.json> --enable-experimental-wasm-interop
+--no-minify --no-strip-wasm -O0 -Ddart.wasm.baseUri=<file uri of the
+entry's dir>/ -Ddart.wasm.isWindows=<bool> <entry> <out.wasm>
+--recorded-uses <uses.json>` — three files (5.7 + 26.7 + 7.8 MB), no
+`lib/` sources and no `libraries.json` (verified: an SDK directory with
+only those three compiles the greet fixture byte-identically to the full
+SDK, `sourceMappingURL` aside). `--standalone` stays required (the dill
+loader crashes without it); the dill must come from the same SDK as the
+snapshot. Without the dill the service falls back to `--libraries-spec
+lib/libraries.json` (compiles the SDK's 196 `lib/` sources every build:
+~2.3 s vs ~1.0 s on the greet fixture).
+
 The host admits no `wasi:clocks/*`, `wasi:random/random` or
 `wasm:dart/timeline` import; the Dart toolchain would hand a plugin using
 those a component the loader refuses, so the in-process componentizer

@@ -25,9 +25,13 @@
 //! 4. `wasm_tools witgen` runs the precompiled bindgen over the plugin's
 //!    WIT (data in, bindings out);
 //! 5. dart2wasm is invoked DIRECTLY (`dartaotruntime` +
-//!    `dart2wasm_product.snapshot`, the exact flag set `wasm_tools
-//!    compile` uses, the intermediate module named `app.dart2.wasm` so the
-//!    `sourceMappingURL` custom section matches the hook path);
+//!    `dart2wasm_product.snapshot`, the flag set `wasm_tools compile`
+//!    uses except that the SDK libraries come from the SDK's precompiled
+//!    platform dill — `--platform lib/_internal/dart2wasm_standalone_platform.dill
+//!    --standalone` — when the SDK ships one, falling back to
+//!    `--libraries-spec lib/libraries.json`; the intermediate module is
+//!    named `app.dart2.wasm` so the `sourceMappingURL` custom section
+//!    matches the hook path);
 //! 6. the component is ASSEMBLED in-process (`componentize.rs`: the Dart
 //!    componentizer of wasm.dart's `wasm_tools`, ported over the pinned
 //!    ABI json and `runtime_helpers.wasm`) and the Rust writer appends the
@@ -53,6 +57,39 @@ pub const EMBEDDER_ABI_VERSION: u32 = 1;
 /// The witgen world every compile targets — the standard world's name,
 /// and the name the consented custom-world path generates under as well.
 pub const STANDARD_WORLD: &str = "plugin-component";
+
+/// The SDK's precompiled `wasm_standalone` platform summary, relative to
+/// the SDK root. dart2wasm 3.14 accepts `--platform <dill> --standalone`
+/// in place of `--libraries-spec lib/libraries.json` + the SDK's `lib/`
+/// sources: the same SDK libraries, compiled once by the SDK build
+/// instead of on every plugin compile (~1.3 s of a ~2.3 s dart2wasm on
+/// the greet fixture), and one file instead of libraries.json plus the
+/// 196 `lib/` sources. `--standalone` stays: without it the dill loader
+/// crashes. The summary must come from the SAME SDK as the snapshot
+/// (a kernel version mismatch is rejected by the frontend), so it is
+/// read from the configured SDK, not embedded.
+pub const PLATFORM_DILL: &str = "lib/_internal/dart2wasm_standalone_platform.dill";
+
+/// How the compile service hands the SDK libraries to dart2wasm.
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub enum SdkLibraries {
+    /// `--platform <sdk>/lib/_internal/dart2wasm_standalone_platform.dill`
+    PlatformDill,
+    /// `--libraries-spec <sdk>/lib/libraries.json` (+ the `lib/` sources).
+    LibrariesSpec,
+}
+
+impl CompileServiceConfig {
+    /// The SDK libraries form dart2wasm will use: the platform dill when
+    /// the configured SDK ships one, the libraries spec otherwise.
+    pub fn sdk_libraries(&self) -> SdkLibraries {
+        if self.dart_sdk.join(PLATFORM_DILL).is_file() {
+            SdkLibraries::PlatformDill
+        } else {
+            SdkLibraries::LibrariesSpec
+        }
+    }
+}
 
 /// Appends the loader's embedder-ABI stamp to a Wasm component: one custom
 /// section named `tina.embedder-abi` carrying the version as a
@@ -840,14 +877,31 @@ impl CompileService {
             .map(|dir| dir.to_string_lossy().into_owned())
             .unwrap_or_default();
         let bin_dir_uri = format!("file://{bin_dir}/");
+        // The SDK libraries: the precompiled platform summary when the
+        // SDK ships one, else compiled from the libraries spec.
+        let sdk_libraries = self.config.sdk_libraries();
+        if sdk_libraries == SdkLibraries::LibrariesSpec {
+            eprintln!(
+                "tina-wasm-host: plugin compile: no {PLATFORM_DILL} under the SDK; \
+                 compiling the SDK libraries from lib/libraries.json"
+            );
+        }
         run("dart2wasm", {
             let mut command = Command::new(self.config.dart_sdk.join("bin/dartaotruntime"));
+            command.arg(self.config.dart_sdk.join(
+                "bin/snapshots/dart2wasm_product.snapshot",
+            ));
+            match sdk_libraries {
+                SdkLibraries::PlatformDill => {
+                    command.arg("--platform").arg(self.config.dart_sdk.join(PLATFORM_DILL));
+                }
+                SdkLibraries::LibrariesSpec => {
+                    command
+                        .arg("--libraries-spec")
+                        .arg(self.config.dart_sdk.join("lib/libraries.json"));
+                }
+            }
             command
-                .arg(self.config.dart_sdk.join(
-                    "bin/snapshots/dart2wasm_product.snapshot",
-                ))
-                .arg("--libraries-spec")
-                .arg(self.config.dart_sdk.join("lib/libraries.json"))
                 .arg("--packages")
                 .arg(work.join(".dart_tool/package_config.json"))
                 .arg("--standalone")
