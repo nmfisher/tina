@@ -151,6 +151,32 @@ fn discovery_is_verified_and_orderly() {
     assert_eq!(f.addon.discover(), Disposition::Ready(library));
 }
 
+/// Review blocker 3: a stale library in a directory `install` cannot write
+/// (a read-only bundle lib) must not shadow the verified one it wrote to
+/// `~/.tina/lib` — the first version answered the FIRST file it met, so
+/// the stale one was answered forever and the installed one never used.
+#[test]
+fn a_verified_library_anywhere_wins_over_a_stale_one_elsewhere() {
+    let f = fixture("anywhere", None);
+    std::fs::create_dir_all(&f.addon.bundle_lib).expect("bundle lib");
+    std::fs::create_dir_all(&f.addon.home_lib).expect("home lib");
+    let in_bundle = f.addon.bundle_lib.join(LIBRARY_FILE_NAME);
+    let in_home = f.addon.home_lib.join(LIBRARY_FILE_NAME);
+    // Stale only: reported, never Ready.
+    std::fs::write(&in_bundle, b"an older add-on").expect("stale");
+    assert_eq!(f.addon.discover(), Disposition::Stale(in_bundle.clone()));
+    // Stale in the bundle lib, verified in the home lib: the verified one.
+    std::fs::write(&in_home, &f.library).expect("verified");
+    assert_eq!(f.addon.discover(), Disposition::Ready(in_home.clone()));
+    // The other way round: still the verified one.
+    std::fs::write(&in_bundle, &f.library).expect("verified");
+    std::fs::write(&in_home, b"an older add-on").expect("stale");
+    assert_eq!(f.addon.discover(), Disposition::Ready(in_bundle.clone()));
+    // Both stale: the first one met, in search order.
+    std::fs::write(&in_bundle, b"an older add-on too").expect("stale");
+    assert_eq!(f.addon.discover(), Disposition::Stale(in_bundle));
+}
+
 #[test]
 fn install_downloads_verifies_and_decompresses() {
     let f = fixture("install", None);
@@ -259,6 +285,10 @@ fn a_read_only_bundle_lib_falls_back_to_the_home_lib() {
     std::fs::create_dir_all(&exe_dir).expect("ro bin");
     let ro_lib = root.join("ro/lib");
     std::fs::create_dir_all(&ro_lib).expect("ro lib");
+    // A stale library the read-only bundle lib cannot have replaced (tina
+    // updated, the bundle is a read-only install): it must not shadow the
+    // verified one the install below writes to ~/.tina/lib.
+    std::fs::write(ro_lib.join(LIBRARY_FILE_NAME), b"an older add-on").expect("stale bundle library");
     let addon = Addon::new(f.addon.expectation.clone(), &exe_dir, root.join("home/.tina/lib"));
     #[cfg(unix)]
     {
@@ -278,6 +308,7 @@ fn a_read_only_bundle_lib_falls_back_to_the_home_lib() {
         .install_with(&dir, |url, to| tina_wasm_host::compiler_addon::fetch_blocking(url, to))
         .expect("install into the home lib");
     assert!(installed.starts_with(&addon.home_lib));
+    assert_eq!(addon.discover(), Disposition::Ready(installed), "the verified home library, not the stale bundle one");
 }
 
 #[test]

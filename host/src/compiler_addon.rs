@@ -141,21 +141,34 @@ impl Addon {
         LIBRARY_FILE_NAMES.iter().copied()
     }
 
-    /// The first library present in the two directories, verified against
-    /// the baked digest.
+    /// The library, verified against the baked digest, over the two
+    /// directories: a matching one ANYWHERE wins; a mismatching one is
+    /// reported as stale only when no matching one exists. The first file
+    /// met is not the answer: a stale library in a read-only bundle lib
+    /// (which `install` cannot replace) would then be answered forever
+    /// while the verified one it wrote to `~/.tina/lib` was never used.
     pub fn discover(&self) -> Disposition {
+        let mut first_stale: Option<PathBuf> = None;
         for dir in [&self.bundle_lib, &self.home_lib] {
             for name in LIBRARY_FILE_NAMES {
                 let candidate = dir.join(name);
-                if candidate.is_file() {
-                    return match sha256_file(&candidate) {
-                        Ok(digest) if digest == self.expectation.library_sha256 => Disposition::Ready(candidate),
-                        _ => Disposition::Stale(candidate),
-                    };
+                if !candidate.is_file() {
+                    continue;
+                }
+                match sha256_file(&candidate) {
+                    Ok(digest) if digest == self.expectation.library_sha256 => {
+                        return Disposition::Ready(candidate);
+                    }
+                    _ => {
+                        first_stale.get_or_insert(candidate);
+                    }
                 }
             }
         }
-        Disposition::Absent
+        match first_stale {
+            Some(stale) => Disposition::Stale(stale),
+            None => Disposition::Absent,
+        }
     }
 
     /// Where `install` writes: the bundle's lib dir when it can be created
