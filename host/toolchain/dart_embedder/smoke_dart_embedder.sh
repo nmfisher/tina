@@ -3,12 +3,17 @@
 # libtina_dart_compiler will, and run real snapshots on it:
 #
 #   1. hello.aot — `dart compile aot-snapshot` of smoke/hello.dart under the
-#      official SDK at the bundle's tag: greet() through the executable,
-#      main() through dart:io's print (the bin natives), then the same greet()
-#      from the bundle linked into a SHARED object and dlopen'd (the cdylib mode).
+#      official SDK at the bundle's tag, through the executable linked
+#      against the bundle: greet() returns a string the C side prints, main()
+#      goes through dart:io's print (the bin natives).
 #   2. the bundle's own dart2wasm_product.snapshot — `--help` must print the
 #      usage and exit 64, exactly as `dartaotruntime dart2wasm_product.snapshot
 #      --help` does. This is the workload PR 3 ships.
+#   3. the bundle's dart2wasm_product.snapshot + dart2wasm_standalone_platform.dill,
+#      on the official runtime, compile smoke/hello.dart `--standalone` to a
+#      core module: the dill must be the STANDALONE summary (the SDK's
+#      dart2wasm_platform.dill is the web/JS platform and fails here).
+#   4. the bundle linked into a SHARED object and dlopen'd (the cdylib mode).
 #
 # Linux links the reference runtime's way — the SDK's clang against its Debian
 # sysroot, libc++ and libunwind from the bundle by path — so the smoke
@@ -110,6 +115,22 @@ set -e
 head -n 3 "$WORK/dart2wasm.out"
 [ "$RC" -eq 64 ] || fail "dart2wasm --help exited $RC, expected 64"
 grep -q "Usage: dart2wasm" "$WORK/dart2wasm.out" || fail "dart2wasm --help printed no usage"
+
+# The bundled dill must be the STANDALONE platform summary: the same two
+# files, run the official runtime, compile hello.dart --standalone. The SDK's
+# web/JS dart2wasm_platform.dill fails exactly this (no dart:io under
+# --standalone), which is how the first bundle shipped the wrong dill.
+echo "=== dart2wasm --standalone with the bundle's snapshot + platform dill on hello.dart"
+# shellcheck disable=SC2086
+"$DART_SDK/bin/dartaotruntime" "$BUNDLE/dart2wasm/dart2wasm_product.snapshot" \
+  --platform "$BUNDLE/dart2wasm/dart2wasm_standalone_platform.dill" --standalone \
+  --enable-experimental-wasm-interop --no-minify --no-strip-wasm -O0 \
+  "$HERE/smoke/hello.dart" "$WORK/hello.core.wasm" > "$WORK/dart2wasm-compile.out" 2>&1 ||
+  { cat "$WORK/dart2wasm-compile.out"; fail "dart2wasm --standalone did not compile hello.dart with the bundled dill"; }
+[ -s "$WORK/hello.core.wasm" ] || fail "dart2wasm --standalone wrote no module"
+[ "$(head -c 4 "$WORK/hello.core.wasm" | od -An -tx1 | tr -d ' \n')" = "0061736d" ] ||
+  fail "the module has no wasm header (\0asm)"
+echo "core module: $(wc -c < "$WORK/hello.core.wasm") bytes"
 
 echo "=== the bundle as a shared object, dlopen'd (PR 3's cdylib link)"
 "$TCC" $CFLAGS -c -fPIC -I"$BUNDLE" -o "$WORK/dart_aot_embedder_dylib.o" \

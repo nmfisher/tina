@@ -300,10 +300,15 @@ if [ -z "$DART_SDK" ]; then
   fi
 fi
 case "$DART_SDK" in /*) ;; *) DART_SDK="$ROOT/$DART_SDK" ;; esac
+# The platform dill is the STANDALONE summary — what dart2wasm takes with
+# --standalone (PR 1's compile_service::PLATFORM_DILL) — not the SDK's
+# dart2wasm_platform.dill, which is the web/JS platform: with --standalone
+# that one has no dart:io and a plugin using print() does not compile.
+STANDALONE_DILL="lib/_internal/dart2wasm_standalone_platform.dill"
 [ -f "$DART_SDK/bin/snapshots/dart2wasm_product.snapshot" ] &&
-[ -f "$DART_SDK/lib/_internal/dart2wasm_platform.dill" ] || {
+[ -f "$DART_SDK/$STANDALONE_DILL" ] || {
   echo "no official Dart SDK at $DART_SDK (needs bin/snapshots/dart2wasm_product.snapshot and" \
-       "lib/_internal/dart2wasm_platform.dill); install $SDK_VERSION and pass --dart-sdk" >&2; exit 1; }
+       "$STANDALONE_DILL); install $SDK_VERSION and pass --dart-sdk" >&2; exit 1; }
 [ "$(cat "$DART_SDK/version")" = "$SDK_VERSION" ] || {
   echo "refusing: $DART_SDK is $(cat "$DART_SDK/version"), the archive is built from $SDK_VERSION" >&2; exit 1; }
 OFFICIAL_BANNER="$("$DART_SDK/bin/dartaotruntime" --version)"
@@ -318,7 +323,7 @@ esac
 echo "=== assembling $BUNDLE"
 rm -rf "$BUNDLE"
 mkdir -p "$BUNDLE"
-"$EMBEDDER/assemble_bundle.sh" "$SDK" "$OUT_DIR" "$RUNTIME_TARGET" "$TARGET" "$DART_SDK" "$BUNDLE"
+"$EMBEDDER/assemble_bundle.sh" "$SDK" "$OUT_DIR" "$RUNTIME_TARGET" "$TARGET" "$DART_SDK" "$BUNDLE" "$STANDALONE_DILL"
 
 # --- smoke: the real acceptance test ----------------------------------------
 if [ "$SKIP_SMOKE" = 0 ]; then
@@ -328,20 +333,14 @@ fi
 # --- tarball + sha256 ----------------------------------------------------------
 cd "$OUTPUT_DIR"
 rm -f "$BUNDLE_NAME.tar.gz" "$BUNDLE_NAME.tar.gz.sha256"
-# A deterministic tarball (sorted, fixed owner/time, no gzip timestamp): the
-# bundle's contents are byte-identical across runs of the same tag here (the
-# inner SHA256SUMS proves it), so the tarball can be too — mtime is the SDK
-# commit's epoch. GNU tar and bsdtar spell this differently; gzip runs
-# separately with -n so neither tar nor the GZIP variable sets its timestamp.
+# A deterministic tarball (sorted entries, uid/gid 0, fixed mtime, no gzip
+# timestamp): the bundle's contents are byte-identical across runs of the same
+# tag here (the inner SHA256SUMS proves it), so the tarball can be too — mtime
+# is the SDK commit's epoch. python3's tarfile writes it on every platform
+# (bsdtar has no GNU tar's --sort/--mtime/--uid/--gid, which the macOS job
+# can only discover after the whole SDK build).
 SDK_EPOCH="$(git -C "$SDK" log -1 --format=%ct)"
-if tar --version 2>/dev/null | grep -q 'GNU tar'; then
-  tar --sort=name --mtime="@$SDK_EPOCH" --owner=0 --group=0 --numeric-owner \
-    -cf "$BUNDLE_NAME.tar" "$BUNDLE_NAME"
-else
-  tar --sort name --mtime="@$SDK_EPOCH" --uid 0 --gid 0 -cf "$BUNDLE_NAME.tar" "$BUNDLE_NAME"
-fi
-gzip -n -9 < "$BUNDLE_NAME.tar" > "$BUNDLE_NAME.tar.gz"
-rm -f "$BUNDLE_NAME.tar"
+python3 "$EMBEDDER/deterministic_tar.py" "$BUNDLE_NAME.tar.gz" "$SDK_EPOCH" "$BUNDLE_NAME"
 if command -v sha256sum >/dev/null 2>&1; then
   sha256sum "$BUNDLE_NAME.tar.gz" > "$BUNDLE_NAME.tar.gz.sha256"
 else

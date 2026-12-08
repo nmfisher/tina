@@ -20,7 +20,12 @@
 #                                           dart_tools_api.h, dart_embedder_api.h,
 #                                           dart_api_dl.*, bin/dart_io_api.h, ...) + dart_engine.h
 #   dart2wasm/dart2wasm_product.snapshot    dart2wasm, from the official SDK at the same tag
-#   dart2wasm/dart2wasm_platform.dill       its platform summary, same SDK
+#   dart2wasm/dart2wasm_standalone_platform.dill
+#                                           the --standalone platform summary dart2wasm
+#                                           takes as --platform (compile_service's
+#                                           PLATFORM_DILL), same SDK. NOT the SDK's
+#                                           dart2wasm_platform.dill: that is the
+#                                           web/JS platform, without dart:io.
 #   MANIFEST.txt                            provenance + the exact link flags
 #   SHA256SUMS                              every file above
 #
@@ -35,7 +40,7 @@
 # instead of silently shipping a different archive. Debug line info is
 # stripped (the objects carry -g3); symbol tables stay.
 #
-# usage: assemble_bundle.sh <sdk-dir> <out-dir-rel> <runtime-target> <target> <official-dart-sdk> <bundle-dir>
+# usage: assemble_bundle.sh <sdk-dir> <out-dir-rel> <runtime-target> <target> <official-dart-sdk> <bundle-dir> <standalone-dill-rel>
 set -eu
 SDK="$1"
 OUT_DIR="$2"
@@ -43,6 +48,7 @@ RUNTIME_TARGET="$3"
 TARGET="$4"
 DART_SDK="$5"
 BUNDLE="$6"
+STANDALONE_DILL="$7"
 NINJA="$SDK/buildtools/ninja/ninja"
 cd "$SDK/$OUT_DIR"
 
@@ -207,9 +213,15 @@ for h in dart_api.h dart_native_api.h dart_tools_api.h dart_embedder_api.h dart_
 done
 
 # --- dart2wasm from the official SDK at the same tag --------------------------
+# The STANDALONE platform dill (the caller names it): dart2wasm's --platform
+# input for --standalone, the file PR 1's compile_service::PLATFORM_DILL
+# names. The SDK's dart2wasm_platform.dill is the web/JS platform; with
+# --standalone it has no dart:io and a plugin using print() fails to compile.
 mkdir -p "$BUNDLE/dart2wasm"
+[ "$(basename "$STANDALONE_DILL")" = dart2wasm_standalone_platform.dill ] ||
+  { echo "assemble_bundle: expected the standalone platform dill, got $STANDALONE_DILL" >&2; exit 1; }
 cp "$DART_SDK/bin/snapshots/dart2wasm_product.snapshot" "$BUNDLE/dart2wasm/"
-cp "$DART_SDK/lib/_internal/dart2wasm_platform.dill" "$BUNDLE/dart2wasm/"
+cp "$DART_SDK/$STANDALONE_DILL" "$BUNDLE/dart2wasm/dart2wasm_standalone_platform.dill"
 
 # --- provenance ---------------------------------------------------------------
 sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
@@ -250,7 +262,8 @@ BUNDLE_NAME="$(basename "$BUNDLE")"
   echo "consumer_link_flags=$CONSUMER_FLAGS"
   echo "runtime_link_command=$LINK_CMD"
   echo "dart2wasm_product_snapshot_sha256=$(sha "$BUNDLE/dart2wasm/dart2wasm_product.snapshot")"
-  echo "dart2wasm_platform_dill_sha256=$(sha "$BUNDLE/dart2wasm/dart2wasm_platform.dill")"
+  echo "dart2wasm_standalone_platform_dill=$STANDALONE_DILL"
+  echo "dart2wasm_standalone_platform_dill_sha256=$(sha "$BUNDLE/dart2wasm/dart2wasm_standalone_platform.dill")"
 } > "$BUNDLE/MANIFEST.txt"
 
 # --- checksums ----------------------------------------------------------------

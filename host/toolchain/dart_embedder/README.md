@@ -4,7 +4,7 @@
 tag, the static archives PR 3 links into `libtina_dart_compiler`: the Dart
 VM as a precompiled runtime plus `dart:io`/`bin` natives, with the embedder
 headers, and packages them with the `dart2wasm_product.snapshot` and
-`dart2wasm_platform.dill` the compile service runs on that VM. `.github/
+`dart2wasm_standalone_platform.dill` the compile service runs on that VM. `.github/
 workflows/dart-embedder.yml` runs it natively per target and publishes the
 bundles as release assets; normal tina CI never compiles the Dart VM.
 
@@ -25,9 +25,12 @@ replaced); a `workflow_dispatch` publishes by default; pull requests only
 build and smoke. The release is `make_latest=false` so tina's `/update`
 never sees it. A consumer pins the URL, downloads the tarball and verifies
 it against the sidecar (`sha256sum -c`), then the inner `SHA256SUMS`.
-Tarballs are byte-reproducible for a given tag on the same toolchain host
-(sorted, fixed owner/time, no gzip timestamp), so a pinned sha256 is
-meaningful until the toolchain host changes.
+Tarballs are byte-reproducible for a given tag (sorted entries, uid/gid 0,
+the SDK commit's mtime, no gzip timestamp — `dart_embedder/deterministic_tar.py`
+over python3's tarfile, the same bytes on Linux and macOS; bsdtar has no GNU
+tar's `--sort`/`--mtime`/`--uid`/`--gid`), so a pinned sha256 is
+meaningful per target and toolchain (the archives come from that target's
+own clang).
 
 ## Layout (the contract PR 3 consumes)
 
@@ -50,7 +53,10 @@ libtina_dart_compiler-deps-3.14.0-linux-x64/
                                            dart_api_dl.*, bin/dart_io_api.h, ...)
                                            + dart_engine.h
   dart2wasm/dart2wasm_product.snapshot     from the official SDK at the same tag
-  dart2wasm/dart2wasm_platform.dill        same SDK
+  dart2wasm/dart2wasm_standalone_platform.dill
+                                           the --standalone platform summary dart2wasm
+                                           takes as --platform (compile_service's
+                                           PLATFORM_DILL), same SDK
   MANIFEST.txt                             provenance + the link recipe (below)
   SHA256SUMS                               every file in the bundle
 libtina_dart_compiler-deps-3.14.0-linux-x64.tar.gz
@@ -59,8 +65,13 @@ libtina_dart_compiler-deps-3.14.0-linux-x64.tar.gz.sha256
 
 Headers include each other as `include/dart_api.h` (the SDK's `runtime/`
 is the include root), so a consumer passes `-I<bundle>`, not
-`-I<bundle>/include`. `dart2wasm_platform.dill` is what dart2wasm 3.14 takes
-as `--platform <dill> --standalone` (PR 1's `compile_service.rs`).
+`-I<bundle>/include`. `dart2wasm_standalone_platform.dill` is what dart2wasm
+3.14 takes as `--platform <dill> --standalone` (PR 1's `compile_service.rs`,
+`PLATFORM_DILL`). It is NOT the SDK's `dart2wasm_platform.dill` — that one is
+the web/JS platform; under `--standalone` it has no `dart:io`, so a plugin
+using `print()` does not compile (the first bundle shipped it; the smoke's
+step 3 now compiles `hello.dart` with the bundled pair to catch exactly
+that).
 
 ## Linking it (what the MANIFEST spells out)
 
@@ -200,7 +211,11 @@ script does not pretend to trim them.
    `main()` (through `dart:io`'s `print`, i.e. the bin natives).
 3. Run the bundle's own `dart2wasm_product.snapshot --help` on the archive:
    usage on stdout, exit 64, exactly like `dartaotruntime`.
-4. Link `smoke/dart_aot_embedder_dylib.c` with `-shared` (Linux) /
+4. Run the bundle's snapshot + `dart2wasm_standalone_platform.dill` on the
+   official `dartaotruntime` and compile `smoke/hello.dart` `--standalone`
+   to a core module: proves the dill is the standalone summary (the SDK's
+   web/JS `dart2wasm_platform.dill` fails this — no `dart:io`).
+5. Link `smoke/dart_aot_embedder_dylib.c` with `-shared` (Linux) /
    `-dynamiclib` (macOS) and `dlopen` it from `smoke/dylib_host.c`: a VM
    inside a shared object, the PR 3 cdylib link. The library exports only
    `tina_smoke_greet` (a version script / exported-symbols list, as a Rust
@@ -216,14 +231,17 @@ the SDK at the bundle's tag.
 linux-x64 (4 cores, 15 GB RAM, this container): `gclient sync` 8 min cold
 (7.2 GB), 12 s warm; `gn gen` 1 s; `ninja -j5` 7 min 8 s for the 1085-step
 product build (a `--mode=release` build of the same targets took 8.5 min);
-bundle 401 Dart + 673 third_party objects, 35 MB unpacked, 21 MB tar.gz.
-Smoke: all four steps green, including `dart2wasm_product.snapshot --help`
-through the archive (usage, exit 64) and the dlopen'd shared object, whose
-`NEEDED` is exactly the reference runtime's (`libdl.so.2 libpthread.so.0
-libm.so.6 libc.so.6 ld-linux-x86-64.so.2`, floor `GLIBC_2.18`). Two
-independent builds produced byte-identical tarballs (sha256 `1bac3876…` for
-this host's run) — the inner `SHA256SUMS` is the content identity to pin if
-a different toolchain host ever differs.
+bundle 401 Dart + 673 third_party objects, 34 MB unpacked, 20 MB tar.gz
+(the standalone dill is 7.8 MB where the web one was 8.8).
+Smoke: all five steps green, including `dart2wasm_product.snapshot --help`
+through the archive (usage, exit 64), the bundled snapshot + standalone dill
+compiling `hello.dart` `--standalone` on the official runtime (a 72 KB core
+module; the same smoke with the web dill swapped in fails), and the dlopen'd
+shared object, whose `NEEDED` is exactly the reference runtime's
+(`libdl.so.2 libpthread.so.0 libm.so.6 libc.so.6 ld-linux-x86-64.so.2`,
+floor `GLIBC_2.18`). Two independent builds produced byte-identical tarballs
+(sha256 `14921b25…` for this host's run) — the inner `SHA256SUMS` is the
+content identity to pin if a different toolchain host ever differs.
 
 macos-arm64: not built here (no Mac) — the first run is the CI job's.
 

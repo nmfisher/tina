@@ -33,7 +33,9 @@
 # Linux smoke links with the SDK's clang against its Debian sysroot (the
 # reference runtime's own link: GLIBC_2.18 floor, no libc++.so.1), hello.aot
 # runs through the archive (executable AND shared-object link), then the
-# bundle's own dart2wasm_product.snapshot runs its --help through it.
+# bundle's own dart2wasm_product.snapshot runs its --help through it and,
+# with the bundled dart2wasm_standalone_platform.dill, compiles hello.dart
+# --standalone (the dill check: the SDK's web/JS dill fails exactly that).
 name: dart-embedder
 
 on:
@@ -169,7 +171,7 @@ jobs:
           name: Dart embedder deps ${{ env.DART_SDK_VERSION }}
           body: |
             Static Dart AOT runtime archives + embedder headers +
-            `dart2wasm_product.snapshot` / `dart2wasm_platform.dill`, built from
+            `dart2wasm_product.snapshot` / `dart2wasm_standalone_platform.dill`, built from
             the Dart SDK at tag ${{ env.DART_SDK_VERSION }} by
             `.github/workflows/dart-embedder.yml` (recipe:
             `host/toolchain/dart_embedder/README.md`). Each tarball carries a
