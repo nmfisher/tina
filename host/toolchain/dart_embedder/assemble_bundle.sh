@@ -108,7 +108,18 @@ if [ -n "$LLVM_STRIP" ]; then
 else
   STRIP_NOTE="not stripped (llvm-strip not found beside the build's clang)"
 fi
-OBJECT_FLAGS="$(printf '%s\n' "$CXX_LINE" | tr ' ' '\n' | grep '^-fPIE$\|^-fPIC$\|^-fvisibility=\|^-O\|^-DPRODUCT$\|^-DNDEBUG$\|^-DDART_DISABLE_TIMELINE$' | awk '!seen[$0]++' | tr '\n' ' ' | sed 's/ $//')"
+# The flags the objects were compiled with, in order, deduplicated. POSIX awk,
+# not grep: `grep '^-fPIE$\|^-fPIC$\|…'` is GNU-only in EFFECT. macOS's
+# regex(3) (TRE, Libc regex/TRE/lib/tre-parse.c) anchors `$` only at the end
+# of the whole pattern or before `\)`, so inside a `\|` alternation every `$`
+# but the last is a literal dollar and that branch never matches: the first
+# macOS CI run read `-fvisibility=hidden -O2` off -fPIC/-DPRODUCT objects and
+# refused a correct bundle ("the fpic patch is not in effect").
+OBJECT_FLAGS="$(printf '%s\n' "$CXX_LINE" | tr ' ' '\n' | awk '
+  /^-fPIE$/ || /^-fPIC$/ || /^-fvisibility=/ || /^-O/ ||
+  /^-DPRODUCT$/ || /^-DNDEBUG$/ || /^-DDART_DISABLE_TIMELINE$/ {
+    if (!seen[$0]++) printf "%s%s", (n++ ? " " : ""), $0
+  }')"
 # PIC is the point of the SDK patch (build_dart_embedder.sh): PIE objects
 # cannot be linked into a shared object, and PR 3's cdylib is one.
 case "$OBJECT_FLAGS" in

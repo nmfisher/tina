@@ -149,13 +149,15 @@ echo "=== the bundle as a shared object, dlopen'd (PR 3's cdylib link)"
 # shellcheck disable=SC2086
 "$TCXX" $SO_FLAGS $LFLAGS $HIDE $EXPORTS -o "$WORK/$SONAME" "$WORK/dart_aot_embedder_dylib.o" \
   $ARCHIVES $STDLIB $FLAGS
-# Only the smoke's entry point may be exported: no Dart_* API, no libc++.
+# Only the smoke's entry point may be exported: no Dart_* API, no libc++
+# (its ABI namespace is __1 on Apple's libc++, __2 in the SDK's clang on
+# Linux). Mach-O nm lists a leading underscore on every defined symbol.
 # shellcheck disable=SC2086
 $DEFINED "$WORK/$SONAME" > "$WORK/exports.out"
 grep -q 'tina_smoke_greet' "$WORK/exports.out" || fail "$SONAME does not export tina_smoke_greet"
-if grep -Eq ' _?(Dart_|_ZNSt3__2|__cxa_)' "$WORK/exports.out"; then
+if grep -Eq ' _?(Dart_|_ZNSt3__1|_ZNSt3__2|__cxa_)' "$WORK/exports.out"; then
   echo "--- exported symbols that must not be:" >&2
-  grep -E ' _?(Dart_|_ZNSt3__2|__cxa_)' "$WORK/exports.out" | head >&2
+  grep -E ' _?(Dart_|_ZNSt3__1|_ZNSt3__2|__cxa_)' "$WORK/exports.out" | head >&2
   fail "$SONAME exports Dart_* / libc++ symbols — the export list did not take"
 fi
 if [ "$TARGET" = linux-x64 ]; then

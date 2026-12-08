@@ -64,10 +64,13 @@ fn main() {
     let sysroot = manifest_field(&manifest, "toolchain_sysroot");
 
     // The shim's compiler: the archives' own on Linux (libc++ headers and
-    // ABI match); the system clang++ on macOS, where the manifest names none.
+    // ABI match). On macOS the system clang++ (`c++`), the compiler the
+    // bundle's smoke compiles its embedder with and rustc's `cc` link driver
+    // wraps — the manifest's toolchain_cxx there is the SDK's bundled clang,
+    // which the SDK itself only runs with an explicit -isysroot.
     let cxx = env::var("TINA_DART_COMPILER_CXX")
         .ok()
-        .or(toolchain_cxx.clone())
+        .or(if linux { toolchain_cxx.clone() } else { None })
         .unwrap_or_else(|| "c++".to_owned());
     let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));

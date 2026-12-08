@@ -239,9 +239,9 @@ script does not pretend to trim them.
    `-dynamiclib` (macOS) and `dlopen` it from `smoke/dylib_host.c`: a VM
    inside a shared object, the PR 3 cdylib link. The library exports only
    `tina_smoke_greet` (a version script / exported-symbols list, as a Rust
-   cdylib's does); the smoke asserts no `Dart_*`, `std::__2` or `__cxa_*`
-   symbol leaks, that `DT_NEEDED` names no C++ runtime, and on Linux that
-   the GLIBC floor equals the reference runtime's.
+   cdylib's does); the smoke asserts no `Dart_*`, `std::__1`/`std::__2` or
+   `__cxa_*` symbol leaks, that `DT_NEEDED` names no C++ runtime, and on Linux
+   that the GLIBC floor equals the reference runtime's.
 
 `hello.aot` is compiled per run, never shipped: the snapshot must come from
 the SDK at the bundle's tag.
@@ -264,7 +264,13 @@ floor `GLIBC_2.18`). Two independent builds produced byte-identical tarballs
 (sha256 `8093c7c4…` for this host's run) — the inner `SHA256SUMS` is the
 content identity to pin if a different toolchain host ever differs.
 
-macos-arm64: not built here (no Mac) — the first run is the CI job's.
+macos-arm64: not built here (no Mac). The first CI run (PR #112, before the
+release-mode fix was in that tree) got through the SDK build (1086 steps,
+71 s on 5 cores) and the banner check, and `assemble_bundle.sh` then refused
+the bundle on a grep portability bug — `-fPIC`, `-DPRODUCT` and `-DNDEBUG`
+were on the objects and the check read `-fvisibility=hidden -O2` (see the
+macOS notes). Fixed; the smoke, the crate build and its tests have still
+not run on macOS.
 
 ## macOS notes (macos-arm64: written from the linux-x64 path, not built here)
 
@@ -282,6 +288,11 @@ macos-arm64: not built here (no Mac) — the first run is the CI job's.
   underscore and run the two C++ signatures through `c++filt` (Xcode CLT
   ships it); `ar rcs` is Apple's `ar`; the export list is
   `-exported_symbols_list`.
+- No `grep 'a$\|b$'`: macOS's regex(3) is TRE, which anchors `$` only at
+  the end of the whole pattern or before `\)` — inside a `\|` alternation
+  every other `$` is a literal, and those branches never match (BSD awk,
+  `-E`, or separate patterns are fine). The object-flag extraction that the
+  `-fPIC` / `-DPRODUCT` checks read is POSIX awk for that reason.
 - No codesigning: an archive is not signed. The ad-hoc signing the SDK's gn
   config applies to executables (`codesigning_identity = "-"`) touches only
   the reference `dartaotruntime_product` binary and the smoke executables;
