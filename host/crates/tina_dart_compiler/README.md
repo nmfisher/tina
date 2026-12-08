@@ -1,0 +1,117 @@
+# tina_dart_compiler — the Dart-to-core-wasm compiler add-on
+
+dart2wasm running on the Dart AOT runtime, as a shared library with a
+two-function C ABI. The host (`tina-wasm-host`) downloads it on consent
+(`host/src/compiler_addon.rs`), verifies it against a digest baked into the
+host binary, and `dlopen`s it in a self-re-exec'd child
+(`tina-wasm-host --internal-compile`, `host/src/compile_service.rs`) — zero
+bytes of it link into the default host.
+
+## The C ABI (all the cdylib exports)
+
+```c
+// Compiles <work_dir>/<entry_rel_path> with dart2wasm into the core module
+// <output_wasm_path>. The work dir carries the package resolution the host
+// wrote (<work_dir>/.dart_tool/package_config.json); staging, componentizing
+// and the embedder-ABI stamp are the host's, around this call.
+//   0 TINA_COMPILER_OK             the module was written
+//   1 TINA_COMPILER_COMPILE_FAILED  dart2wasm ran and failed (its exitCode, a
+//                                  Dart-level exit(), a hang, or no output)
+//   2 TINA_COMPILER_EINVAL          null / escaping / missing arguments
+//   3 TINA_COMPILER_SETUP_FAILED    the Dart VM could not start
+// On a nonzero code *err_out holds a malloc'd diagnostic.
+int32_t tina_compile_dart_to_core_wasm(const char* work_dir,
+                                       const char* entry_rel_path,
+                                       const char* output_wasm_path,
+                                       char** err_out);
+void tina_compiler_free_error(char* err);
+```
+
+`src/lib.rs` embeds `dart2wasm_product.snapshot` and
+`dart2wasm_standalone_platform.dill` from PR 2's bundle (`include_bytes!` at
+build time), hands them to the C++ shim once, and delegates; `err_out` is
+`strdup`'d by the shim and freed by the same library (one allocator for a
+pointer: no `libc` dependency in the Rust half). The flag set is PR 1's
+standard dart2wasm invocation — `--platform <the embedded dill, materialized
+under work_dir/build/> --packages <work_dir>/.dart_tool/package_config.json
+--standalone --enable-experimental-wasm-interop --no-minify --no-strip-wasm
+-O0 -Ddart.wasm.baseUri=file://<entry dir>/ -Ddart.wasm.isWindows=<bool>
+<entry> <output> --recorded-uses <work_dir>/build/recorded_uses.json`.
+
+## The VM, started like dartaotruntime (`src/dart_aot_embedder.cc`)
+
+The shim runs `main_impl.cc`'s sequence on the public API plus two bin
+symbols the bundle carries: `dart::embedder::InitOnce`, `Dart_SetVMFlags
+(--precompilation)`, `Dart_Initialize`, then per compile a
+`Dart_CreateIsolateGroup` on the dlopen'd snapshot's
+`_kDartSnapshotData`/`_kDartSnapshotText`, `dart::bin::DartUtils::
+SetupCoreLibraries` (print depends on it), `dart:isolate`'s
+`_startMainIsolate` with the `main` closure and the args, and the message
+loop until no port is live (`Dart_RunLoop`'s shape; dart2wasm's `main` is
+async). The isolate is shut down after each compile; the VM is initialized
+once per process and kept (the child runs one compile and exits).
+
+## exit() interception
+
+dart2wasm ends a compile two ways: `exitCode = <n>` (dart:io's
+`Process_SetExitCode` native — the process exit code once `main` returns)
+and, on its own argument errors, `exit(<n>)` (`Process_Exit`: the standalone
+runtime calls `::exit()` right there, which would take the caller down). The
+shim replaces the dart:io native resolver (public `Dart_SetNativeResolver`,
+installed after `SetupCoreLibraries` registered the runtime's own) with one
+that intercepts exactly three natives — `Process_Exit` and
+`Process_SetExitCode` record the code, `Process_GetExitCode` answers with it
+— and delegates everything else to `dart::bin::LookupIONative`. `exit(n)`
+throws a marked exception out of the Dart frame instead of exiting; the
+compile reports `dart2wasm called exit(n)` with code 1. The SDK's own
+switch, `_EmbedderConfig._mayExit = false`, would make `dart:io` throw
+`UnsupportedError` but lose the code. The three native names (with their
+arities) are asserted to resolve in the running VM before the override is
+installed, so an SDK that renames one fails the setup loudly instead of
+silently letting `exit()` kill the process.
+
+`tests/c_abi.rs` runs the Dart VM inside the test binary, so an `exit()`
+that reached the process would take the test runner down: `--help` through
+the shim's raw-argument entry (`package:args` exits 64) must come back as
+`dart2wasm called exit(64)` with the library still usable afterwards.
+
+## Building
+
+`host/toolchain/build_dart_embedder.sh --with-compiler` builds this crate
+from a bundle it just produced (and smoke-tested) with the bundle's own
+toolchain:
+
+```
+TINA_DART_EMBEDDER_BUNDLE=<bundle> CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=<bundle MANIFEST toolchain_cxx> \
+  cargo build --release            # → libtina_dart_compiler.so (linux-x64)
+TINA_DART_EMBEDDER_BUNDLE=<bundle> cargo build --release   # macOS: the system c++ links
+```
+
+`build.rs` has no dependencies: it compiles the shim with the bundle's
+compiler and sysroot (the archives are libc++; a system g++ cannot link
+them), archives it FIRST on the link line (`libtina_dart_shim.a`, so the
+Dart archives resolve its references), then names the Dart archives, the
+C++ runtime statically (`libc++.a` + `libunwind.a` from the bundle on
+Linux; `-lc++` on macOS), the manifest's `consumer_link_flags`, and — Linux —
+the sysroot with `-Wl,--exclude-libs` for the C++ runtime. rustc asks for
+`-lgcc_s` (its std's unwinding glue) and the SDK sysroot has no libgcc: the
+toolchain's LLVM libunwind answers to that name from the shim dir (the
+unwinder the Dart runtime links itself; with `panic = "abort"` nothing in the
+add-on unwinds through it). The build refuses a Linux link whose driver is
+not the bundle's clang++.
+
+Built linux-x64 from the 3.14.0 bundle: 40.9 MB (`cargo` release, symbols
+kept), 14.2 MB gzipped; exports exactly the two functions; `DT_NEEDED` is
+`librt libpthread libm libdl libc ld-linux` — no `libc++.so.1`, no
+`libstdc++`, no `libgcc_s`; GLIBC floor 2.18 (the SDK sysroot's, PR 2
+ruling 4). `cargo test` runs 7 tests in ~2 s.
+
+## What ships where
+
+`.github/workflows/dart-embedder.yml` builds bundle + add-on per target and
+publishes `libtina_dart_compiler-<tag>-<target>.so|.dylib.gz` (+ `.sha256`)
+on the `dart-embedder-<tag>` release; the host downloads exactly that file,
+verifies its sha256 against the digest baked at host build time
+(`<name>.bake.env` lists the four values — tag, URL, sha256 of the .gz, its
+size — see `host/src/compiler_addon.rs`), decompresses, and verifies nothing
+else before `dlopen`. macOS is written per spec and not built here.

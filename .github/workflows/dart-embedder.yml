@@ -1,8 +1,8 @@
 # Builds the version-pinned Dart AOT embedder bundle per target — the static
-# archives PR 3 links into libtina_dart_compiler, with the embedder headers
-# and the dart2wasm snapshot + platform dill the compile service runs on that
-# VM — and publishes it as release assets, so normal tina CI never compiles
-# the Dart VM.
+# archives, the embedder headers and the dart2wasm snapshot + platform dill —
+# AND, from it, libtina_dart_compiler (PR 3's add-on: dart2wasm on that VM as
+# a C-ABI shared library the host dlopens in an isolated child), and publishes
+# both as release assets, so normal tina CI never compiles the Dart VM.
 #
 # The recipe is host/toolchain/build_dart_embedder.sh (see its header for the
 # gn targets and the PRODUCT / -fPIC findings); this workflow only wires
@@ -16,6 +16,7 @@
 #
 # Durability is the RELEASE, not a workflow artifact: the publish job attaches
 #   libtina_dart_compiler-deps-<dart-sdk-tag>-<target>.tar.gz (+ .sha256)
+#   libtina_dart_compiler-<dart-sdk-tag>-<target>.so|.dylib.gz (+ .sha256)
 # to the `dart-embedder-<dart-sdk-tag>` release (re-running replaces assets of
 # the same name), so consumers pin
 #   https://github.com/<owner>/<repo>/releases/download/dart-embedder-<tag>/
@@ -83,8 +84,10 @@ jobs:
         include:
           - target: linux-x64
             runner: ubuntu-latest
+            ext: so
           - target: macos-arm64
             runner: macos-latest
+            ext: dylib
     steps:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -107,7 +110,14 @@ jobs:
         with:
           sdk: ${{ env.DART_SDK_VERSION }}
 
-      - name: Build the embedder bundle
+      # Stable Rust builds the add-on (host/crates/tina_dart_compiler) from
+      # the bundle and runs its tests (dart2wasm through the C ABI).
+      - name: Set up Rust (stable)
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: stable
+
+      - name: Build the embedder bundle and the compiler add-on
         env:
           DEPOT_TOOLS_UPDATE: 0
         run: |
@@ -118,13 +128,16 @@ jobs:
             --target "${{ matrix.target }}" \
             --dart-sdk "$dart_sdk" \
             --sdk-root "$RUNNER_TEMP/dart-embedder" \
-            --output-dir build/dart-embedder
+            --output-dir build/dart-embedder \
+            --with-compiler
 
-      - name: Show the bundle
+      - name: Show the bundle and the add-on
         run: |
           bundle="build/dart-embedder/libtina_dart_compiler-deps-$DART_SDK_VERSION-${{ matrix.target }}"
           cat "$bundle/MANIFEST.txt"
           find "$bundle" -type f -exec ls -lh {} \;
+          ls -lh build/dart-embedder/libtina_dart_compiler-*
+          cat build/dart-embedder/libtina_dart_compiler-*.bake.env
 
       # Hand-off to the publish job only; the release is the durable copy.
       - name: Upload artifact
@@ -134,6 +147,8 @@ jobs:
           path: |
             build/dart-embedder/libtina_dart_compiler-deps-${{ env.DART_SDK_VERSION }}-${{ matrix.target }}.tar.gz
             build/dart-embedder/libtina_dart_compiler-deps-${{ env.DART_SDK_VERSION }}-${{ matrix.target }}.tar.gz.sha256
+            build/dart-embedder/libtina_dart_compiler-${{ env.DART_SDK_VERSION }}-${{ matrix.target }}.${{ matrix.ext }}.gz
+            build/dart-embedder/libtina_dart_compiler-${{ env.DART_SDK_VERSION }}-${{ matrix.target }}.${{ matrix.ext }}.gz.sha256
           if-no-files-found: error
           retention-days: 7
 
@@ -171,8 +186,11 @@ jobs:
           name: Dart embedder deps ${{ env.DART_SDK_VERSION }}
           body: |
             Static Dart AOT runtime archives + embedder headers +
-            `dart2wasm_product.snapshot` / `dart2wasm_standalone_platform.dill`, built from
-            the Dart SDK at tag ${{ env.DART_SDK_VERSION }} by
+            `dart2wasm_product.snapshot` / `dart2wasm_standalone_platform.dill`, and the
+            compiler add-on `libtina_dart_compiler-<tag>-<target>.so|.dylib.gz` built from
+            them (dart2wasm on that VM behind a two-function C ABI; `.bake.env` records
+            what the host build bakes in), from the Dart SDK at tag
+            ${{ env.DART_SDK_VERSION }} by
             `.github/workflows/dart-embedder.yml` (recipe:
             `host/toolchain/dart_embedder/README.md`). Each tarball carries a
             `MANIFEST.txt` (provenance, link flags) and `SHA256SUMS`.

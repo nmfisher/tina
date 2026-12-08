@@ -1,0 +1,27 @@
+[package]
+name = "tina-dart-compiler"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = """
+The Dart-to-core-wasm compiler add-on: dart2wasm running on the Dart AOT
+runtime (PR 2's libdart_aot_embedder bundle), exposed as a C-ABI shared
+library that tina-wasm-host dlopens in an isolated child. Zero bytes of it
+link into the default host; it is downloaded on consent.
+"""
+
+# `rlib` besides `cdylib` so `cargo test` can link the tests against the
+# same objects; the shipped artifact is the cdylib (libtina_dart_compiler).
+[lib]
+name = "tina_dart_compiler"
+crate-type = ["cdylib", "rlib"]
+
+# No dependencies on purpose: the Dart VM and dart2wasm come in through the
+# PR 2 archives (build.rs), and the add-on's attack surface stays this crate.
+[dependencies]
+
+# A panic inside the wrapper must not unwind through Dart frames: abort.
+# (The wrapper validates pointers and never panics on the happy path; this is
+# the belt to that brace.)
+[profile.release]
+panic = "abort"

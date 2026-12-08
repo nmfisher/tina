@@ -46,11 +46,22 @@
 # must link into a shared object, and PIE code's thread-local relocations
 # cannot.
 #
+# --with-compiler: after the bundle (and its smoke), build PR 3's add-on from
+# it — host/crates/tina_dart_compiler, `cargo build --release` with the
+# bundle's toolchain as the linker — into
+#   libtina_dart_compiler-<tag>-<target>.so|.dylib, + .gz + .gz.sha256
+# and run the crate's tests against it (the real dart2wasm through the C ABI:
+# a compile, a failing compile, a Dart exit() intercepted). A
+# `<name>.bake.env` records what the host build bakes in (the .gz's sha256 and
+# size, the release URL, the tag). That is the asset the dart-embedder
+# workflow publishes next to the bundle; the host downloads it on consent and
+# dlopens it in an isolated child, so nothing of it links into tina-wasm-host.
+#
 # Usage:
 #   host/toolchain/build_dart_embedder.sh [--sdk-version 3.14.0]
 #       [--target linux-x64|macos-arm64] [--output-dir DIR] [--sdk-root DIR]
 #       [--dart-sdk DIR] [--depot-tools DIR] [--jobs N] [--skip-sync]
-#       [--skip-build] [--skip-smoke]
+#       [--skip-build] [--skip-smoke] [--with-compiler]
 # Env (flags win): DART_SDK_VERSION, TINA_EMBEDDER_TARGET, OUTPUT_DIR,
 #   DART_SDK_SOURCE_ROOT, DART_SDK_DIR, DEPOT_TOOLS_DIR, JOBS,
 #   TINA_EMBEDDER_CACHE (default ~/.cache/tina/dart-embedder).
@@ -81,6 +92,7 @@ JOBS="${JOBS:-}"
 SKIP_SYNC=0
 SKIP_BUILD=0
 SKIP_SMOKE=0
+WITH_COMPILER=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --sdk-version) SDK_VERSION="$2"; shift 2 ;;
@@ -93,6 +105,7 @@ while [ $# -gt 0 ]; do
     --skip-sync) SKIP_SYNC=1; shift ;;
     --skip-build) SKIP_BUILD=1; shift ;;
     --skip-smoke) SKIP_SMOKE=1; shift ;;
+    --with-compiler) WITH_COMPILER=1; shift ;;
     *) echo "unknown flag: $1" >&2; exit 2 ;;
   esac
 done
@@ -348,3 +361,60 @@ else
 fi
 echo "=== bundle: $OUTPUT_DIR/$BUNDLE_NAME.tar.gz ($(du -h "$BUNDLE_NAME.tar.gz" | cut -f1))"
 cat "$BUNDLE_NAME.tar.gz.sha256"
+
+# --- the compiler add-on (PR 3) ---------------------------------------------
+if [ "$WITH_COMPILER" = 1 ]; then
+  command -v cargo >/dev/null 2>&1 ||
+    { echo "--with-compiler needs cargo on PATH (rustup's stable toolchain)" >&2; exit 1; }
+  CRATE="$ROOT/host/crates/tina_dart_compiler"
+  [ -f "$CRATE/Cargo.toml" ] ||
+    { echo "--with-compiler: no crate at $CRATE (this branch predates PR 3)" >&2; exit 1; }
+  case "$TARGET" in
+    linux-x64) ADDON_EXT=so ;;
+    macos-arm64) ADDON_EXT=dylib ;;
+  esac
+  ADDON_NAME="libtina_dart_compiler-$TAG-$TARGET"
+  ADDON="$OUTPUT_DIR/$ADDON_NAME.$ADDON_EXT"
+  # The bundle's MANIFEST names the compiler the archives were built with;
+  # the crate's build.rs insists the SDK clang++ drives the Linux link (the
+  # sysroot floor, PR 2 ruling 4) and takes the sysroot from the same file.
+  TOOLCHAIN_CXX="$(sed -n 's/^toolchain_cxx=//p' "$BUNDLE/MANIFEST.txt")"
+  ADDON_ENV=""
+  if [ "$TARGET" = linux-x64 ]; then
+    export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER="$TOOLCHAIN_CXX"
+    ADDON_ENV="CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=$TOOLCHAIN_CXX"
+  fi
+  export TINA_DART_EMBEDDER_BUNDLE="$BUNDLE"
+  echo "=== cargo build --release (tina_dart_compiler) -> $ADDON"
+  ADDON_START="$(date +%s)"
+  ( cd "$CRATE" && cargo build --release --target-dir "$OUTPUT_DIR/cargo" ) || {
+    echo "the add-on build failed (env: TINA_DART_EMBEDDER_BUNDLE=$BUNDLE $ADDON_ENV)" >&2; exit 1; }
+  cp "$OUTPUT_DIR/cargo/release/libtina_dart_compiler.$ADDON_EXT" "$ADDON"
+  if [ "$SKIP_SMOKE" = 0 ]; then
+    echo "=== the add-on's tests (dart2wasm through the C ABI, in-process)"
+    ( cd "$CRATE" && cargo test --release --target-dir "$OUTPUT_DIR/cargo" ) ||
+      { echo "the add-on's tests failed" >&2; exit 1; }
+  fi
+  gzip -n -9 < "$ADDON" > "$ADDON.gz"
+  if command -v sha256sum >/dev/null 2>&1; then
+    ADDON_SHA256="$(sha256sum "$ADDON.gz" | cut -d' ' -f1)"
+  else
+    ADDON_SHA256="$(shasum -a 256 "$ADDON.gz" | cut -d' ' -f1)"
+  fi
+  printf '%s  %s\n' "$ADDON_SHA256" "$ADDON_NAME.$ADDON_EXT.gz" > "$ADDON.gz.sha256"
+  ADDON_SIZE="$(wc -c < "$ADDON.gz" | tr -d ' ')"
+  ADDON_URL="https://github.com/nmfisher/tina/releases/download/dart-embedder-$TAG/$ADDON_NAME.$ADDON_EXT.gz"
+  # What the host build bakes in (host/build.rs reads these as env; see
+  # host/src/compiler_addon.rs): the .gz is what gets downloaded and verified
+  # BEFORE it is decompressed and dlopen'd.
+  {
+    echo "# The Dart compiler add-on built from this bundle — bake into tina-wasm-host:"
+    echo "TINA_DART_COMPILER_TAG=$TAG"
+    echo "TINA_DART_COMPILER_URL=$ADDON_URL"
+    echo "TINA_DART_COMPILER_SHA256=$ADDON_SHA256"
+    echo "TINA_DART_COMPILER_SIZE=$ADDON_SIZE"
+  } > "$OUTPUT_DIR/$ADDON_NAME.bake.env"
+  echo "=== add-on: $ADDON ($(du -h "$ADDON" | cut -f1)); $ADDON.gz ($(du -h "$ADDON.gz" | cut -f1))"
+  echo "=== add-on build + tests: $(( $(date +%s) - ADDON_START )) s"
+  cat "$OUTPUT_DIR/$ADDON_NAME.bake.env"
+fi
