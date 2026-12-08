@@ -9,6 +9,7 @@ import 'memory_commands.dart';
 import 'engine_launcher.dart';
 import 'pipes.dart';
 import 'plugin_catalog.dart';
+import 'compiler_commands.dart';
 import 'plugin_commands.dart';
 import 'package:tina_persistence/tina_persistence.dart';
 import 'package:tina_tui/tina_tui.dart';
@@ -49,6 +50,10 @@ Future<int> runCli(
   final memoryExit = await runMemorySubcommand(args, environment: env);
   if (memoryExit != null) {
     return memoryExit;
+  }
+  final compilerExit = await runCompilerSubcommand(args, environment: env);
+  if (compilerExit != null) {
+    return compilerExit;
   }
   final registry = firstPartyPlugins();
   registerPlugins?.call(registry);

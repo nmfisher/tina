@@ -1,0 +1,321 @@
+//! The compiler add-on's discovery and the consented install, against a
+//! mock HTTP server on loopback: what crosses the "network" is served from
+//! memory, so `cargo test` needs no release and no SDK. The central
+//! properties: nothing unverified is ever installed (a digest or size
+//! mismatch deletes the download and leaves no library behind), a stale
+//! library is never Ready, and the install dir falls back when the bundle's
+//! lib is read-only.
+use std::io::{Read, Write};
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+
+use sha2::{Digest, Sha256};
+use tina_wasm_host::compiler_addon::{Addon, AddonExpectation, Disposition};
+use tina_wasm_host::plugin_registry_admin::MultiPluginRegistry;
+
+static UNIQUE: AtomicU64 = AtomicU64::new(0);
+
+fn scratch(label: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "tina-compiler-addon-{label}-{}-{}",
+        std::process::id(),
+        UNIQUE.fetch_add(1, Ordering::Relaxed)
+    ));
+    std::fs::create_dir_all(&dir).expect("scratch dir");
+    dir
+}
+
+fn sha256(bytes: &[u8]) -> String {
+    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// gzip -n -9 of [bytes] (the publish path's exact compression).
+fn gzip(bytes: &[u8]) -> Vec<u8> {
+    use std::process::{Command, Stdio};
+    let mut child = Command::new("gzip")
+        .args(["-n", "-9", "-c"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("gzip");
+    child.stdin.take().expect("stdin").write_all(bytes).expect("write");
+    let mut out = Vec::new();
+    child.stdout.take().expect("stdout").read_to_end(&mut out).expect("read");
+    assert!(child.wait().expect("wait").success());
+    out
+}
+
+/// A loopback HTTP server serving [routes] (path → bytes) forever; one
+/// request per connection, `Connection: close`.
+fn mock_server(routes: Arc<Mutex<Vec<(String, Vec<u8>)>>>) -> (String, std::thread::JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let base = format!("http://{}", listener.local_addr().expect("addr"));
+    let handle = std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { break };
+            let mut buffer = [0u8; 4096];
+            let read = stream.read(&mut buffer).unwrap_or(0);
+            let request = String::from_utf8_lossy(&buffer[..read]).into_owned();
+            let path = request.split_whitespace().nth(1).unwrap_or("/").to_owned();
+            let (status, body) = {
+                let routes = routes.lock().expect("routes");
+                match routes.iter().find(|(route, _)| *route == path) {
+                    Some((_, bytes)) => ("200 OK", bytes.clone()),
+                    None => ("404 Not Found", b"missing".to_vec()),
+                }
+            };
+            let _ = write!(
+                stream,
+                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            let _ = stream.write_all(&body);
+        }
+    });
+    (base, handle)
+}
+
+struct Fixture {
+    addon: Addon,
+    library: Vec<u8>,
+    archive: Vec<u8>,
+    _server: std::thread::JoinHandle<()>,
+}
+
+/// A fake add-on ("library" bytes + its .gz), served at `/addon.so.gz`,
+/// with the expectation a host build would bake in.
+fn fixture(label: &str, serve: Option<Vec<u8>>) -> Fixture {
+    let root = scratch(label);
+    let library: Vec<u8> = format!("fake libtina_dart_compiler for {label}").into_bytes();
+    let archive = gzip(&library);
+    let routes = Arc::new(Mutex::new(vec![(
+        "/addon.so.gz".to_owned(),
+        serve.unwrap_or_else(|| archive.clone()),
+    )]));
+    let (base, server) = mock_server(routes);
+    let expectation = AddonExpectation {
+        tag: "3.14.0".into(),
+        url: format!("{base}/addon.so.gz"),
+        sha256: sha256(&archive),
+        library_sha256: sha256(&library),
+        size: archive.len() as u64,
+        minisign_pub: None,
+    };
+    // <root>/bin/tina-wasm-host → the bundle lib is <root>/lib.
+    let exe_dir = root.join("bin");
+    std::fs::create_dir_all(&exe_dir).expect("bin");
+    let addon = Addon::new(expectation, &exe_dir, root.join("home/.tina/lib"));
+    Fixture {
+        addon,
+        library,
+        archive,
+        _server: server,
+    }
+}
+
+#[test]
+fn discovery_is_verified_and_orderly() {
+    let f = fixture("discover", None);
+    assert_eq!(f.addon.discover(), Disposition::Absent, "nothing yet");
+    // A library in the bundle lib with the right digest.
+    std::fs::create_dir_all(&f.addon.bundle_lib).expect("bundle lib");
+    let library = f.addon.bundle_lib.join("libtina_dart_compiler.so");
+    std::fs::write(&library, &f.library).expect("library");
+    assert_eq!(f.addon.discover(), Disposition::Ready(library.clone()));
+    // Tampered: never Ready, reported stale (replaced, not loaded).
+    let mut tampered = f.library.clone();
+    tampered.truncate(5);
+    std::fs::write(&library, &tampered).expect("tampered");
+    assert_eq!(f.addon.discover(), Disposition::Stale(library.clone()));
+    // The bundle lib wins over ~/.tina/lib when both are present.
+    std::fs::write(&library, &f.library).expect("restored");
+    std::fs::create_dir_all(&f.addon.home_lib).expect("home lib");
+    std::fs::write(f.addon.home_lib.join("libtina_dart_compiler.so"), b"other").expect("home library");
+    assert_eq!(f.addon.discover(), Disposition::Ready(library));
+}
+
+#[test]
+fn install_downloads_verifies_and_decompresses() {
+    let f = fixture("install", None);
+    let dir = f.addon.install_dir();
+    assert_eq!(dir, f.addon.bundle_lib, "writable bundle lib is the install dir");
+    let installed = f
+        .addon
+        .install_with(&dir, |url, to| tina_wasm_host::compiler_addon::fetch_blocking(url, to))
+        .expect("install");
+    assert_eq!(installed, dir.join("libtina_dart_compiler.so"));
+    assert_eq!(std::fs::read(&installed).expect("installed"), f.library, "decompressed bytes");
+    assert_eq!(f.addon.discover(), Disposition::Ready(installed.clone()));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert!(std::fs::metadata(&installed).expect("metadata").permissions().mode() & 0o111 != 0, "executable");
+    }
+    // The staging dir is gone.
+    assert!(!dir.join(".tina-dartcompiler-install").exists());
+}
+
+#[test]
+fn a_digest_mismatch_installs_nothing() {
+    // The server serves different bytes than the baked digest describes:
+    // the download is verified BEFORE decompression and deleted. The size
+    // check is disabled here (size 0) so the DIGEST is what refuses it.
+    let mut f = fixture("mismatch", Some(gzip(b"an add-on that is not the one baked in")));
+    f.addon.expectation.size = 0;
+    let dir = f.addon.install_dir();
+    let error = f
+        .addon
+        .install_with(&dir, |url, to| tina_wasm_host::compiler_addon::fetch_blocking(url, to))
+        .expect_err("must refuse");
+    assert!(error.contains("sha256"), "{error}");
+    assert!(error.contains("refusing"), "{error}");
+    assert!(!dir.join("libtina_dart_compiler.so").exists(), "no library installed");
+    assert!(!dir.join(".tina-dartcompiler-install").exists(), "the download was deleted");
+    assert_eq!(f.addon.discover(), Disposition::Absent);
+}
+
+#[test]
+fn a_same_length_digest_mismatch_installs_nothing() {
+    // Same SIZE, different bytes: only the digest can tell. The library's
+    // own digest pins the decompressed result as well.
+    let library = b"0123456789abcdef".to_vec();
+    let mut f = fixture("same-size", Some(gzip(&library)));
+    f.addon.expectation.size = 0;
+    let dir = f.addon.install_dir();
+    let error = f
+        .addon
+        .install_with(&dir, |url, to| tina_wasm_host::compiler_addon::fetch_blocking(url, to))
+        .expect_err("must refuse");
+    assert!(error.contains("sha256") && error.contains("refusing"), "{error}");
+    assert!(!dir.join("libtina_dart_compiler.so").exists());
+}
+
+#[test]
+fn a_size_mismatch_installs_nothing() {
+    let f = fixture("size", None);
+    let mut expectation = f.addon.expectation.clone();
+    expectation.size += 1;
+    let addon = Addon::new(expectation, &f.addon.bundle_lib.join("..").join("bin"), f.addon.home_lib.clone());
+    let error = addon
+        .install_with(&addon.install_dir(), |url, to| tina_wasm_host::compiler_addon::fetch_blocking(url, to))
+        .expect_err("must refuse");
+    assert!(error.contains("bytes, expected"), "{error}");
+    assert_eq!(addon.discover(), Disposition::Absent);
+}
+
+#[test]
+fn a_missing_download_installs_nothing() {
+    let f = fixture("missing", None);
+    let mut expectation = f.addon.expectation.clone();
+    expectation.url = format!("{}/nope.so.gz", f.addon.expectation.url.trim_end_matches("/addon.so.gz"));
+    let addon = Addon::new(expectation, &f.addon.bundle_lib.join("..").join("bin"), f.addon.home_lib.clone());
+    let error = addon
+        .install_with(&addon.install_dir(), |url, to| tina_wasm_host::compiler_addon::fetch_blocking(url, to))
+        .expect_err("must refuse");
+    assert!(error.contains("404"), "{error}");
+    assert_eq!(addon.discover(), Disposition::Absent);
+}
+
+#[test]
+fn minisign_when_configured_fails_closed_without_the_tool() {
+    let f = fixture("minisign", None);
+    let mut expectation = f.addon.expectation.clone();
+    expectation.minisign_pub = Some(PathBuf::from("/nonexistent/release.pub"));
+    let addon = Addon::new(expectation, &f.addon.bundle_lib.join("..").join("bin"), f.addon.home_lib.clone());
+    let error = addon
+        .install_with(&addon.install_dir(), |url, to| tina_wasm_host::compiler_addon::fetch_blocking(url, to))
+        .expect_err("must refuse");
+    // Either the sidecar is missing (404 → fetch error) or minisign is not
+    // installed: both are a refusal, and both leave no library.
+    assert!(error.contains("minisig") || error.contains("minisign"), "{error}");
+    assert_eq!(addon.discover(), Disposition::Absent);
+}
+
+#[test]
+fn a_read_only_bundle_lib_falls_back_to_the_home_lib() {
+    let f = fixture("fallback", None);
+    let root = f.addon.bundle_lib.parent().expect("root").to_path_buf();
+    let exe_dir = root.join("ro/bin");
+    std::fs::create_dir_all(&exe_dir).expect("ro bin");
+    let ro_lib = root.join("ro/lib");
+    std::fs::create_dir_all(&ro_lib).expect("ro lib");
+    let addon = Addon::new(f.addon.expectation.clone(), &exe_dir, root.join("home/.tina/lib"));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&ro_lib, std::fs::Permissions::from_mode(0o555)).expect("read-only");
+    }
+    // Root (uid 0) can write anywhere: the probe would not see the
+    // read-only dir; in that case the fallback is still the home lib by
+    // request, which is what the registry does for an explicit install.
+    let dir = addon.install_dir();
+    if dir == ro_lib {
+        eprintln!("skipping the fallback assertion: running as root, the bundle lib is writable");
+        return;
+    }
+    assert_eq!(dir, addon.home_lib);
+    let installed = addon
+        .install_with(&dir, |url, to| tina_wasm_host::compiler_addon::fetch_blocking(url, to))
+        .expect("install into the home lib");
+    assert!(installed.starts_with(&addon.home_lib));
+}
+
+#[test]
+fn the_registry_reports_the_addon_and_installs_it_on_request() {
+    let f = fixture("registry", None);
+    let root = f.addon.bundle_lib.parent().expect("root").to_path_buf();
+    let registry = MultiPluginRegistry::new(
+        root.join("consent.json"),
+        Some(tina_wasm_host::compile_service::CompileServiceConfig {
+            work_root: root.join("work"),
+            ..tina_wasm_host::compile_service::CompileServiceConfig::default()
+        }),
+    )
+    .with_addon(f.addon.clone())
+    .with_allowed_artifact_roots(vec![root.clone()]);
+    let info = registry.compiler_install_info();
+    assert!(!info.installed && !info.stale);
+    assert_eq!(info.tag, "3.14.0");
+    assert_eq!(info.size_bytes, f.archive.len() as u64);
+    // Without the add-on, a compile is the "install required" answer.
+    let failure = match registry.compile(Path::new("/nonexistent/plugin")) {
+        Ok(_) => panic!("no toolchain: the compile must not succeed"),
+        Err(failure) => failure,
+    };
+    assert!(matches!(failure, tina_wasm_host::plugin_registry_admin::RegistryError::CompilerInstallRequired));
+    // The consented install, then the info reflects it.
+    let info = registry.install_compiler().expect("install");
+    assert!(info.installed && !info.stale);
+    let library = f.addon.install_dir().join("libtina_dart_compiler.so");
+    assert_eq!(f.addon.discover(), Disposition::Ready(library.clone()));
+    // A stale library (tina updated) is reported as such and replaced by
+    // install_compiler without changing the fact that it is installed.
+    std::fs::write(&library, b"stale bytes").expect("stale");
+    let info = registry.compiler_install_info();
+    assert!(info.installed && info.stale);
+    let info = registry.install_compiler().expect("replace");
+    assert!(info.installed && !info.stale);
+    assert_eq!(std::fs::read(&library).expect("replaced"), f.library);
+}
+
+/// The real binary's early dispatches, on an unbaked dev build: the
+/// install subcommand says there is nothing to install (no digest baked
+/// in) and exits 1; the compile child's protocol rejects bad arguments
+/// with exit 2 — both before anything heavy boots.
+#[test]
+fn the_binary_dispatches_the_two_flags_before_boot() {
+    let exe = env!("CARGO_BIN_EXE_tina-wasm-host");
+    let install = std::process::Command::new(exe).arg("--install-compiler").output().expect("run");
+    assert_eq!(install.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&install.stderr);
+    assert!(stderr.contains("bakes no compiler add-on"), "{stderr}");
+    assert!(stderr.contains("TINA_DART_COMPILER_TAG"), "{stderr}");
+    let bad = std::process::Command::new(exe)
+        .args(["--internal-compile", "--nope"])
+        .output()
+        .expect("run");
+    assert_eq!(bad.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("unknown argument"));
+}

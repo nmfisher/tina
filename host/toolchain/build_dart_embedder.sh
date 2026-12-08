@@ -53,7 +53,7 @@
 # and run the crate's tests against it (the real dart2wasm through the C ABI:
 # a compile, a failing compile, a Dart exit() intercepted). A
 # `<name>.bake.env` records what the host build bakes in (the .gz's sha256 and
-# size, the release URL, the tag). That is the asset the dart-embedder
+# size, the library's own sha256, the release URL, the tag). That is the asset the dart-embedder
 # workflow publishes next to the bundle; the host downloads it on consent and
 # dlopens it in an isolated child, so nothing of it links into tina-wasm-host.
 #
@@ -403,16 +403,23 @@ if [ "$WITH_COMPILER" = 1 ]; then
   fi
   printf '%s  %s\n' "$ADDON_SHA256" "$ADDON_NAME.$ADDON_EXT.gz" > "$ADDON.gz.sha256"
   ADDON_SIZE="$(wc -c < "$ADDON.gz" | tr -d ' ')"
+  if command -v sha256sum >/dev/null 2>&1; then
+    ADDON_LIB_SHA256="$(sha256sum "$ADDON" | cut -d' ' -f1)"
+  else
+    ADDON_LIB_SHA256="$(shasum -a 256 "$ADDON" | cut -d' ' -f1)"
+  fi
   ADDON_URL="https://github.com/nmfisher/tina/releases/download/dart-embedder-$TAG/$ADDON_NAME.$ADDON_EXT.gz"
   # What the host build bakes in (host/build.rs reads these as env; see
-  # host/src/compiler_addon.rs): the .gz is what gets downloaded and verified
-  # BEFORE it is decompressed and dlopen'd.
+  # host/src/compiler_addon.rs): the .gz's digest verifies the download
+  # BEFORE it is decompressed; the library's own digest verifies what
+  # discovery finds on disk before it is ever dlopen'd.
   {
     echo "# The Dart compiler add-on built from this bundle — bake into tina-wasm-host:"
     echo "TINA_DART_COMPILER_TAG=$TAG"
     echo "TINA_DART_COMPILER_URL=$ADDON_URL"
     echo "TINA_DART_COMPILER_SHA256=$ADDON_SHA256"
     echo "TINA_DART_COMPILER_SIZE=$ADDON_SIZE"
+    echo "TINA_DART_COMPILER_LIB_SHA256=$ADDON_LIB_SHA256"
   } > "$OUTPUT_DIR/$ADDON_NAME.bake.env"
   echo "=== add-on: $ADDON ($(du -h "$ADDON" | cut -f1)); $ADDON.gz ($(du -h "$ADDON.gz" | cut -f1))"
   echo "=== add-on build + tests: $(( $(date +%s) - ADDON_START )) s"

@@ -62,11 +62,48 @@ final class _FakeRegistryPort implements PluginRegistryPort {
   var failCompileAsCustomWorld = false;
   var customCompiles = <String>[];
 
+  /// What `compiler-install-info` answers: by default "nothing installed"
+  /// (a default host); tests set the install state they need.
+  RegistryCompilerInstallInfo installInfo = const RegistryCompilerInstallInfo(
+    installed: false,
+    stale: false,
+    tag: '3.14.0',
+    sizeBytes: 14 * 1024 * 1024,
+    url: 'https://example.invalid/libtina_dart_compiler-3.14.0-linux-x64.so.gz',
+  );
+  var installs = 0;
+  Object? installFailure;
+
+  /// "No toolchain": every compile fails until an install makes the
+  /// add-on present — the host's behaviour with the add-on absent.
+  var failCompileUntilInstalled = false;
+
+  @override
+  Future<RegistryCompilerInstallInfo> compilerInstallInfo() async => installInfo;
+
+  @override
+  Future<RegistryCompilerInstallInfo> installCompiler() async {
+    installs++;
+    final failure = installFailure;
+    if (failure != null) throw failure;
+    return installInfo = RegistryCompilerInstallInfo(
+      installed: true,
+      stale: false,
+      tag: installInfo.tag,
+      sizeBytes: installInfo.sizeBytes,
+      url: installInfo.url,
+    );
+  }
+
   @override
   Future<RegistryCompile> compile(String sourceDir) async {
     compiles.add(sourceDir);
     if (failCompileAsCustomWorld) {
       throw const PluginBuildViaRegistryException('denied');
+    }
+    if (failCompileUntilInstalled &&
+        !(installInfo.installed && !installInfo.stale)) {
+      throw const PluginBuildViaRegistryException('failed');
     }
     final failure = failCompileWith;
     if (failure != null) {
@@ -337,6 +374,115 @@ void main() {
     expect(asks.last, contains('local-1eaeb1525905'));
     expect(port.loads.single.id, 'custom-plugin');
     expect(contents.single, contains('reloaded: fresh instance'));
+  });
+
+  test('with no compiler add-on, plugin_build asks to download it, '
+      'installs, and compiles again', () async {
+    // The first compile fails ("no toolchain": the host's add-on is
+    // absent); the flow asks the human with the download question, the
+    // host installs, and the retried compile succeeds and mounts.
+    final port = _FakeRegistryPort()..failCompileUntilInstalled = true;
+    final asks = <String>[];
+    final admin = WasmPluginAdminPlugin(
+      manager: PluginManager(bridge: _RecordingBridge()),
+      terminal: _CaptureTerminal(),
+      registry: port,
+      consentPrompt: (build) async {
+        asks.add(build.consentQuestion ?? 'build ask ${build.name}');
+        return true;
+      },
+    );
+    final contents = await runToolCall(
+      admin,
+      WasmPluginAdminPlugin.pluginBuildTool,
+      {'source_dir': '/workspaces/greet-plugin'},
+    );
+    expect(port.installs, 1, reason: contents.single);
+    expect(port.compiles, hasLength(2), reason: 'the failure, then the retry');
+    expect(asks, hasLength(2), reason: asks.join('\n'));
+    expect(asks.first, contains('Download the Dart compiler add-on (~14 MB)'));
+    expect(asks.first, contains('dart-embedder-3.14.0'));
+    expect(asks.last, contains('build ask'), reason: 'then the artifact consent');
+    expect(port.loads.single.id, 'greet-plugin');
+    expect(contents.single, contains('reloaded: fresh instance'));
+  });
+
+  test('declining the add-on download is a clean failure naming the fix',
+      () async {
+    final port = _FakeRegistryPort()..failCompileUntilInstalled = true;
+    final admin = WasmPluginAdminPlugin(
+      manager: PluginManager(bridge: _RecordingBridge()),
+      terminal: _CaptureTerminal(),
+      registry: port,
+      consentPrompt: (build) async => build.consentQuestion == null,
+    );
+    final contents = await runToolCall(
+      admin,
+      WasmPluginAdminPlugin.pluginBuildTool,
+      {'source_dir': '/workspaces/greet-plugin'},
+    );
+    expect(port.installs, 0, reason: 'declined: no install');
+    expect(port.compiles, hasLength(1), reason: 'no retry');
+    expect(contents.single, contains('download was declined'));
+    expect(contents.single, contains('tina compiler install'));
+    expect(port.loads, isEmpty);
+  });
+
+  test('a stale add-on is replaced without the download ask', () async {
+    final port = _FakeRegistryPort()
+      ..failCompileUntilInstalled = true
+      ..installInfo = const RegistryCompilerInstallInfo(
+        installed: true,
+        stale: true,
+        tag: '3.14.0',
+        sizeBytes: 14 * 1024 * 1024,
+        url: 'https://example.invalid/libtina_dart_compiler-3.14.0.so.gz',
+      );
+    final asks = <String>[];
+    final admin = WasmPluginAdminPlugin(
+      manager: PluginManager(bridge: _RecordingBridge()),
+      terminal: _CaptureTerminal(),
+      registry: port,
+      consentPrompt: (build) async {
+        asks.add(build.consentQuestion ?? 'build ask');
+        return true;
+      },
+    );
+    final contents = await runToolCall(
+      admin,
+      WasmPluginAdminPlugin.pluginBuildTool,
+      {'source_dir': '/workspaces/greet-plugin'},
+    );
+    expect(port.installs, 1, reason: contents.single);
+    expect(asks, ['build ask'], reason: 'only the artifact consent');
+    expect(port.loads, hasLength(1));
+  });
+
+  test('a genuine compile failure with the add-on installed never offers '
+      'the download', () async {
+    final port = _FakeRegistryPort()..failCompileWith = 'failed';
+    port.installInfo = const RegistryCompilerInstallInfo(
+      installed: true,
+      stale: false,
+      tag: '3.14.0',
+      sizeBytes: 0,
+      url: '',
+    );
+    final admin = WasmPluginAdminPlugin(
+      manager: PluginManager(bridge: _RecordingBridge()),
+      terminal: _CaptureTerminal(),
+      registry: port,
+      consentPrompt: (_) async => true,
+    );
+    final contents = await runToolCall(
+      admin,
+      WasmPluginAdminPlugin.pluginBuildTool,
+      {'source_dir': '/workspaces/greet-plugin'},
+    );
+    expect(port.installs, 0);
+    expect(port.compiles, hasLength(1));
+    expect(contents.single, contains('failed'));
+    expect(contents.single, isNot(contains('Dart compiler add-on')));
   });
 
   test('declining the custom-world ask is a clean failure', () async {

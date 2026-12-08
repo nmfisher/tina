@@ -122,4 +122,38 @@ interface registry {
   /// is asked once per artifact hash and remembered durably by the host.
   consented: func(artifact-hash: string) -> bool;
   remember-consent: func(artifact-hash: string);
+
+  /// What the host knows about its compiler add-on — the Dart-to-wasm
+  /// compiler the standard compile path runs as a separate, downloadable
+  /// library (`libtina_dart_compiler`, built from the Dart SDK by
+  /// `host/toolchain/build_dart_embedder.sh`). The default host ships
+  /// without it: `compile` answers `failed` with "no toolchain" when it is
+  /// absent, and the caller comes here.
+  record compiler-installation {
+    /// A library is on disk (verified against the digest baked into the
+    /// host, or stale).
+    installed: bool,
+    /// On disk but not THIS host's add-on (tina updated): the host
+    /// replaces it on the next compile without asking — the user consented
+    /// to having the add-on when they installed it.
+    stale: bool,
+    /// The Dart SDK tag the add-on was built from (the release it comes
+    /// from: `dart-embedder-<tag>`).
+    tag: string,
+    /// The download's size, the `.gz`, for the consent prompt.
+    size-bytes: u64,
+    /// Where `install-compiler` downloads from.
+    url: string,
+  }
+
+  /// Cheap (a file digest; never a download): what is installed and what
+  /// `install-compiler` would fetch.
+  compiler-install-info: async func() -> compiler-installation;
+
+  /// Downloads, verifies (sha256 against the digest baked into the host;
+  /// minisign when the host was built with a key) and decompresses the
+  /// add-on, then makes it the compile service's. Fail closed: a mismatch
+  /// deletes the download and nothing is installed. The caller asks the
+  /// human first (humanOnly) unless `compiler-install-info` said `stale`.
+  install-compiler: async func() -> result<compiler-installation, error>;
 }

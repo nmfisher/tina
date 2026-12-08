@@ -31,10 +31,12 @@ import 'package:tina_engine_2/tina_engine_2.dart'
     show AgentLoop, AgentPlugin, ToolExecutionContext, TurnContext;
 import 'package:tina_plugin_registry/build_flow.dart'
     show
+        CompilerInstallInfo,
         LocalConsentBook,
         LocalPluginBuild,
         PluginBuildException,
         PluginBuildFlow,
+        PluginCompilerInstallRequired,
         PluginCustomWorldRequired;
 
 import 'plugin_manager.dart';
@@ -153,6 +155,43 @@ final class WasmPluginAdminPlugin extends AgentPlugin {
           _lastMountedId = build.name;
           return build;
         },
+        installCompiler: (info) async {
+          // The Dart compiler add-on (dart2wasm as a downloadable library).
+          // A stale one is replaced without asking — the user consented to
+          // having it when they installed it; an absent one is a
+          // humanOnly ask, like a build install. The host verifies the
+          // download against its baked digest before anything runs.
+          if (!info.stale) {
+            final approved = await consentPrompt(
+              LocalPluginBuild(
+                name: 'dart-compiler',
+                version: info.tag,
+                hash: info.url,
+                componentPath: info.url,
+                builtAt: DateTime.now().toUtc(),
+                consentQuestion:
+                    'Download the Dart compiler add-on (${info.sizeDescription}) '
+                    'from release dart-embedder-${info.tag} and install it for '
+                    'this tina? It is the Dart-to-wasm compiler plugins are '
+                    'built with, verified (sha256) before anything runs.',
+              ),
+            );
+            if (!approved) {
+              throw PluginBuildException(
+                'the Dart compiler add-on download was declined: plugins '
+                'cannot be compiled without it (tina compiler install, or '
+                'the dev toolchain flags)',
+              );
+            }
+          }
+          try {
+            await registry.installCompiler();
+          } on PluginBuildViaRegistryException catch (error) {
+            throw PluginBuildException(
+              'installing the Dart compiler add-on failed (${error.label})',
+            );
+          }
+        },
         customCompile: (sourcePath) async {
           // A non-standard WIT world: witgen is the rare path, gated by
           // the human's explicit answer here and the host's launch flag.
@@ -266,6 +305,24 @@ final class WasmPluginAdminPlugin extends AgentPlugin {
         throw PluginCustomWorldRequired(
           'the source targets a non-standard WIT world',
         );
+      }
+      if (error.label == RegistryFailure.failed.label) {
+        // A failed compile with no compiler add-on installed is the
+        // "no toolchain" case: the host says so on its stderr, and the
+        // cheap info call tells it apart from a real compile failure.
+        final info = await registry.compilerInstallInfo();
+        if (!info.installed || info.stale) {
+          throw PluginCompilerInstallRequired(
+            'the Dart compiler add-on is not installed',
+            info: CompilerInstallInfo(
+              installed: info.installed,
+              stale: info.stale,
+              tag: info.tag,
+              sizeBytes: info.sizeBytes,
+              url: info.url,
+            ),
+          );
+        }
       }
       throw PluginBuildException(error.toString());
     }

@@ -59,6 +59,41 @@ final class RegistryEntryStatus {
   final String artifactHash;
 }
 
+/// What the host knows about its compiler add-on — the Dart-to-wasm
+/// compiler the standard compile path runs as a separate, downloadable
+/// library (`host/crates/tina_dart_compiler`); absent from a default
+/// install. The WIT `compiler-install-info` record.
+final class RegistryCompilerInstallInfo {
+  const RegistryCompilerInstallInfo({
+    required this.installed,
+    required this.stale,
+    required this.tag,
+    required this.sizeBytes,
+    required this.url,
+  });
+
+  /// A library is on disk (verified against the digest baked into the
+  /// host, or stale).
+  final bool installed;
+
+  /// On disk but not THIS host's add-on (tina updated): the host replaces
+  /// it on the next compile without asking.
+  final bool stale;
+
+  /// The Dart SDK tag the add-on was built from.
+  final String tag;
+
+  /// The download's size (the `.gz`).
+  final int sizeBytes;
+  final String url;
+
+  /// "~14 MB" for the consent prompt.
+  String get sizeDescription {
+    if (sizeBytes <= 0) return '';
+    return '~${(sizeBytes / (1024 * 1024)).ceil()} MB';
+  }
+}
+
 /// Why a registry call failed: the WIT error variants, as readable text
 /// for tool results.
 enum RegistryFailure {
@@ -119,6 +154,14 @@ abstract interface class PluginRegistryPort {
   });
   bool consented({required String artifactHash});
   void rememberConsent({required String artifactHash});
+
+  /// The host's compiler add-on: what is installed (never a download).
+  Future<RegistryCompilerInstallInfo> compilerInstallInfo();
+
+  /// The consented download, verification and installation of the add-on
+  /// (the caller asked the human first unless the info said `stale`).
+  /// Throws [PluginBuildViaRegistryException] on the WIT error variants.
+  Future<RegistryCompilerInstallInfo> installCompiler();
 }
 
 /// A compile the host service refused (denied/unavailable/failed); the

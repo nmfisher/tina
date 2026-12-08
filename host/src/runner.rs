@@ -766,9 +766,51 @@ pub(crate) fn prepare(
             isolation_exe: None,
             in_child: false,
         });
-        std::sync::Arc::new(crate::plugin_registry_admin::MultiPluginRegistry::new(
-            consent_file, compile,
-        ))
+        // The compiler add-on: what this build bakes in, and where it lives
+        // (beside the binary, then ~/.tina/lib). An explicit
+        // --plugin-compile-lib is checked against the baked digest when
+        // there is one, and used unverified (with a warning) when there is
+        // not — the dev loop on a build that baked nothing.
+        let mut admin = crate::plugin_registry_admin::MultiPluginRegistry::new(consent_file, compile);
+        match crate::compiler_addon::AddonExpectation::baked() {
+            None => {
+                if let Some(library) = &flags.plugin_compile_lib {
+                    eprintln!(
+                        "tina-wasm-host: --plugin-compile-lib {} is NOT verified: this build \
+                         baked no add-on digest",
+                        library.display()
+                    );
+                }
+            }
+            Some(expectation) => {
+                let exe_dir = std::env::current_exe()
+                    .ok()
+                    .and_then(|exe| exe.parent().map(std::path::Path::to_path_buf))
+                    .unwrap_or_else(|| std::path::PathBuf::from("."));
+                let home_lib = {
+                    let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
+                    std::path::PathBuf::from(home).join(".tina/lib")
+                };
+                if let Some(library) = &flags.plugin_compile_lib {
+                    let digest = crate::compiler_addon::sha256_file(library)
+                        .unwrap_or_else(|error| format!("<unreadable: {error}>"));
+                    wasmtime::ensure!(
+                        digest == expectation.library_sha256,
+                        "--plugin-compile-lib {} has sha256 {digest}, but this host bakes {} \
+                         (tag {}); refusing it",
+                        library.display(),
+                        expectation.library_sha256,
+                        expectation.tag
+                    );
+                }
+                admin = admin.with_addon(crate::compiler_addon::Addon::new(
+                    expectation,
+                    &exe_dir,
+                    home_lib,
+                ));
+            }
+        }
+        std::sync::Arc::new(admin)
     };
     boot_mark("host:plugin-admin");
 
@@ -1370,6 +1412,64 @@ pub fn build_linker(
             results[0] = Val::Bool(admin.consented(&hash));
             Ok(())
         })?;
+        // The compiler add-on's consent flow (compiler_addon.rs): the engine
+        // reads `compiler-install-info` after a compile answered "no
+        // toolchain", asks the human (humanOnly) unless the add-on is merely
+        // stale, and calls `install-compiler`; the next compile finds it.
+        {
+            let admin = plugin_admin.clone();
+            registry_linker.func_new_concurrent(
+                "compiler-install-info",
+                move |_accessor, _ty, params, results| {
+                    let admin = admin.clone();
+                    Box::pin(async move {
+                        wasmtime::ensure!(
+                            params.is_empty() && results.len() == 1,
+                            "unexpected registry.compiler-install-info signature"
+                        );
+                        // A file digest; a panic here is reported, not hidden.
+                        let info = tokio::task::spawn_blocking(move || admin.compiler_install_info())
+                            .await
+                            .unwrap_or_else(|error| {
+                                eprintln!("tina-wasm-host: registry.compiler-install-info task panicked: {error}");
+                                crate::plugin_registry_admin::CompilerInstallInfo {
+                                    installed: false,
+                                    stale: false,
+                                    tag: String::new(),
+                                    size_bytes: 0,
+                                    url: String::new(),
+                                }
+                            });
+                        results[0] = compiler_install_info_val(&info);
+                        Ok(())
+                    })
+                },
+            )?;
+        }
+        {
+            let admin = plugin_admin.clone();
+            registry_linker.func_new_concurrent(
+                "install-compiler",
+                move |_accessor, _ty, params, results| {
+                    let admin = admin.clone();
+                    Box::pin(async move {
+                        wasmtime::ensure!(
+                            params.is_empty() && results.len() == 1,
+                            "unexpected registry.install-compiler signature"
+                        );
+                        let outcome = tokio::task::spawn_blocking(move || admin.install_compiler())
+                            .await
+                            .map_err(plugin_admin_join_failure)
+                            .and_then(|joined| joined);
+                        results[0] = match outcome {
+                            Ok(info) => Val::Result(Ok(Some(Box::new(compiler_install_info_val(&info))))),
+                            Err(error) => registry_error_val(error),
+                        };
+                        Ok(())
+                    })
+                },
+            )?;
+        }
         let admin = plugin_admin.clone();
         registry_linker.func_new("remember-consent", move |_store, _ty, params, results| {
             wasmtime::ensure!(
@@ -1648,14 +1748,30 @@ pub async fn run_guest(
         .await?
 }
 
+/// The WIT `compiler-installation` record: installed, stale, tag,
+/// size-bytes, url (field names as in the WIT).
+fn compiler_install_info_val(
+    info: &crate::plugin_registry_admin::CompilerInstallInfo,
+) -> Val {
+    Val::Record(vec![
+        ("installed".into(), Val::Bool(info.installed)),
+        ("stale".into(), Val::Bool(info.stale)),
+        ("tag".into(), Val::String(info.tag.clone())),
+        ("size-bytes".into(), Val::U64(info.size_bytes)),
+        ("url".into(), Val::String(info.url.clone())),
+    ])
+}
+
 fn registry_error_val(error: crate::plugin_registry_admin::RegistryError) -> Val {
     let (tag, payload) = match error {
         crate::plugin_registry_admin::RegistryError::Denied => ("denied", None),
         crate::plugin_registry_admin::RegistryError::Unavailable => ("unavailable", None),
         crate::plugin_registry_admin::RegistryError::Failed => ("failed", None),
-        // The dedicated WIT case (`compiler-install-required`) lands together
-        // with the engine's consent flow; until then the honest payload-less
-        // answer is `failed`, with the reason on the host's stderr.
+        // Deliberately NOT a new variant case: adding one to `error` would
+        // change the import type every shipped engine component was built
+        // against. The engine reads "no toolchain" off `compiler-install-info`
+        // (installed == false) after a `failed` compile; the reason is on
+        // the host's stderr.
         crate::plugin_registry_admin::RegistryError::CompilerInstallRequired => ("failed", None),
     };
     Val::Result(Err(Some(Box::new(Val::Variant(tag.to_owned(), payload)))))

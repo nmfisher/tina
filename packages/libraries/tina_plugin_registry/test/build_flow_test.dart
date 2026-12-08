@@ -195,4 +195,126 @@ void main() {
     expect(report.failure, contains('compiler output'));
     expect(report.failure, contains('Error: cannot resolve bin/main.dart'));
   });
+
+  group('the compiler add-on', () {
+    const absent = CompilerInstallInfo(
+      installed: false,
+      stale: false,
+      tag: '3.14.0',
+      sizeBytes: 14 * 1024 * 1024 + 1,
+      url: 'https://example.invalid/libtina_dart_compiler-3.14.0.so.gz',
+    );
+    const stale = CompilerInstallInfo(
+      installed: true,
+      stale: true,
+      tag: '3.14.0',
+      sizeBytes: 14 * 1024 * 1024 + 1,
+      url: 'https://example.invalid/libtina_dart_compiler-3.14.0.so.gz',
+    );
+
+    test('a missing add-on installs after consent, then the build retries',
+        () async {
+      final hash = 'd' * 64;
+      var compiles = 0;
+      final asked = <CompilerInstallInfo>[];
+      final notices = <String>[];
+      final flow = PluginBuildFlow(
+        buildArtifact: (sourcePath) async {
+          if (compiles++ == 0) {
+            throw const PluginCompilerInstallRequired(
+              'the Dart compiler add-on is not installed',
+              info: absent,
+            );
+          }
+          return buildOf(hash);
+        },
+        consent: consentBook(),
+        prompt: (_) async => true,
+        notice: notices.add,
+        reload: () async {},
+        attached: () => false,
+        installCompiler: (info) async => asked.add(info),
+      );
+      final report = await flow.run('/src/my-plugin');
+      expect(report.built, isTrue, reason: report.failure);
+      expect(asked, [absent]);
+      expect(absent.sizeDescription, '~15 MB', reason: 'rounded up for the ask');
+      expect(compiles, 2, reason: 'one failure, one retry');
+      expect(notices.any((n) => n.contains('asking to download 3.14.0')), isTrue);
+      expect(notices.any((n) => n.contains('compiling again')), isTrue);
+    });
+
+    test('without the install seam the failure names the way out', () async {
+      final flow = PluginBuildFlow(
+        buildArtifact: (_) async => throw const PluginCompilerInstallRequired(
+            'the Dart compiler add-on is not installed',
+            info: absent),
+        consent: consentBook(),
+        prompt: (_) async => true,
+        notice: (_) {},
+        reload: () async {},
+        attached: () => false,
+      );
+      final report = await flow.run('/src/my-plugin');
+      expect(report.built, isFalse);
+      expect(report.failure, contains('tina compiler install'));
+    });
+
+    test('a declined or failed install is a clean failure (no retry)',
+        () async {
+      var compiles = 0;
+      final flow = PluginBuildFlow(
+        buildArtifact: (_) async {
+          compiles++;
+          throw const PluginCompilerInstallRequired('absent', info: stale);
+        },
+        consent: consentBook(),
+        prompt: (_) async => false,
+        notice: (_) {},
+        reload: () async {},
+        attached: () => false,
+        installCompiler: (info) async => throw const PluginBuildException(
+            'the Dart compiler add-on download was declined'),
+      );
+      final report = await flow.run('/src/my-plugin');
+      expect(report.built, isFalse);
+      expect(report.failure, contains('declined'));
+      expect(compiles, 1, reason: 'no retry after a failed install');
+    });
+
+    test('a stale add-on goes to the install seam (which asks nobody), '
+        'and the build proceeds', () async {
+      var compiles = 0;
+      final asked = <CompilerInstallInfo>[];
+      final notices = <String>[];
+      final prompted = <LocalPluginBuild>[];
+      final flow = PluginBuildFlow(
+        buildArtifact: (_) async {
+          if (compiles++ == 0) {
+            throw const PluginCompilerInstallRequired('stale', info: stale);
+          }
+          return buildOf('e' * 64);
+        },
+        consent: consentBook(),
+        // The artifact-hash consent still applies to the retried build
+        // (it is a different question); the add-on ask lives inside the
+        // install seam, which receives `stale` and must not ask.
+        prompt: (build) async {
+          prompted.add(build);
+          return true;
+        },
+        notice: notices.add,
+        reload: () async {},
+        attached: () => false,
+        installCompiler: (info) async => asked.add(info),
+      );
+      final report = await flow.run('/src/my-plugin');
+      expect(report.built, isTrue, reason: report.failure);
+      expect(asked, [stale], reason: 'the seam sees the stale info');
+      expect(prompted, hasLength(1), reason: 'the build consent only');
+      expect(prompted.single.consentQuestion, isNull);
+      expect(notices.any((n) => n.contains('out of date')), isTrue);
+      expect(notices.any((n) => n.contains('asking to download')), isFalse);
+    });
+  });
 }

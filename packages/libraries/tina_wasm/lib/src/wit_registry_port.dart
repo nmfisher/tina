@@ -46,6 +46,35 @@ final class WitPluginRegistryPort implements PluginRegistryPort {
   }
 
   @override
+  Future<RegistryCompilerInstallInfo> compilerInstallInfo() async {
+    final info = await _registry.compilerInstallInfo();
+    return RegistryCompilerInstallInfo(
+      installed: info.installed,
+      stale: info.stale,
+      tag: info.tag,
+      sizeBytes: info.sizeBytes,
+      url: info.url,
+    );
+  }
+
+  @override
+  Future<RegistryCompilerInstallInfo> installCompiler() async {
+    final result = await _registry.installCompiler();
+    return switch (result) {
+      OkResult(value: final info) => RegistryCompilerInstallInfo(
+        installed: info.installed,
+        stale: info.stale,
+        tag: info.tag,
+        sizeBytes: info.sizeBytes,
+        url: info.url,
+      ),
+      ErrorResult(value: final error) => throw PluginBuildViaRegistryException(
+        registryFailureFromWit(error).label,
+      ),
+    };
+  }
+
+  @override
   Future<RegistryOutcome> load({
     required String id,
     required String artifact,

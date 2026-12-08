@@ -39,6 +39,12 @@ fn main() -> wasmtime::Result<()> {
     if args.get(1).map(String::as_str) == Some("--internal-compile") {
         std::process::exit(tina_wasm_host::compiler_isolation::internal_compile_main(&args[2..]));
     }
+    // `tina compiler install` (the CLI's subcommand) runs this: download,
+    // verify and decompress the compiler add-on this host bakes in. Also
+    // before anything heavy boots; the result is for the terminal.
+    if args.get(1).map(String::as_str) == Some("--install-compiler") {
+        std::process::exit(tina_wasm_host::compiler_addon::install_compiler_main());
+    }
     // Anchors the boot-phase trace (TINA_WASM_BOOT_TRACE=1; see
     // `runner::boot_mark`) - the first mark IS t0 for every later one.
     tina_wasm_host::runner::boot_mark("main:start");

@@ -70,7 +70,30 @@ fn emit_embedded_wasm_components(out_dir: &Path) {
     fs::write(out_dir.join("embedded_wasm_components.rs"), table).expect("writing embedded_wasm_components.rs");
 }
 
+/// What this host build expects the compiler add-on to be (see
+/// `src/compiler_addon.rs`): five values from the environment at compile
+/// time, each read there through `option_env!`, plus the optional minisign
+/// key. `build_dart_embedder.sh --with-compiler` writes them to
+/// `<add-on>.bake.env`; `source` it (or export by hand) before `cargo build`
+/// of the host. A build without them runs no discovered add-on.
+fn bake_compiler_addon() {
+    for name in [
+        "TINA_DART_COMPILER_TAG",
+        "TINA_DART_COMPILER_URL",
+        "TINA_DART_COMPILER_SHA256",
+        "TINA_DART_COMPILER_LIB_SHA256",
+        "TINA_DART_COMPILER_SIZE",
+        "TINA_DART_COMPILER_MINISIGN_PUB",
+    ] {
+        println!("cargo:rerun-if-env-changed={name}");
+        if let Some(value) = env::var_os(name) {
+            println!("cargo:rustc-env={name}={}", value.to_string_lossy());
+        }
+    }
+}
+
 fn main() {
+    bake_compiler_addon();
     emit_embedded_wasm_components(&Path::new(&env::var("OUT_DIR").expect("OUT_DIR")));
     println!("cargo:rerun-if-env-changed=TINA_WASM_HOST_ENGINE");
     let out = Path::new(&env::var("OUT_DIR").expect("OUT_DIR")).join("engine.component.wasm");

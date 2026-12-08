@@ -35,6 +35,45 @@ final class PluginCustomWorldRequired implements Exception {
   String toString() => message;
 }
 
+/// What the host knows about its compiler add-on — the Dart-to-wasm
+/// compiler the standard compile path runs as a separate, downloadable
+/// library; a default install has none.
+final class CompilerInstallInfo {
+  const CompilerInstallInfo({
+    required this.installed,
+    required this.stale,
+    required this.tag,
+    required this.sizeBytes,
+    required this.url,
+  });
+
+  /// A library is on disk (verified, or stale).
+  final bool installed;
+
+  /// On disk but not THIS host's add-on (tina updated): the host replaces
+  /// it without asking.
+  final bool stale;
+  final String tag;
+  final int sizeBytes;
+  final String url;
+
+  String get sizeDescription => sizeBytes <= 0
+      ? ''
+      : '~${(sizeBytes / (1024 * 1024)).ceil()} MB';
+}
+
+/// The compile could not run: no Dart toolchain (the compiler add-on is
+/// not installed and the host runs without the dev flags). The flow
+/// offers the consented download ([PluginBuildFlow.installCompiler]).
+final class PluginCompilerInstallRequired implements Exception {
+  const PluginCompilerInstallRequired(this.message, {this.info});
+  final String message;
+  final CompilerInstallInfo? info;
+
+  @override
+  String toString() => message;
+}
+
 /// A clean, user-facing build failure: what is missing and what to do,
 /// never a stack trace.
 final class PluginBuildException implements Exception {
@@ -57,6 +96,7 @@ final class LocalPluginBuild {
     required this.componentPath,
     required this.builtAt,
     this.install,
+    this.consentQuestion,
   });
 
   final String name;
@@ -69,6 +109,11 @@ final class LocalPluginBuild {
   final String componentPath;
   final DateTime builtAt;
   final Future<void> Function()? install;
+
+  /// Replaces the consent prompt's default question when set: the compiler
+  /// add-on's download ask rides the same human-only prompt as a build
+  /// install, with its own words.
+  final String? consentQuestion;
 }
 
 /// Local-trust consent, keyed by artifact hash: consent once per build,
@@ -127,6 +172,7 @@ final class PluginBuildFlow {
     required this.reload,
     required this.attached,
     this.customCompile,
+    this.installCompiler,
   });
 
   /// Compiles and returns the build, or throws
@@ -153,11 +199,50 @@ final class PluginBuildFlow {
   /// world is a clean failure.
   final Future<LocalPluginBuild> Function(String sourcePath)? customCompile;
 
+  /// The consented compiler-add-on download: the seam ASKS the human
+  /// itself (humanOnly) unless [CompilerInstallInfo.stale], downloads,
+  /// verifies and installs, then returns; the flow retries the build
+  /// once. Throws [PluginBuildException] when declined or failed. Null →
+  /// a missing add-on is a clean failure naming `tina compiler install`.
+  final Future<void> Function(CompilerInstallInfo info)? installCompiler;
+
   Future<PluginBuildReport> run(String sourcePath) async {
     // Not final: the custom-world catch assigns after a throwing try.
     LocalPluginBuild build;
     try {
       build = await buildArtifact(sourcePath);
+    } on PluginCompilerInstallRequired catch (required) {
+      final installCompiler = this.installCompiler;
+      final info = required.info;
+      if (installCompiler == null || info == null) {
+        final message =
+            'the Dart compiler add-on is not installed: run `tina compiler '
+            'install` (it downloads the Dart-to-wasm compiler, verified '
+            'against the digest built into this tina)';
+        notice('plugins build failed: $message');
+        return PluginBuildReport(failure: message);
+      }
+      if (info.stale) {
+        notice('the Dart compiler add-on is out of date for this tina: '
+            'replacing it with ${info.tag}');
+      } else {
+        notice('the Dart compiler add-on is not installed: asking to '
+            'download ${info.tag} (${info.sizeDescription})');
+      }
+      try {
+        await installCompiler(info);
+      } on PluginBuildException catch (error) {
+        notice('plugins build failed: $error');
+        return PluginBuildReport(failure: '$error');
+      }
+      notice('the Dart compiler add-on ${info.tag} is installed; '
+          'compiling again');
+      try {
+        build = await buildArtifact(sourcePath);
+      } on PluginBuildException catch (error) {
+        notice('plugins build failed: $error');
+        return PluginBuildReport(failure: '$error');
+      }
     } on PluginCustomWorldRequired {
       final customCompile = this.customCompile;
       if (customCompile == null) {

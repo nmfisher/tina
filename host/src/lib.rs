@@ -5,6 +5,7 @@
 //! `wasmdart:tests` case protocol).
 pub mod compile_profile;
 pub mod compile_service;
+pub mod compiler_addon;
 pub mod compiler_isolation;
 pub mod component_cache;
 pub mod componentize;

@@ -73,6 +73,20 @@ final class _ToolsRegistryPort implements PluginRegistryPort {
   Future<List<RegistryTool>> listTools() async => tools;
 
   @override
+  Future<RegistryCompilerInstallInfo> compilerInstallInfo() async =>
+      const RegistryCompilerInstallInfo(
+        installed: true,
+        stale: false,
+        tag: '3.14.0',
+        sizeBytes: 0,
+        url: '',
+      );
+
+  @override
+  Future<RegistryCompilerInstallInfo> installCompiler() async =>
+      compilerInstallInfo();
+
+  @override
   Future<String> executeTool({
     required String namespacedName,
     required String argsJson,
