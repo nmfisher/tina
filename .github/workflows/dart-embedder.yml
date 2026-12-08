@@ -1,0 +1,181 @@
+# Builds the version-pinned Dart AOT embedder bundle per target — the static
+# archives PR 3 links into libtina_dart_compiler, with the embedder headers
+# and the dart2wasm snapshot + platform dill the compile service runs on that
+# VM — and publishes it as release assets, so normal tina CI never compiles
+# the Dart VM.
+#
+# The recipe is host/toolchain/build_dart_embedder.sh (see its header for the
+# gn targets and the PRODUCT / -fPIC findings); this workflow only wires
+# runners, the official SDK the bundle's snapshot comes from, and publishing:
+#
+#   push to main touching the recipe   → both targets build and publish
+#   pull_request touching the recipe   → both targets build + smoke; nothing
+#                                        published (fork PRs cannot write)
+#   workflow_dispatch                  → build; publish (default) attaches the
+#                                        tarballs + .sha256 to the release
+#
+# Durability is the RELEASE, not a workflow artifact: the publish job attaches
+#   libtina_dart_compiler-deps-<dart-sdk-tag>-<target>.tar.gz (+ .sha256)
+# to the `dart-embedder-<dart-sdk-tag>` release (re-running replaces assets of
+# the same name), so consumers pin
+#   https://github.com/<owner>/<repo>/releases/download/dart-embedder-<tag>/
+#     libtina_dart_compiler-deps-<tag>-<target>.tar.gz
+# and verify against the sidecar. make_latest=false: tina's /update resolves
+# the repository's latest release, and a deps bundle must never shadow it.
+# The upload-artifact step is only the hand-off between the build and publish
+# jobs (7 days, not the durable copy).
+#
+# Each target runs natively (no cross builds): the SDK's gn config and
+# toolchain are per-host, and macos-latest runners are Apple silicon, which
+# is the macos-arm64 target. The first job on a fresh runner pays the full
+# ~7 GB dependency sync; the build itself is ~1100 translation units.
+# Contents are smoke-tested on the runner before anything is uploaded: the
+# Linux smoke links with the SDK's clang against its Debian sysroot (the
+# reference runtime's own link: GLIBC_2.18 floor, no libc++.so.1), hello.aot
+# runs through the archive (executable AND shared-object link), then the
+# bundle's own dart2wasm_product.snapshot runs its --help through it and,
+# with the bundled dart2wasm_standalone_platform.dill, compiles hello.dart
+# --standalone (the dill check: the SDK's web/JS dill fails exactly that).
+name: dart-embedder
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'host/toolchain/build_dart_embedder.sh'
+      - 'host/toolchain/dart_embedder/**'
+      - '.github/workflows/dart-embedder.yml'
+  pull_request:
+    paths:
+      - 'host/toolchain/build_dart_embedder.sh'
+      - 'host/toolchain/dart_embedder/**'
+      - '.github/workflows/dart-embedder.yml'
+  workflow_dispatch:
+    inputs:
+      sdk_version:
+        description: 'Dart SDK tag to build (MAJOR.MINOR.PATCH, e.g. 3.14.0)'
+        required: false
+        default: '3.14.0'
+      publish:
+        description: 'Attach the bundles to the dart-embedder-<sdk_version> release'
+        type: boolean
+        default: true
+
+# Superseded commits do not need to occupy two ~15-minute runners.
+concurrency:
+  group: dart-embedder-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  DART_SDK_VERSION: ${{ github.event.inputs.sdk_version || '3.14.0' }}
+
+jobs:
+  build:
+    name: build (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x64
+            runner: ubuntu-latest
+          - target: macos-arm64
+            runner: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      # The SDK root needs ~7 GB of pinned dependencies plus the build. The
+      # hosted Ubuntu image spends most of its disk on SDKs this job never
+      # uses; dropping them is the standard reclaim (~20 GB) and keeps the
+      # 25 GB guard in the script from tripping on a fresh runner.
+      - name: Reclaim disk space (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup
+          df -h "$RUNNER_TEMP" | tail -1
+
+      # The official SDK at the bundle's tag: the dart2wasm snapshot + platform
+      # dill in the bundle come from it, and the smoke test compiles hello.aot
+      # with it (the archive must load exactly that SDK's snapshots).
+      - name: Set up Dart ${{ env.DART_SDK_VERSION }}
+        uses: dart-lang/setup-dart@7654d458321ee25acccccfdb86cd48bd95768ff1 # v1.8.0
+        with:
+          sdk: ${{ env.DART_SDK_VERSION }}
+
+      - name: Build the embedder bundle
+        env:
+          DEPOT_TOOLS_UPDATE: 0
+        run: |
+          dart_sdk="$(dirname "$(dirname "$(command -v dart)")")"
+          echo "official SDK: $dart_sdk ($(cat "$dart_sdk/version"))"
+          host/toolchain/build_dart_embedder.sh \
+            --sdk-version "$DART_SDK_VERSION" \
+            --target "${{ matrix.target }}" \
+            --dart-sdk "$dart_sdk" \
+            --sdk-root "$RUNNER_TEMP/dart-embedder" \
+            --output-dir build/dart-embedder
+
+      - name: Show the bundle
+        run: |
+          bundle="build/dart-embedder/libtina_dart_compiler-deps-$DART_SDK_VERSION-${{ matrix.target }}"
+          cat "$bundle/MANIFEST.txt"
+          find "$bundle" -type f -exec ls -lh {} \;
+
+      # Hand-off to the publish job only; the release is the durable copy.
+      - name: Upload artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: libtina_dart_compiler-deps-${{ env.DART_SDK_VERSION }}-${{ matrix.target }}
+          path: |
+            build/dart-embedder/libtina_dart_compiler-deps-${{ env.DART_SDK_VERSION }}-${{ matrix.target }}.tar.gz
+            build/dart-embedder/libtina_dart_compiler-deps-${{ env.DART_SDK_VERSION }}-${{ matrix.target }}.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: publish (release dart-embedder-${{ env.DART_SDK_VERSION }})
+    needs: build
+    # Every push to main and (by default) every dispatch publishes; pull
+    # requests never do — they cannot write, and a PR's place is to prove the
+    # recipe, which the build + smoke already did.
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download both bundles
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: libtina_dart_compiler-deps-${{ env.DART_SDK_VERSION }}-*
+          merge-multiple: true
+          path: assets
+
+      - name: Verify the sidecars before publishing
+        run: |
+          cd assets
+          sha256sum -c *.sha256
+          ls -lh
+
+      # Assets of the same name are replaced, so re-running a tag republishes
+      # rather than dangling. make_latest=false: tina's /update resolves the
+      # repository's latest release; a deps bundle must never shadow it.
+      - name: Attach to the dart-embedder release
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        with:
+          tag_name: dart-embedder-${{ env.DART_SDK_VERSION }}
+          name: Dart embedder deps ${{ env.DART_SDK_VERSION }}
+          body: |
+            Static Dart AOT runtime archives + embedder headers +
+            `dart2wasm_product.snapshot` / `dart2wasm_standalone_platform.dill`, built from
+            the Dart SDK at tag ${{ env.DART_SDK_VERSION }} by
+            `.github/workflows/dart-embedder.yml` (recipe:
+            `host/toolchain/dart_embedder/README.md`). Each tarball carries a
+            `MANIFEST.txt` (provenance, link flags) and `SHA256SUMS`.
+          files: assets/*
+          fail_on_unmatched_files: true
+          make_latest: false
