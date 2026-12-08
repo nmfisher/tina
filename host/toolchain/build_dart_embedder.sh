@@ -55,7 +55,9 @@
 # bundle's toolchain as the linker — into
 #   libtina_dart_compiler-<tag>-<target>.so|.dylib, + .gz + .gz.sha256
 # and run the crate's tests against it (the real dart2wasm through the C ABI:
-# a compile, a failing compile, a Dart exit() intercepted). A
+# a compile, a failing compile, a Dart exit() intercepted; one test at a
+# time, so a crash in the VM names the test in the log — a --mode=product
+# runtime passes --help and segfaults on the real compile). A
 # `<name>.bake.env` records what the host build bakes in (the .gz's sha256 and
 # size, the library's own sha256, the release URL, the tag). That is the asset the dart-embedder
 # workflow publishes next to the bundle; the host downloads it on consent and
@@ -290,6 +292,16 @@ import gn
 print(gn.GetOutDir(sys.argv[2], sys.argv[1], "host", "none"))' "$ARCH" "$GN_MODE" )"
 echo "=== gn gen --mode=$GN_MODE --arch=$ARCH -> $OUT_DIR"
 ( cd "$SDK" && python3 tools/gn.py --mode="$GN_MODE" --arch="$ARCH" )
+# Release mode, and only release mode (see the header). gn.py also takes its
+# args from DART_GN_ARGS and --gn-args, so this checks what gn generated
+# rather than GN_MODE: a --mode=product runtime passes --help and segfaults
+# on dart2wasm's real compile — in the add-on's tests, not here.
+for want in 'is_debug = false' 'is_release = true' 'is_product = false' 'dart_runtime_mode = "develop"'; do
+  grep -qxF "$want" "$SDK/$OUT_DIR/args.gn" || {
+    echo "refusing: $OUT_DIR/args.gn has no line '$want' — not the release-mode recipe this bundle is validated for" >&2
+    exit 1
+  }
+done
 
 if [ "$SKIP_BUILD" = 0 ]; then
   echo "=== ninja -j$JOBS $NINJA_TARGETS  (~1100 translation units; 8 min on 4 cores)"
@@ -394,8 +406,14 @@ if [ "$WITH_COMPILER" = 1 ]; then
     echo "the add-on build failed (env: TINA_DART_EMBEDDER_BUNDLE=$BUNDLE $ADDON_ENV)" >&2; exit 1; }
   cp "$OUTPUT_DIR/cargo/release/libtina_dart_compiler.$ADDON_EXT" "$ADDON"
   if [ "$SKIP_SMOKE" = 0 ]; then
-    echo "=== the add-on's tests (dart2wasm through the C ABI, in-process)"
-    ( cd "$CRATE" && cargo test --release --target-dir "$OUTPUT_DIR/cargo" ) ||
+    # One test at a time: the VM runs inside the test binary, so a crash
+    # (the --mode=product runtime's SIGSEGV on dart2wasm's real compile, for
+    # one) takes the runner down with no result line. libtest prints a
+    # test's name before running it only when it is not multithreaded — the
+    # last `test … …` line in the log then names the test that died. The
+    # tests are not written for concurrent compiles in one process anyway.
+    echo "=== the add-on's tests (dart2wasm through the C ABI, in-process; one at a time)"
+    ( cd "$CRATE" && cargo test --release --target-dir "$OUTPUT_DIR/cargo" -- --test-threads=1 ) ||
       { echo "the add-on's tests failed" >&2; exit 1; }
   fi
   gzip -n -9 < "$ADDON" > "$ADDON.gz"

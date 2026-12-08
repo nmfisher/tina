@@ -213,7 +213,17 @@ applies the patch, `gn gen`, `ninja` (~1100 units; 7-9 min with `-j5` on
 the ninja increment. `--dart-sdk` is an official SDK at the same version:
 the bundle's snapshot and dill come from it and the smoke compiles against
 it. `--skip-sync`, `--skip-build`, `--skip-smoke` exist for iteration; CI
-uses none of them.
+uses none of them. After `gn gen` the script asserts `args.gn` is the
+release-mode recipe (`is_release = true`, `is_product = false`,
+`dart_runtime_mode = "develop"`): `gn.py` also honours `DART_GN_ARGS` /
+`--gn-args`, and a `--mode=product` runtime is the one configuration that
+passes `--help` and segfaults on the real compile.
+
+`--with-compiler` then builds the add-on crate from the bundle and runs its
+tests — the real dart2wasm through the C ABI, in-process — one test at a
+time (`--test-threads=1`): the VM runs inside the test binary, so a crash
+takes the runner down with no result line, and libtest prints a test's name
+before running it only when it is not multithreaded.
 
 `gclient sync` pulls everything in the SDK's `DEPS` (~7 GB, ~8 min here):
 current depot_tools ignores `custom_deps: None` for cipd packages, so the
