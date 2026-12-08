@@ -138,7 +138,7 @@ jobs:
           retention-days: 7
 
   publish:
-    name: publish (release dart-embedder-${{ env.DART_SDK_VERSION }})
+    name: publish (release dart-embedder-${{ github.event.inputs.sdk_version || '3.14.0' }})
     needs: build
     # Every push to main and (by default) every dispatch publishes; pull
     # requests never do — they cannot write, and a PR's place is to prove the
