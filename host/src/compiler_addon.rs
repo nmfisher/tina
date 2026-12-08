@@ -86,9 +86,23 @@ impl AddonExpectation {
     }
 }
 
-/// The library file name per platform (checked in order; a Linux host only
-/// ever finds the first).
+/// The library file names discovery looks for, in order: this platform's
+/// first, then the other (a bundle copied across platforms is refused by the
+/// digest anyway, never loaded).
+#[cfg(target_os = "macos")]
+pub const LIBRARY_FILE_NAMES: [&str; 2] = ["libtina_dart_compiler.dylib", "libtina_dart_compiler.so"];
+#[cfg(not(target_os = "macos"))]
 pub const LIBRARY_FILE_NAMES: [&str; 2] = ["libtina_dart_compiler.so", "libtina_dart_compiler.dylib"];
+
+/// The name `install` writes on THIS platform — the one the release
+/// publishes for it (`.dylib.gz` on macOS, `.so.gz` elsewhere). Never the
+/// first entry of [LIBRARY_FILE_NAMES] by position: that is the `.so` on
+/// macOS too, and an install under that name would never be discovered
+/// by a loader looking for the dylib.
+#[cfg(target_os = "macos")]
+pub const LIBRARY_FILE_NAME: &str = "libtina_dart_compiler.dylib";
+#[cfg(not(target_os = "macos"))]
+pub const LIBRARY_FILE_NAME: &str = "libtina_dart_compiler.so";
 
 /// What discovery found.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -180,7 +194,7 @@ impl Addon {
         dir: &Path,
         fetch: &impl Fn(&str, &Path) -> Result<(), String>,
     ) -> Result<PathBuf, String> {
-        let name = LIBRARY_FILE_NAMES[0];
+        let name = LIBRARY_FILE_NAME;
         let archive = staging.join(format!("{name}.gz"));
         fetch(&self.expectation.url, &archive)?;
         // 1. Size and digest of what crossed the network — before anything

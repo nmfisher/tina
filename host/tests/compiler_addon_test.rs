@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use sha2::{Digest, Sha256};
-use tina_wasm_host::compiler_addon::{Addon, AddonExpectation, Disposition};
+use tina_wasm_host::compiler_addon::{Addon, AddonExpectation, Disposition, LIBRARY_FILE_NAME, LIBRARY_FILE_NAMES};
 use tina_wasm_host::plugin_registry_admin::MultiPluginRegistry;
 
 static UNIQUE: AtomicU64 = AtomicU64::new(0);
@@ -115,13 +115,28 @@ fn fixture(label: &str, serve: Option<Vec<u8>>) -> Fixture {
     }
 }
 
+/// What the install name must end in on this platform (the published
+/// asset's: `.dylib.gz` on macOS, `.so.gz` elsewhere).
+#[cfg(target_os = "macos")]
+const LIBRARY_FILE_EXTENSION: &str = "dylib";
+#[cfg(not(target_os = "macos"))]
+const LIBRARY_FILE_EXTENSION: &str = "so";
+
+#[test]
+fn the_install_name_is_the_platform_s() {
+    assert!(LIBRARY_FILE_NAME.ends_with(LIBRARY_FILE_EXTENSION), "{LIBRARY_FILE_NAME}");
+    // Discovery looks for this platform's name first, whatever the other
+    // entry is.
+    assert_eq!(LIBRARY_FILE_NAMES[0], LIBRARY_FILE_NAME);
+}
+
 #[test]
 fn discovery_is_verified_and_orderly() {
     let f = fixture("discover", None);
     assert_eq!(f.addon.discover(), Disposition::Absent, "nothing yet");
     // A library in the bundle lib with the right digest.
     std::fs::create_dir_all(&f.addon.bundle_lib).expect("bundle lib");
-    let library = f.addon.bundle_lib.join("libtina_dart_compiler.so");
+    let library = f.addon.bundle_lib.join(LIBRARY_FILE_NAME);
     std::fs::write(&library, &f.library).expect("library");
     assert_eq!(f.addon.discover(), Disposition::Ready(library.clone()));
     // Tampered: never Ready, reported stale (replaced, not loaded).
@@ -132,7 +147,7 @@ fn discovery_is_verified_and_orderly() {
     // The bundle lib wins over ~/.tina/lib when both are present.
     std::fs::write(&library, &f.library).expect("restored");
     std::fs::create_dir_all(&f.addon.home_lib).expect("home lib");
-    std::fs::write(f.addon.home_lib.join("libtina_dart_compiler.so"), b"other").expect("home library");
+    std::fs::write(f.addon.home_lib.join(LIBRARY_FILE_NAME), b"other").expect("home library");
     assert_eq!(f.addon.discover(), Disposition::Ready(library));
 }
 
@@ -145,7 +160,10 @@ fn install_downloads_verifies_and_decompresses() {
         .addon
         .install_with(&dir, |url, to| tina_wasm_host::compiler_addon::fetch_blocking(url, to))
         .expect("install");
-    assert_eq!(installed, dir.join("libtina_dart_compiler.so"));
+    assert_eq!(installed, dir.join(LIBRARY_FILE_NAME));
+    // The name is the platform's — what the release publishes for it — not
+    // the first entry of the search list by position (a .so on macOS too).
+    assert_eq!(installed.extension().and_then(|e| e.to_str()), Some(LIBRARY_FILE_EXTENSION));
     assert_eq!(std::fs::read(&installed).expect("installed"), f.library, "decompressed bytes");
     assert_eq!(f.addon.discover(), Disposition::Ready(installed.clone()));
     #[cfg(unix)]
@@ -171,7 +189,7 @@ fn a_digest_mismatch_installs_nothing() {
         .expect_err("must refuse");
     assert!(error.contains("sha256"), "{error}");
     assert!(error.contains("refusing"), "{error}");
-    assert!(!dir.join("libtina_dart_compiler.so").exists(), "no library installed");
+    assert!(!dir.join(LIBRARY_FILE_NAME).exists(), "no library installed");
     assert!(!dir.join(".tina-dartcompiler-install").exists(), "the download was deleted");
     assert_eq!(f.addon.discover(), Disposition::Absent);
 }
@@ -189,7 +207,7 @@ fn a_same_length_digest_mismatch_installs_nothing() {
         .install_with(&dir, |url, to| tina_wasm_host::compiler_addon::fetch_blocking(url, to))
         .expect_err("must refuse");
     assert!(error.contains("sha256") && error.contains("refusing"), "{error}");
-    assert!(!dir.join("libtina_dart_compiler.so").exists());
+    assert!(!dir.join(LIBRARY_FILE_NAME).exists());
 }
 
 #[test]
@@ -288,7 +306,7 @@ fn the_registry_reports_the_addon_and_installs_it_on_request() {
     // The consented install, then the info reflects it.
     let info = registry.install_compiler().expect("install");
     assert!(info.installed && !info.stale);
-    let library = f.addon.install_dir().join("libtina_dart_compiler.so");
+    let library = f.addon.install_dir().join(LIBRARY_FILE_NAME);
     assert_eq!(f.addon.discover(), Disposition::Ready(library.clone()));
     // A stale library (tina updated) is reported as such and replaced by
     // install_compiler without changing the fact that it is installed.
