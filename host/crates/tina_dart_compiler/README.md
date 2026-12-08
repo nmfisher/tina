@@ -93,16 +93,18 @@ toolchain:
 ```
 TINA_DART_EMBEDDER_BUNDLE=<bundle> CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=<bundle MANIFEST toolchain_cxx> \
   cargo build --release            # → libtina_dart_compiler.so (linux-x64)
-TINA_DART_EMBEDDER_BUNDLE=<bundle> cargo build --release   # macOS: the system c++ links
+TINA_DART_EMBEDDER_BUNDLE=<bundle> cargo build --release   # macOS: rustc's cc driver, the SDK clang compiles the shim
 ```
 
 `build.rs` has no dependencies: it compiles the shim with the bundle's
-compiler and sysroot (the archives are libc++; a system g++ cannot link
-them), archives it FIRST on the link line (`libtina_dart_shim.a`, so the
-Dart archives resolve its references), then names the Dart archives, the
-C++ runtime statically (`libc++.a` + `libunwind.a` from the bundle on
-Linux; `-lc++` on macOS), the manifest's `consumer_link_flags`, and — Linux —
-the sysroot with `-Wl,--exclude-libs` for the C++ runtime. rustc asks for
+compiler, sysroot and target flags (the archives are the SDK clang's
+libc++, `std::__2`; a system g++ cannot link them, and on macOS Apple's
+`c++` is the other ABI, `std::__1`), archives it FIRST on the link line
+(`libtina_dart_shim.a`, so the Dart archives resolve its references), then
+names the Dart archives, the C++ runtime statically (`libc++.a` from the
+bundle on both targets, `libunwind.a` too on Linux; `-nostdlib++` so the
+driver adds no stdlib of its own), the manifest's `consumer_link_flags`,
+and — Linux — the sysroot with `-Wl,--exclude-libs` for the C++ runtime. rustc asks for
 `-lgcc_s` (its std's unwinding glue) and the SDK sysroot has no libgcc: the
 toolchain's LLVM libunwind answers to that name from the shim dir (the
 unwinder the Dart runtime links itself; with `panic = "abort"` nothing in the
@@ -124,4 +126,4 @@ on the `dart-embedder-<tag>` release; the host downloads exactly that file,
 verifies its sha256 against the digest baked at host build time
 (`<name>.bake.env` lists the four values — tag, URL, sha256 of the .gz, its
 size — see `host/src/compiler_addon.rs`), decompresses, and verifies nothing
-else before `dlopen`. macOS is written per spec and not built here.
+else before `dlopen`. macOS is written per spec and not built here (its first CI run failed at the bundle smoke's link on the two-libc++ ABI point above; fixed, not yet re-run).

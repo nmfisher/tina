@@ -44,8 +44,10 @@ libtina_dart_compiler-deps-3.14.0-linux-x64/
   lib/libdart_aot_embedder_third_party.a   the third_party objects dartaotruntime
                                            links: boringssl, icu, zlib, perfetto,
                                            double-conversion
-  lib/libc++.a                             Linux only: the SDK toolchain's libc++
-                                           (libc++abi merged into it), verbatim
+  lib/libc++.a                             the SDK toolchain's own libc++ (the ABI
+                                           the archives were compiled against,
+                                           `std::__2`; libc++abi merged in), verbatim
+                                           — on both targets, see "Linking it"
   lib/libunwind.a                          Linux only: the unwinder libc++abi calls,
                                            which the reference runtime links statically
   include/**                               runtime/include as the SDK ships it
@@ -76,9 +78,10 @@ that).
 ## Linking it (what the MANIFEST spells out)
 
 Order: `libdart_aot_embedder.a`, `libdart_aot_embedder_third_party.a`,
-then on Linux `libc++.a` and `libunwind.a` by path, then
-`consumer_link_flags` (`-ldl -lpthread -lm` on linux-x64; frameworks,
-`-lobjc`, `-lc++` on macOS). Two bindings decisions shape the Linux side:
+then `libc++.a` by path (and on Linux `libunwind.a`), with `-nostdlib++`
+so the driver adds no stdlib of its own, then `consumer_link_flags`
+(`-ldl -lpthread -lm` on linux-x64; `-ldl -lpthread -lobjc` and the
+frameworks on macOS). Two bindings decisions shape the Linux side:
 
 - **Static, hidden libc++.** The objects are libc++ (`std::__2`): the SDK's
   Fuchsia clang defaults to it and links it statically from its own lib dir,
@@ -109,6 +112,20 @@ then on Linux `libc++.a` and `libunwind.a` by path, then
   so PR 3 fetches exactly it without an SDK checkout. The alternative is
   linking inside the `dart:3.12` Debian image the release build uses —
   never on the Ubuntu runner's glibc.
+
+macOS is the same decision with one file. The archives are compiled by the
+same Fuchsia clang against its own libc++ (`std::__2`, with `[abi:…]`
+tags); Apple's `/usr/lib/libc++.dylib` is `std::__1` and exports none of
+it — linking the smoke with Apple's `c++` and `-lc++` left every
+`std::__2` symbol undefined (PR #112's first macOS run to reach the smoke
+link, 2026-12-08). The reference `dartaotruntime_product` takes the
+toolchain's `buildtools/mac-arm64/clang/lib/libc++.a` by path under
+`-nostdlib++`, so the bundle ships that file and the recipe repeats it
+(`-isysroot <macOS SDK>`, `-nostdlib++`, then `lib/libc++.a`); the unwinder
+is libSystem's there, so no `libunwind.a`. For the same reason the smoke
+and the crate compile their own C++ with the SDK clang, not Apple's
+(`toolchain_cxx`, `toolchain_sysroot`, `toolchain_target_flags` in the
+MANIFEST): the shim's `std::string`s must be the archives' libc++ too.
 
 In Cargo terms: `rustc-link-search=native=<bundle>/lib`,
 `rustc-link-lib=static=dart_aot_embedder`,
@@ -232,9 +249,10 @@ script does not pretend to trim them.
 ## Smoke (`smoke_dart_embedder.sh`, run at the end of every build)
 
 1. `dart compile aot-snapshot` of `smoke/hello.dart` under the official SDK.
-2. Compile the smoke C++ (the SDK clang++ on Linux, the system c++ on macOS)
-   and link with the recipe above; run `greet()` (string returned through
-   the API) and `main()` (through `dart:io`'s `print`, i.e. the bin natives).
+2. Compile the smoke C++ (the SDK clang++ on both targets, `CC`/`CXX` to
+   override) and link with the recipe above; run `greet()` (string returned
+   through the API) and `main()` (through `dart:io`'s `print`, i.e. the bin
+   natives).
    The embedder sequence is `smoke/embedder.h` (above).
 3. Run the bundle's own `dart2wasm_product.snapshot --help` through the
    step-2 executable: usage on stdout, exit 64, exactly like `dartaotruntime`.
@@ -279,21 +297,31 @@ release-mode fix was in that tree) got through the SDK build (1086 steps,
 71 s on 5 cores) and the banner check, and `assemble_bundle.sh` then refused
 the bundle on a grep portability bug — `-fPIC`, `-DPRODUCT` and `-DNDEBUG`
 were on the objects and the check read `-fvisibility=hidden -O2` (see the
-macOS notes). Fixed; the smoke, the crate build and its tests have still
-not run on macOS.
+macOS notes). Fixed. The second run (after an 11-minute queue for a runner;
+the job before it was cancelled by GitHub after 15 minutes without ever
+being acquired by a hosted macOS runner — "capacity constraints") assembled
+the bundle with the awk fix (401 Dart + 714 third_party objects) and failed
+at the smoke's link: Apple's `-lc++` is `std::__1`, the archives are
+`std::__2` (see "Linking it"). The recipe now ships the toolchain's
+`libc++.a` and links it the reference way; the smoke, the crate build and
+its tests have still not run green on macOS.
 
 ## macOS notes (macos-arm64: written from the linux-x64 path, not built here)
 
 - Native only: an Apple-silicon runner (`macos-latest`), `--arch=arm64`, out
   root `xcodebuild/ProductARM64` (the SDK's `BUILD_ROOT` for macOS).
 - Toolchain: `buildtools/mac-arm64/clang` (the DEPS also pulls `mac-x64`
-  clang on every Mac; unused, ~2 GB). The sysroot logic is Linux-only; the
-  host SDK is used instead, so the smoke and the recipe use the system
-  `cc`/`c++` and the system libc++ (`-lc++`): nothing C++ is shipped.
-- Link flags the manifest carries: `-framework CoreFoundation -framework
-  Security -framework Foundation -framework CoreServices -lobjc -lc++` (from
-  `common_embedder_dart_io`), plus whatever `-Wl,-U,…` undefined-symbol
-  allowances the reference link uses.
+  clang on every Mac; unused, ~2 GB). The macOS SDK path comes from the
+  compile line's `-isysroot` (gn's `mac_sdk.gni`, relative to the out dir;
+  `toolchain_sysroot` in the MANIFEST, absolute) and the deployment /
+  target flags from the same line (`toolchain_target_flags`); the smoke,
+  the recipe and the crate compile with the SDK clang against them, and
+  link the toolchain's `libc++.a` (shipped, see "Linking it") — never
+  Apple's `c++`/`-lc++`, which is the other libc++ ABI.
+- Link flags the manifest carries: `-ldl -lpthread -lobjc -framework
+  Security -framework CoreFoundation -framework Foundation -framework
+  CoreServices` (from `common_embedder_dart_io`), plus whatever
+  `-Wl,-U,…` undefined-symbol allowances the reference link uses.
 - Object file names are Mach-O; the `nm` symbol checks accept the leading
   underscore and run the two C++ signatures through `c++filt` (Xcode CLT
   ships it); `ar rcs` is Apple's `ar`; the export list is

@@ -13,10 +13,14 @@
 #   lib/libdart_aot_embedder_third_party.a  the third_party objects dartaotruntime
 #                                           links (boringssl, icu, zlib, perfetto,
 #                                           double-conversion)
-#   lib/libc++.a, lib/libunwind.a          Linux only: the toolchain's libc++
-#                                           (libc++abi merged in) and unwinder,
-#                                           linked statically and hidden so the
-#                                           cdylib needs no libc++.so.1
+#   lib/libc++.a, lib/libunwind.a          Linux: the toolchain's libc++ (libc++abi
+#                                           merged in) and unwinder, linked
+#                                           statically and hidden so the cdylib
+#                                           needs no libc++.so.1
+#   lib/libc++.a                           macOS: the same toolchain libc++ (the
+#                                           archives are std::__2; Apple's
+#                                           /usr/lib/libc++.dylib is std::__1 and
+#                                           cannot resolve them)
 #   include/**                              runtime/include (dart_api.h, dart_native_api.h,
 #                                           dart_tools_api.h, dart_embedder_api.h,
 #                                           dart_api_dl.*, bin/dart_io_api.h, ...)
@@ -103,6 +107,16 @@ CXX_REL="$(printf '%s\n' "$CXX_LINE" | awk '{print $1}')"
 CXX="$( cd "$(dirname "$CXX_REL")" && pwd -P )/$(basename "$CXX_REL")"
 LLVM_STRIP="$(dirname "$CXX")/llvm-strip"
 [ -x "$LLVM_STRIP" ] || LLVM_STRIP=""
+# The SDK's own -isysroot and target flags, for the macOS consumers (the
+# compile line names the macOS SDK relative to the out dir); Linux takes its
+# sysroot from buildtools below. Consumers compile with the same clang
+# against the same headers as the archives.
+ISYSROOT="$(printf '%s\n' "$CXX_LINE" | tr ' ' '\n' | awk '$0 == "-isysroot" { getline; print; exit }')"
+case "$ISYSROOT" in
+  /*) ;;
+  ?*) ISYSROOT="$( cd "$SDK/$OUT_DIR/$(dirname "$ISYSROOT")" 2>/dev/null && pwd -P )/$(basename "$ISYSROOT")" ;;
+esac
+TARGET_FLAGS="$(printf '%s\n' "$CXX_LINE" | tr ' ' '\n' | awk '/^--target=/ || /^-mmacosx-version-min=/ { printf "%s ", $0 }' | sed 's/ $//')"
 if [ -n "$LLVM_STRIP" ]; then
   STRIP_NOTE="debug line info removed with $(basename "$LLVM_STRIP") --strip-debug; symbol tables kept"
 else
@@ -151,8 +165,12 @@ CONSUMER_FLAGS="$(printf '%s\n' "$LINK_CMD" | tr ' ' '\n' | awk '
 # libunwind.a, the unwinder libc++abi's exception paths call and the reference
 # link takes statically in place of libgcc_s. Consumers link them by path
 # after the two archives and hide them with -Wl,--exclude-libs (or a version
-# script with `local: *`, which a Rust cdylib already is). macOS has libc++
-# as its system runtime, so nothing is shipped and -lc++ is the flag.
+# script with `local: *`, which a Rust cdylib already is). macOS is the same
+# story with one file: the reference link passes -nostdlib++ and the
+# toolchain's own lib/libc++.a by path (buildtools/mac-arm64/clang/lib, the
+# archives' std::__2 — Apple's /usr/lib/libc++.dylib is std::__1 and leaves
+# every std::__2 symbol undefined, which is how the first macOS CI run failed
+# at the smoke link); the unwinder is libSystem's there, so no libunwind.a.
 STDLIB_NOTE=""
 if [ "$TARGET" = linux-x64 ]; then
   CLANG_LIB="$(dirname "$CXX")/../lib/x86_64-unknown-linux-gnu"
@@ -169,9 +187,21 @@ if [ "$TARGET" = linux-x64 ]; then
   STDLIB_NOTE="libc++, static and hidden: link lib/libc++.a (the SDK toolchain's own, copied verbatim; libc++abi is merged into it) then lib/libunwind.a (the unwinder libc++abi calls) after the two archives, with -Wl,--exclude-libs=libc++.a --exclude-libs=libunwind.a — or a version script with local: *; no libc++.so.1 / libstdc++.so.6 dependency, as the reference runtime"
   RECIPE="$CXX --sysroot=$SDK/buildtools/sysroot/linux -nostdlib++ -static-libgcc -o <out> <objs> <bundle>/lib/libdart_aot_embedder.a <bundle>/lib/libdart_aot_embedder_third_party.a <bundle>/lib/libc++.a <bundle>/lib/libunwind.a -ldl -lpthread -lm -Wl,--exclude-libs=libc++.a -Wl,--exclude-libs=libunwind.a"
 elif [ "$TARGET" = macos-arm64 ]; then
-  CONSUMER_FLAGS="$CONSUMER_FLAGS -lc++"
-  STDLIB_NOTE="libc++, the system runtime (-lc++)"
-  RECIPE="$CXX -o <out> <objs> <bundle>/lib/libdart_aot_embedder.a <bundle>/lib/libdart_aot_embedder_third_party.a $CONSUMER_FLAGS"
+  # Where the reference link takes it: `clang/bin/../lib/libc++.a`.
+  CLANG_LIB="$(dirname "$CXX")/../lib"
+  [ -f "$CLANG_LIB/libc++.a" ] ||
+    { echo "assemble_bundle: $CLANG_LIB/libc++.a missing — the toolchain's libc++ location moved" >&2; exit 1; }
+  nm "$CLANG_LIB/libc++.a" 2>/dev/null | grep -Eq ' T _?__cxa_throw$' ||
+    { echo "assemble_bundle: $CLANG_LIB/libc++.a does not define __cxa_throw — libc++abi is no longer merged into it; ship libc++abi.a too" >&2; exit 1; }
+  # The archives' ABI namespace: Apple's libc++ would not do (see above).
+  nm "$CLANG_LIB/libc++.a" 2>/dev/null | grep -Eq '__ZNSt3__2' ||
+    { echo "assemble_bundle: $CLANG_LIB/libc++.a is not the std::__2 libc++ the archives were compiled against" >&2; exit 1; }
+  [ -n "$ISYSROOT" ] && [ -d "$ISYSROOT" ] ||
+    { echo "assemble_bundle: no macOS SDK (-isysroot) on the compile line: '$ISYSROOT'" >&2; exit 1; }
+  mkdir -p "$BUNDLE/lib"
+  cp "$CLANG_LIB/libc++.a" "$BUNDLE/lib/libc++.a"
+  STDLIB_NOTE="libc++, static: lib/libc++.a is the SDK toolchain's own (std::__2, the ABI the archives were compiled against; libc++abi is merged into it), linked by path with -nostdlib++ so the driver adds no system libc++ (Apple's is std::__1); the unwinder is libSystem's"
+  RECIPE="$CXX -isysroot $ISYSROOT $TARGET_FLAGS -nostdlib++ -o <out> <objs> <bundle>/lib/libdart_aot_embedder.a <bundle>/lib/libdart_aot_embedder_third_party.a <bundle>/lib/libc++.a $CONSUMER_FLAGS"
 fi
 
 # --- archives -----------------------------------------------------------------
@@ -260,7 +290,8 @@ BUNDLE_NAME="$(basename "$BUNDLE")"
   echo "object_flags=$OBJECT_FLAGS ($STRIP_NOTE)"
   echo "stdlib=$STDLIB_NOTE"
   echo "# The consumer link the smoke runs (build-machine paths; libtina_dart_compiler"
-  echo "# copies the shape — SDK clang + sysroot on Linux, system clang on macOS):"
+  echo "# copies the shape — the SDK clang on both targets, with the Debian sysroot on"
+  echo "# Linux and the macOS SDK (-isysroot) on macOS):"
   echo "toolchain_cc=$(dirname "$CXX")/clang"
   echo "toolchain_cxx=$CXX"
   echo "consumer_link_recipe=$RECIPE"
@@ -270,6 +301,12 @@ BUNDLE_NAME="$(basename "$BUNDLE")"
     echo "# The reference runtime was linked against that sysroot; a consumer linking"
     echo "# with a system linker inherits THAT glibc's floor instead (Ubuntu 24.04: 2.38)."
     echo "reference_runtime_glibc=$("$(dirname "$CXX")/llvm-objdump" -T "./$RUNTIME_TARGET" | grep -o 'GLIBC_[0-9.]*' | sort -t. -k2,2n -u | tail -1)"
+  elif [ "$TARGET" = macos-arm64 ]; then
+    # The macOS SDK the compile line names (-isysroot), absolute; and the
+    # target / deployment-target flags the archives carry, so a consumer's
+    # objects match them.
+    echo "toolchain_sysroot=$ISYSROOT"
+    echo "toolchain_target_flags=$TARGET_FLAGS"
   fi
   echo "# Link the two archives in this order, then these flags (what $RUNTIME_TARGET's"
   echo "# own link used, minus its executable-only flags; see stdlib= for libc++):"

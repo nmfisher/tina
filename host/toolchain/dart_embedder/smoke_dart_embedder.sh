@@ -23,17 +23,19 @@
 # the runner's (Ubuntu 24.04 would make it 2.38), and depend on no libc++.so.1
 # or libstdc++.so.6. The shared object must keep that floor, export only
 # tina_smoke_greet (a version script, as a Rust cdylib's does — no Dart_* or
-# std::__2 symbol may leak) and name no C++ runtime in DT_NEEDED. macOS uses
-# the system clang and libc++ (-lc++).
+# std::__2 symbol may leak) and name no C++ runtime in DT_NEEDED. macOS links
+# the same way — the SDK's clang against the macOS SDK, the toolchain's
+# libc++.a by path, -nostdlib++ — because Apple's libc++ is std::__1 and
+# leaves the archives' std::__2 symbols undefined.
 #
+# env:   CC, CXX override the compilers (both targets default to the SDK
+#        toolchain in the bundle's MANIFEST).
 # The smoke's embedder code (smoke/embedder.h) is the sequence
 # dartaotruntime's main_impl.cc runs on the public API — dart::embedder::InitOnce,
 # Dart_Initialize, Dart_CreateIsolateGroup, DartUtils::SetupCoreLibraries,
 # _startMainIsolate + the message loop — the same one PR 3's add-on uses.
 #
 # usage: smoke_dart_embedder.sh <bundle-dir> <official-dart-sdk> <work-dir> <target>
-# env:   CC, CXX override the compilers (macOS defaults cc/c++; Linux takes the
-#        SDK toolchain from the bundle's MANIFEST).
 set -eu
 BUNDLE="$1"
 DART_SDK="$2"
@@ -74,12 +76,20 @@ case "$TARGET" in
     OBJDUMP="$(dirname "$TCXX")/llvm-objdump"
     ;;
   macos-arm64)
-    TCC="${CC:-cc}"
-    TCXX="${CXX:-c++}"
-    CFLAGS=""
-    CXXFLAGS="-std=c++17"
-    LFLAGS=""
-    STDLIB=""
+    # The SDK's own clang against the macOS SDK it compiled the archives
+    # with, and the toolchain's libc++ by path with -nostdlib++: Apple's
+    # c++ is a different libc++ ABI (std::__1) and cannot resolve the
+    # archives' std::__2 — the first macOS CI run failed exactly there.
+    TCC="${CC:-$(manifest toolchain_cc)}"
+    TCXX="${CXX:-$(manifest toolchain_cxx)}"
+    SYSROOT="$(manifest toolchain_sysroot)"
+    TARGET_FLAGS="$(manifest toolchain_target_flags)"
+    [ -x "$TCC" ] && [ -x "$TCXX" ] && [ -d "$SYSROOT" ] ||
+      fail "the SDK toolchain paths in MANIFEST are not valid here; set CC/CXX for a system-compiler smoke"
+    CFLAGS="-isysroot=$SYSROOT $TARGET_FLAGS"
+    CXXFLAGS="-isysroot=$SYSROOT $TARGET_FLAGS -std=c++17 -fno-exceptions -fno-rtti"
+    LFLAGS="-isysroot=$SYSROOT -nostdlib++"
+    STDLIB="$BUNDLE/lib/libc++.a"
     HIDE=""
     SO_FLAGS="-dynamiclib"
     SONAME="libsmoke.dylib"

@@ -4,14 +4,18 @@
 //! and PR 2's rulings prescribe:
 //!
 //! - the C++ shim is compiled by the SAME compiler as the archives (the
-//!   manifest's `toolchain_cxx`; system `c++` on macOS) against the SDK
-//!   sysroot, so the C++ ABI (libc++) matches, and archived FIRST on the
-//!   link line so the Dart archives resolve its references;
-//! - the Dart archives, then the C++ runtime statically and hidden
-//!   (`libc++.a` + `libunwind.a` from the bundle on Linux; the system
-//!   `-lc++` on macOS): no libc++.so.1 dependency, no exported C++ symbols
-//!   (rustc's cdylib export list already limits exports to the two
-//!   `#[no_mangle]` functions; `--exclude-libs` is the belt);
+//!   manifest's `toolchain_cxx`) against the SDK's sysroot (the Debian one on
+//!   Linux, the macOS SDK on macOS) and target flags, so the C++ ABI
+//!   (libc++) matches, and archived FIRST on the link line so the Dart
+//!   archives resolve its references;
+//! - the Dart archives, then the toolchain's libc++ statically (`libc++.a`
+//!   from the bundle on both targets, `libunwind.a` too on Linux): the
+//!   archives are compiled against the SDK clang's libc++ (std::__2), and
+//!   on macOS Apple's `-lc++` is std::__1 and leaves every such symbol
+//!   undefined — so the driver adds no stdlib of its own (`-nostdlib++`).
+//!   No libc++.so.1 / libc++.dylib dependency from the bundle, no exported
+//!   C++ symbols (rustc's cdylib export list already limits exports to the
+//!   two `#[no_mangle]` functions; `--exclude-libs` is the belt on Linux);
 //! - on Linux, the link runs against the SDK's Debian sysroot with the
 //!   SDK clang++ as the linker driver (`CARGO_TARGET_<triple>_LINKER`, set by
 //!   the build script): the GLIBC floor is the reference runtime's (2.18),
@@ -62,15 +66,15 @@ fn main() {
     assert!(linux || macos, "unknown bundle target {target}");
     let toolchain_cxx = manifest_field(&manifest, "toolchain_cxx");
     let sysroot = manifest_field(&manifest, "toolchain_sysroot");
+    // The target / deployment flags the archives carry (macOS: --target and
+    // -mmacosx-version-min; empty on Linux, where the sysroot config covers it).
+    let target_flags = manifest_field(&manifest, "toolchain_target_flags").unwrap_or_default();
 
-    // The shim's compiler: the archives' own on Linux (libc++ headers and
-    // ABI match). On macOS the system clang++ (`c++`), the compiler the
-    // bundle's smoke compiles its embedder with and rustc's `cc` link driver
-    // wraps — the manifest's toolchain_cxx there is the SDK's bundled clang,
-    // which the SDK itself only runs with an explicit -isysroot.
+    // The shim's compiler: the archives' own on both targets (libc++ headers
+    // and ABI match — on macOS Apple's c++ is a different libc++ ABI).
     let cxx = env::var("TINA_DART_COMPILER_CXX")
         .ok()
-        .or(if linux { toolchain_cxx.clone() } else { None })
+        .or(toolchain_cxx.clone())
         .unwrap_or_else(|| "c++".to_owned());
     let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
@@ -80,6 +84,7 @@ fn main() {
     let mut compile = Command::new(&cxx);
     compile
         .args(["-std=c++17", "-O2", "-fPIC", "-fvisibility=hidden", "-fno-exceptions", "-fno-rtti"])
+        .args(target_flags.split_whitespace())
         .arg("-I")
         .arg(format!("{bundle}"))
         .arg("-I")
@@ -113,7 +118,12 @@ fn main() {
         println!("cargo:rustc-link-lib=static=c++");
         println!("cargo:rustc-link-lib=static=unwind");
     } else {
-        println!("cargo:rustc-link-lib=dylib=c++");
+        // The toolchain's libc++.a from the bundle, as the reference link
+        // takes it: -nostdlib++, then the archive by path. Apple's libc++ is
+        // std::__1 and cannot resolve the archives' std::__2 symbols (the
+        // first macOS CI run failed on exactly that, at the smoke's link).
+        println!("cargo:rustc-link-lib=static=c++");
+        println!("cargo:rustc-link-arg=-nostdlib++");
     }
     // consumer_link_flags: `-l…` libraries and `-framework X` pairs, in order
     // (adjacent tokens stay adjacent).
