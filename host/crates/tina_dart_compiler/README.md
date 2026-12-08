@@ -73,7 +73,16 @@ silently letting `exit()` kill the process.
 `tests/c_abi.rs` runs the Dart VM inside the test binary, so an `exit()`
 that reached the process would take the test runner down: `--help` through
 the shim's raw-argument entry (`package:args` exits 64) must come back as
-`dart2wasm called exit(64)` with the library still usable afterwards.
+`dart2wasm called exit(64)` with the library still usable afterwards. That
+`--help` output (the usage, then `exit(64)`) is the test's expected text —
+in a CI log it is not a rejected argument list. A real rejection prints
+`Argument Error: FormatException: Could not find an option named "…"` first.
+
+`tests/argv_contract.rs` reads the shim's argument vector and PR 1's
+`run("dart2wasm", …)` in `host/src/compile_service.rs` and compares each
+against the twelve-argument contract, flag for flag and in order: the two
+lists are written in two languages by design, and a drift on either side is
+a change dart2wasm reports only as its usage.
 
 ## Building
 
@@ -104,7 +113,8 @@ Built linux-x64 from the 3.14.0 bundle: 40.9 MB (`cargo` release, symbols
 kept), 14.2 MB gzipped; exports exactly the two functions; `DT_NEEDED` is
 `librt libpthread libm libdl libc ld-linux` — no `libc++.so.1`, no
 `libstdc++`, no `libgcc_s`; GLIBC floor 2.18 (the SDK sysroot's, PR 2
-ruling 4). `cargo test` runs 7 tests in ~2 s.
+ruling 4). `cargo test` runs 8 tests (7 through the VM in `c_abi`, plus
+the argument-contract check) in ~3 s with `--test-threads=1`.
 
 ## What ships where
 
