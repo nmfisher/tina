@@ -235,8 +235,13 @@ enabled = ["tina/persistence", "tina/session-controls", "tina/goals"]
       child.stdin.writeln('piped goal');
       await child.stdin.close();
       expect(
-        // This source subprocess includes native asset compilation at startup.
-        await child.exitCode.timeout(const Duration(minutes: 2)),
+        // This source subprocess includes native asset compilation at
+        // startup: about 60 s cold on an idle 4-core host (14 s warm), and
+        // over two minutes on a shared CI runner under `dart test -j 4`
+        // (PR #112's run 48088470548 timed out at exactly 2:00 here, on a
+        // Dart tree identical to the previous green run). Five minutes
+        // bounds the cold case under load; the warm case is unchanged.
+        await child.exitCode.timeout(const Duration(minutes: 5)),
         0,
         reason: await errors,
       );
@@ -279,7 +284,7 @@ enabled = ["tina/persistence", "tina/session-controls", "tina/goals"]
       }
     },
     // Leave room around the source child's startup deadline on shared CI hosts.
-    timeout: const Timeout(Duration(minutes: 3)),
+    timeout: const Timeout(Duration(minutes: 6)),
   );
   test(
     'headless goals wait for verdicts and honor explicit turn bounds',
