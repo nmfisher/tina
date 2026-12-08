@@ -133,11 +133,24 @@ grep -q "Usage: dart2wasm" "$WORK/dart2wasm.out" || fail "dart2wasm --help print
 # dart:io under --standalone — which is how the first bundle shipped the
 # wrong dill), and dart2wasm's `exitCode = 0` path leaves the output behind.
 echo "=== dart2wasm --standalone through the archive, with the bundle's platform dill, on hello.dart"
+set +e
 "$WORK/dart_aot_embedder_smoke" "$BUNDLE/dart2wasm/dart2wasm_product.snapshot" \
   --platform "$BUNDLE/dart2wasm/dart2wasm_standalone_platform.dill" --standalone \
   --enable-experimental-wasm-interop --no-minify --no-strip-wasm -O0 \
-  "$HERE/smoke/hello.dart" "$WORK/hello.core.wasm" > "$WORK/dart2wasm-compile.out" 2>&1 ||
-  { cat "$WORK/dart2wasm-compile.out"; fail "dart2wasm --standalone through the archive did not compile hello.dart (exit $?)"; }
+  "$HERE/smoke/hello.dart" "$WORK/hello.core.wasm" > "$WORK/dart2wasm-compile.out" 2>&1
+rc=$?
+set -e
+if [ "$rc" -ne 0 ] || [ ! -s "$WORK/hello.core.wasm" ]; then
+  cat "$WORK/dart2wasm-compile.out"
+  # The exit status is the executable's own (reading $? after cat reported 0
+  # for a process that had died). 128+n is a death by signal n: the
+  # --mode=product runtime ends here with 139 (SIGSEGV) and prints nothing —
+  # rejected flags would print the usage and exit 64 instead.
+  if [ "$rc" -ge 128 ]; then
+    fail "dart2wasm --standalone through the archive died on signal $((rc - 128)) (no compile, no usage); a runtime problem, not a flag problem"
+  fi
+  fail "dart2wasm --standalone through the archive did not compile hello.dart (exit $rc)"
+fi
 [ -s "$WORK/hello.core.wasm" ] || fail "dart2wasm --standalone wrote no module"
 [ "$(head -c 4 "$WORK/hello.core.wasm" | od -An -tx1 | tr -d ' \n')" = "0061736d" ] ||
   fail "the module has no wasm header (\0asm)"
