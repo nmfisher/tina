@@ -357,11 +357,42 @@ impl MultiPluginRegistry {
         Ok(self.compiler_install_info())
     }
 
+    /// Whether the standard compile path has a toolchain that is not the
+    /// add-on: a dev SDK (`dart_sdk`, the dev flags) or a library the
+    /// runner named for it (`--plugin-compile-lib`). The template config
+    /// is what tells: a library the registry itself resolved from the
+    /// add-on on disk lives in the service's config, not the template's,
+    /// and that add-on's state is still what `installed`/`stale` report.
+    fn standard_path_has_non_addon_toolchain(&self) -> bool {
+        let Some(config) = self.compile_config.as_ref() else {
+            return false;
+        };
+        !Self::uses_addon(config) || config.compiler_library.is_some()
+    }
+
     /// The WIT `compiler-install-info` function: what is on disk and
     /// what `install-compiler` would download. Cheap (a file digest),
     /// never installs.
+    ///
+    /// `installed` means "the standard compile path has its toolchain".
+    /// A host with a dev SDK or a named library has one without the add-on,
+    /// and reports `installed: true` whatever the add-on's state: the
+    /// engine reads "no toolchain" off `installed == false` after a
+    /// failed compile, and a genuine failure on such a host (a Dart
+    /// syntax error) must not read as that — the download it would offer
+    /// could not help. Only the add-on path reports the add-on's state.
     pub fn compiler_install_info(&self) -> CompilerInstallInfo {
         let addon = self.addon.lock().expect("addon mutex").clone();
+        if self.standard_path_has_non_addon_toolchain() {
+            let expectation = addon.as_ref().map(|addon| &addon.expectation);
+            return CompilerInstallInfo {
+                installed: true,
+                stale: false,
+                tag: expectation.map(|e| e.tag.clone()).unwrap_or_default(),
+                size_bytes: expectation.map(|e| e.size).unwrap_or(0),
+                url: expectation.map(|e| e.url.clone()).unwrap_or_default(),
+            };
+        }
         let Some(addon) = addon else {
             return CompilerInstallInfo {
                 installed: false,

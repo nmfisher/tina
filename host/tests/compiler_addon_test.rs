@@ -349,6 +349,52 @@ fn the_registry_reports_the_addon_and_installs_it_on_request() {
     assert_eq!(std::fs::read(&library).expect("replaced"), f.library);
 }
 
+/// Review blocker 4: after a `failed` compile the engine reads "no
+/// toolchain" off `compiler-install-info` (`installed == false`). A host
+/// with a dev SDK, or with a library named by `--plugin-compile-lib`, has a
+/// toolchain without the add-on and must say so: a Dart syntax error on
+/// such a host used to read as "download the add-on".
+#[test]
+fn a_dev_toolchain_host_reports_the_toolchain_it_has() {
+    let f = fixture("devtoolchain", None);
+    let root = f.addon.bundle_lib.parent().expect("root").to_path_buf();
+    let config = |dart_sdk: &str, library: Option<&str>| {
+        tina_wasm_host::compile_service::CompileServiceConfig {
+            work_root: root.join("work"),
+            dart_sdk: PathBuf::from(dart_sdk),
+            compiler_library: library.map(PathBuf::from),
+            ..Default::default()
+        }
+    };
+    // A dev SDK: the standard path is PR 1's; the add-on's state is not
+    // the toolchain's. What is baked is still reported.
+    let registry = MultiPluginRegistry::new(root.join("c1.json"), Some(config("/opt/dart-sdk", None)))
+        .with_addon(f.addon.clone());
+    let info = registry.compiler_install_info();
+    assert!(info.installed && !info.stale);
+    assert_eq!(info.url, f.addon.expectation.url);
+    assert_eq!(info.tag, "3.14.0");
+    // A named library (--plugin-compile-lib): likewise.
+    let registry = MultiPluginRegistry::new(
+        root.join("c2.json"),
+        Some(config("", Some("/dev/libtina_dart_compiler.so"))),
+    )
+    .with_addon(f.addon.clone());
+    assert!(registry.compiler_install_info().installed);
+    // The add-on path with nothing on disk: not installed, and the URL to
+    // fetch — the one case the download ask is for.
+    let registry =
+        MultiPluginRegistry::new(root.join("c3.json"), Some(config("", None))).with_addon(f.addon.clone());
+    let info = registry.compiler_install_info();
+    assert!(!info.installed && !info.stale);
+    assert_eq!(info.url, f.addon.expectation.url);
+    // An unbaked build on the add-on path: nothing installed and nothing
+    // to fetch — the engine must not offer a download.
+    let registry = MultiPluginRegistry::new(root.join("c4.json"), Some(config("", None)));
+    let info = registry.compiler_install_info();
+    assert!(!info.installed && info.url.is_empty());
+}
+
 /// The real binary's early dispatches, on an unbaked dev build: the
 /// install subcommand says there is nothing to install (no digest baked
 /// in) and exits 1; the compile child's protocol rejects bad arguments

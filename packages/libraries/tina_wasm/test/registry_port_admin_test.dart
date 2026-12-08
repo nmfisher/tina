@@ -485,6 +485,41 @@ void main() {
     expect(contents.single, isNot(contains('Dart compiler add-on')));
   });
 
+  test('an unbaked host with nothing to download is a plain failure, not '
+      'the download ask', () async {
+    // installed == false and no url: no add-on is baked into this build
+    // and none is installed, so there is nothing `install-compiler` could
+    // fetch — the failure is reported as it stands (PR #112 review).
+    final port = _FakeRegistryPort()..failCompileWith = 'failed';
+    port.installInfo = const RegistryCompilerInstallInfo(
+      installed: false,
+      stale: false,
+      tag: '',
+      sizeBytes: 0,
+      url: '',
+    );
+    final asks = <String>[];
+    final admin = WasmPluginAdminPlugin(
+      manager: PluginManager(bridge: _RecordingBridge()),
+      terminal: _CaptureTerminal(),
+      registry: port,
+      consentPrompt: (build) async {
+        asks.add(build.consentQuestion ?? 'build ask');
+        return true;
+      },
+    );
+    final contents = await runToolCall(
+      admin,
+      WasmPluginAdminPlugin.pluginBuildTool,
+      {'source_dir': '/workspaces/greet-plugin'},
+    );
+    expect(port.installs, 0);
+    expect(port.compiles, hasLength(1));
+    expect(asks, isEmpty);
+    expect(contents.single, contains('failed'));
+    expect(contents.single, isNot(contains('Dart compiler add-on')));
+  });
+
   test('declining the custom-world ask is a clean failure', () async {
     final port = _FakeRegistryPort()..failCompileAsCustomWorld = true;
     final admin = WasmPluginAdminPlugin(

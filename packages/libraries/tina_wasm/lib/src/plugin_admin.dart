@@ -310,8 +310,12 @@ final class WasmPluginAdminPlugin extends AgentPlugin {
         // A failed compile with no compiler add-on installed is the
         // "no toolchain" case: the host says so on its stderr, and the
         // cheap info call tells it apart from a real compile failure.
+        // A host with a dev SDK or a named library reports `installed`
+        // whatever the add-on's state, so a genuine failure there (a Dart
+        // syntax error) is only a failure; and with nothing to fetch (an
+        // unbaked build: no url) there is no download to offer either.
         final info = await registry.compilerInstallInfo();
-        if (!info.installed || info.stale) {
+        if ((!info.installed || info.stale) && info.url.isNotEmpty) {
           throw PluginCompilerInstallRequired(
             'the Dart compiler add-on is not installed',
             info: CompilerInstallInfo(
