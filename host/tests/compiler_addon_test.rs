@@ -337,3 +337,30 @@ fn the_binary_dispatches_the_two_flags_before_boot() {
     assert_eq!(bad.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&bad.stderr).contains("unknown argument"));
 }
+
+/// `--install-compiler` on an installed, verified add-on: reports it and
+/// downloads nothing (review blocker 2: it used to print "already
+/// installed" and then fall through into the download, replacing the
+/// verified library with whatever the network gave).
+#[test]
+fn an_installed_add_on_is_reported_not_downloaded_again() {
+    use tina_wasm_host::compiler_addon::{CompilerInstall, install_compiler};
+    let f = fixture("already", None);
+    let dir = f.addon.install_dir();
+    let downloads = AtomicU64::new(0);
+    let fetch = |url: &str, to: &Path| {
+        downloads.fetch_add(1, Ordering::SeqCst);
+        tina_wasm_host::compiler_addon::fetch_blocking(url, to)
+    };
+    // Not installed yet: one download, then in place.
+    assert_eq!(install_compiler(&f.addon, fetch).expect("install"), CompilerInstall::Installed(dir.join(LIBRARY_FILE_NAME)));
+    assert_eq!(downloads.load(Ordering::SeqCst), 1);
+    // Installed: reported, and the fetch is never called — a second
+    // download could only replace a verified file.
+    assert_eq!(
+        install_compiler(&f.addon, fetch).expect("already installed"),
+        CompilerInstall::AlreadyInstalled(dir.join(LIBRARY_FILE_NAME))
+    );
+    assert_eq!(downloads.load(Ordering::SeqCst), 1, "no second download");
+    assert_eq!(std::fs::read(dir.join(LIBRARY_FILE_NAME)).expect("library"), f.library);
+}

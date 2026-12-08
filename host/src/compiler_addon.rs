@@ -340,9 +340,39 @@ pub fn fetch_blocking(url: &str, to: &Path) -> Result<(), String> {
         .block_on(fetch_http(url, to))
 }
 
+/// What `--install-compiler` did.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CompilerInstall {
+    /// A verified library was already on disk; nothing was downloaded.
+    AlreadyInstalled(PathBuf),
+    /// Downloaded, verified and put in place.
+    Installed(PathBuf),
+}
+
+/// The explicit, consented install (`tina compiler install`), as a function
+/// of the add-on and the fetch: an installed, verified library is reported
+/// and left alone — no download (re-fetching over a verified library is
+/// pointless, and would replace a good file with whatever the network
+/// gives); anything else is the download, verification and install.
+pub fn install_compiler(
+    addon: &Addon,
+    fetch: impl Fn(&str, &Path) -> Result<(), String>,
+) -> Result<CompilerInstall, String> {
+    if let Disposition::Ready(library) = addon.discover() {
+        return Ok(CompilerInstall::AlreadyInstalled(library));
+    }
+    let dir = addon.install_dir();
+    eprintln!(
+        "downloading the Dart compiler add-on {} ({} bytes gzipped) from {}",
+        addon.expectation.tag, addon.expectation.size, addon.expectation.url
+    );
+    addon.install_with(&dir, fetch).map(CompilerInstall::Installed)
+}
+
 /// `tina-wasm-host --install-compiler`: the explicit form of the consented
 /// install (`tina compiler install`), for the terminal. Exit 0 once the
-/// add-on is in place and verified, 1 with the reason otherwise.
+/// add-on is in place and verified (already there, or installed now), 1
+/// with the reason otherwise.
 pub fn install_compiler_main() -> i32 {
     let Some(expectation) = AddonExpectation::baked() else {
         eprintln!(
@@ -360,18 +390,16 @@ pub fn install_compiler_main() -> i32 {
         PathBuf::from(home).join(".tina/lib")
     };
     let addon = Addon::new(expectation, &exe_dir, home_lib);
-    if let Disposition::Ready(library) = addon.discover() {
-        eprintln!("the Dart compiler add-on {} is already installed at {}", addon.expectation.tag, library.display());
-    }
-    let dir = addon.install_dir();
-    eprintln!(
-        "downloading the Dart compiler add-on {} ({} bytes gzipped) from {}",
-        addon.expectation.tag,
-        addon.expectation.size,
-        addon.expectation.url
-    );
-    match addon.install_with(&dir, fetch_blocking) {
-        Ok(library) => {
+    match install_compiler(&addon, fetch_blocking) {
+        Ok(CompilerInstall::AlreadyInstalled(library)) => {
+            eprintln!(
+                "the Dart compiler add-on {} is already installed at {}",
+                addon.expectation.tag,
+                library.display()
+            );
+            0
+        }
+        Ok(CompilerInstall::Installed(library)) => {
             eprintln!("installed: {}", library.display());
             0
         }
