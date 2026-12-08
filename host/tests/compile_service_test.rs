@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use sha2::{Digest, Sha256};
 use tina_wasm_host::compile_service::{
-    bindgen_asset_name, native_assets_manifest, CompileService, CompileServiceConfig,
+    SdkLibraries, bindgen_asset_name, native_assets_manifest, CompileService, CompileServiceConfig,
 };
 
 static UNIQUE: AtomicU64 = AtomicU64::new(0);
@@ -195,21 +195,43 @@ fn fake_bindings(root: &Path, wit_bytes: &[u8]) -> PathBuf {
     std::fs::write(dir.join("generated/plugin_bindings.dart"), "// bindings")
         .expect("bindings dart");
     std::fs::write(dir.join("generated/plugin_abi.json"), "{}").expect("bindings json");
-    std::fs::write(dir.join("tina_plugin_probe_plugin_component.json"), "{}")
-        .expect("abi json");
+    // The ABI json sits where the embedded bindings put it; the real
+    // standard-world document, so the in-process componentizer reads a
+    // real ABI and the fake module is what it refuses.
+    std::fs::write(
+        dir.join("generated/tina_plugin_probe_plugin_component.json"),
+        include_bytes!("../toolchain/bindings/plugin-component/generated/tina_plugin_probe_plugin_component.json"),
+    )
+    .expect("abi json");
     std::fs::write(dir.join("world.sha256"), format!("{}\n", sha256_hex(wit_bytes)))
         .expect("pin");
     dir
 }
 
+/// The fake toolchain with the fake AOT componentize bundle: the fake
+/// dart2wasm emits a token module the in-process componentizer could not
+/// assemble, so the fake-pipeline tests take the subprocess route.
 fn service_with_timeout(root: &Path, timeout: std::time::Duration) -> CompileService {
+    let bundle = fake_aot_bundle(root);
+    let mut config = service_config(root, timeout);
+    config.componentize_bin = Some(bundle);
+    CompileService::new(config)
+}
+
+/// The fake toolchain WITHOUT a bundle: the standard path componentizes
+/// in-process.
+fn service_in_process(root: &Path) -> CompileService {
+    CompileService::new(service_config(root, std::time::Duration::from_secs(10)))
+}
+
+fn service_config(root: &Path, timeout: std::time::Duration) -> CompileServiceConfig {
     let wasm_home = root.join("wasm.dart");
     std::fs::create_dir_all(&wasm_home).expect("wasm home");
     fake_wasm_tools(root, &wasm_home);
     // The standard path: bindings pinned to the fake plugin's WIT bytes.
     let wit = std::fs::read(root.join("plugin/wit/plugin.wit")).expect("fake wit");
     let bindings_dir = fake_bindings(root, &wit);
-    CompileService::new(CompileServiceConfig {
+    CompileServiceConfig {
         dart_sdk: fake_sdk(root),
         wasm_home,
         work_root: root.join("work"),
@@ -218,7 +240,29 @@ fn service_with_timeout(root: &Path, timeout: std::time::Duration) -> CompileSer
         allow_custom_wit: false,
         allowed_source_roots: Vec::new(),
         componentize_bin: None,
-    })
+    }
+}
+
+/// The fake AOT wasm_tools bundle (`--plugin-compile-componentize-bin`):
+/// `componentize` writes the same minimal module the JIT fake does.
+fn fake_aot_bundle(root: &Path) -> PathBuf {
+    let log = root.join("invocations.log");
+    let bin = root.join("aot-bundle/bin");
+    std::fs::create_dir_all(&bin).expect("bundle bin");
+    let script = format!(
+        "#!/bin/bash\necho \"aot-bundle $*\" >> {}\nout=\"\"\nprev=\"\"\nfor arg in \"$@\"; do \
+         case \"$prev\" in --output) out=\"$arg\" ;; esac; prev=\"$arg\"; done\n \
+         printf %s 'AGFzbQ0AAQAADgR0ZXN0ZmFrZS1jb3Jl' | base64 -d > \"${{out:-/dev/null}}\"\n",
+        log.display()
+    );
+    let entry = bin.join("wasm_tools");
+    std::fs::write(&entry, script).expect("fake aot bundle");
+    set_executable(&entry);
+    entry
+}
+
+fn service_with_timeout_and_aot(root: &Path, timeout: std::time::Duration) -> CompileService {
+    service_with_timeout(root, timeout)
 }
 
 fn read_invocations(root: &Path) -> String {
@@ -256,14 +300,16 @@ fn compiles_through_the_trusted_pipeline_and_never_runs_plugin_hooks() {
         outcome.steps
     );
     let steps = outcome.steps.join(",");
-    // No witgen step: the standard world stages the pre-generated
+    // No pub-get step and no witgen step: the standard world generates its
+    // package_config.json in-process and stages the pre-generated
     // bindings instead.
-    for expected in ["pub-get", "dart2wasm", "componentize", "stamp-abi:"] {
+    for expected in ["package-config", "dart2wasm", "componentize", "stamp-abi:"] {
         assert!(
             steps.contains(expected),
             "step {expected} missing from {steps}"
         );
     }
+    assert!(!steps.contains("pub-get"), "no pub on the standard path: {steps}");
 
     // The security property: the plugin's hook/ sources never executed.
     // The malicious hooks would have created the marker file.
@@ -279,10 +325,57 @@ fn compiles_through_the_trusted_pipeline_and_never_runs_plugin_hooks() {
     // witgen must NOT run: the standard world stages pre-generated
     // bindings (the standard-path pipeline has no bindgen step at all).
     assert!(!log.contains("witgen"), "no witgen on the standard path: {log}");
+    assert!(
+        !log.contains("dart pub"),
+        "no `bin/dart` on the standard path (pub get is gone): {log}"
+    );
     assert!(log.contains("componentize"), "componentize ran: {log}");
     assert!(
         log.contains("dartaotruntime"),
         "dart2wasm ran directly: {log}"
+    );
+
+    // The generated resolution: the plugin itself, the configured
+    // wasm.dart checkout's wasm_components, and the vendored meta — the
+    // three packages the generated bindings need, and nothing else.
+    let config: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(root.join("work/package/.dart_tool/package_config.json"))
+            .expect("generated package_config.json"),
+    )
+    .expect("valid json");
+    assert_eq!(config["configVersion"], 2, "{config}");
+    assert_eq!(config["generator"], "tina-wasm-host", "{config}");
+    let names: Vec<&str> = config["packages"]
+        .as_array()
+        .expect("packages")
+        .iter()
+        .map(|package| package["name"].as_str().expect("named"))
+        .collect();
+    assert_eq!(names, ["evil_plugin", "wasm_components", "meta"], "{config}");
+    let plugin = &config["packages"][0];
+    assert_eq!(plugin["rootUri"], "../");
+    assert_eq!(plugin["packageUri"], "lib/");
+    assert!(plugin.get("languageVersion").is_none(), "{plugin}");
+    let wasm_components = &config["packages"][1];
+    assert_eq!(
+        wasm_components["rootUri"],
+        format!("file://{}/", root.join("wasm.dart/pkg/wasm_components").display()),
+        "the runtime package points at the configured checkout"
+    );
+    let meta = &config["packages"][2];
+    assert_eq!(
+        meta["rootUri"],
+        format!("file://{}/", root.join("work/embedded-packages/meta").display()),
+        "meta is the vendored copy materialized from the host binary"
+    );
+    assert_eq!(meta["languageVersion"], "3.5");
+    assert!(
+        root.join("work/embedded-packages/meta/lib/meta.dart").is_file(),
+        "the vendored meta package is materialized for dart2wasm"
+    );
+    assert!(
+        !root.join("work/package/pubspec_overrides.yaml").exists(),
+        "no pub machinery on the standard path"
     );
 
     std::fs::remove_dir_all(&root).ok();
@@ -293,14 +386,11 @@ fn a_hanging_subprocess_is_killed_at_the_step_budget() {
     let root = scratch("timeout");
     let _source = plugin_source(&root);
     let service = service_with_timeout(&root, std::time::Duration::from_millis(1500));
-    // Replace the fake dart with one that sleeps forever on `pub get`.
-    let dart = root.join("sdk/bin/dart");
-    std::fs::write(
-        &dart,
-        "#!/bin/bash\nif [ \"$1\" = \"pub\" ]; then sleep 60; fi\nexit 0\n",
-    )
-    .expect("sleeping dart");
-    set_executable(&dart);
+    // Replace the fake dartaotruntime with one that sleeps forever (the
+    // dart2wasm step is the standard path's first subprocess).
+    let dartaot = root.join("sdk/bin/dartaotruntime");
+    std::fs::write(&dartaot, "#!/bin/bash\nsleep 60\nexit 0\n").expect("sleeping dartaotruntime");
+    set_executable(&dartaot);
     let source = plugin_source(&root);
     let output = root.join("out/greet.component.wasm");
     std::fs::create_dir_all(output.parent().expect("out parent")).expect("out dir");
@@ -309,7 +399,7 @@ fn a_hanging_subprocess_is_killed_at_the_step_budget() {
     let failure = service
         .compile(&source, &output)
         .expect_err("the hanging step must fail");
-    assert_eq!(failure.step, "pub-get");
+    assert_eq!(failure.step, "dart2wasm");
     assert!(failure.detail.contains("timed out"), "{}", failure.detail);
     assert!(
         started.elapsed() < std::time::Duration::from_secs(10),
@@ -320,18 +410,182 @@ fn a_hanging_subprocess_is_killed_at_the_step_budget() {
 }
 
 #[test]
+fn the_standard_path_needs_no_bin_dart() {
+    // The point of the generated package_config.json: with `bin/dart`
+    // gone entirely (pub get, `dart run`, hooks — every JIT entry), the
+    // fake-toolchain standard path still compiles (the fake module needs
+    // the bundle route here; the real in-process proof is the gated e2e).
+    // dart2wasm is dartaotruntime + the product snapshot, which is all
+    // that remains of the SDK.
+    let root = scratch("no-bin-dart");
+    let source = plugin_source(&root);
+    let service = service_with_timeout_and_aot(&root, std::time::Duration::from_secs(10));
+    std::fs::remove_file(root.join("sdk/bin/dart")).expect("removed dart");
+    let output = root.join("out/greet.component.wasm");
+    std::fs::create_dir_all(output.parent().expect("out parent")).expect("out dir");
+    let outcome = service
+        .compile(&source, &output)
+        .expect("the standard path compiles without bin/dart");
+    assert!(outcome.artifact.is_file());
+    let log = read_invocations(&root);
+    assert!(!log.contains("dart pub") && !log.contains("dart run"), "{log}");
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
 fn a_missing_subprocess_fails_that_step_with_output() {
     let root = scratch("missing");
     let source = plugin_source(&root);
     let service = service(&root);
-    std::fs::remove_file(root.join("sdk/bin/dart")).expect("removed dart");
+    std::fs::remove_file(root.join("sdk/bin/dartaotruntime")).expect("removed dartaotruntime");
     let output = root.join("out/greet.component.wasm");
     std::fs::create_dir_all(output.parent().expect("out parent")).expect("out dir");
     let failure = service
         .compile(&source, &output)
         .expect_err("a broken SDK must fail");
-    assert_eq!(failure.step, "pub-get");
+    assert_eq!(failure.step, "dart2wasm");
+    assert!(failure.detail.contains("dartaotruntime"), "{}", failure.detail);
     std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn the_in_process_componentizer_refuses_a_non_dart2wasm_module() {
+    // Without a bundle the componentize step is in-process. The fake
+    // dart2wasm's token module is not dart2wasm output, so the step
+    // fails with the componentizer's own diagnostic — and no subprocess
+    // ran for componentize (the invocation log holds dart2wasm only).
+    let root = scratch("in-process");
+    let source = plugin_source(&root);
+    let service = service_in_process(&root);
+    let output = root.join("out/greet.component.wasm");
+    std::fs::create_dir_all(output.parent().expect("out parent")).expect("out dir");
+    let failure = service
+        .compile(&source, &output)
+        .expect_err("the token module is not componentizable");
+    assert_eq!(failure.step, "componentize");
+    assert!(
+        failure.detail.contains("dart2wasm") || failure.detail.contains("WebAssembly"),
+        "{}",
+        failure.detail
+    );
+    let log = read_invocations(&root);
+    assert!(log.contains("dartaotruntime"), "{log}");
+    assert!(!log.contains("componentize") && !log.contains("dart run"), "{log}");
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn dart2wasm_takes_the_platform_dill_when_the_sdk_ships_one() {
+    // dart2wasm 3.14 accepts `--platform <dill> --standalone` instead of
+    // `--libraries-spec lib/libraries.json` + lib/: the SDK libraries
+    // compiled once, not per compile. With the dill under the SDK the
+    // invocation carries --platform and nothing else; without it, the
+    // libraries spec as before.
+    let root = scratch("platform-dill");
+    let source = plugin_source(&root);
+    let sdk = root.join("sdk");
+    std::fs::create_dir_all(sdk.join("lib/_internal")).expect("dill dir");
+    std::fs::write(sdk.join("lib/_internal/dart2wasm_standalone_platform.dill"), "fake-dill")
+        .expect("fake dill");
+    let with_dill = service(&root);
+    let output = root.join("out/greet.component.wasm");
+    std::fs::create_dir_all(output.parent().expect("out parent")).expect("out dir");
+    with_dill.compile(&source, &output).expect("compiles");
+    let log = read_invocations(&root);
+    assert!(
+        log.contains(&format!("--platform {}", sdk.join("lib/_internal/dart2wasm_standalone_platform.dill").display())),
+        "{log}"
+    );
+    assert!(log.contains("--standalone"), "{log}");
+    assert!(!log.contains("--libraries-spec"), "{log}");
+    assert_eq!(with_dill.config().sdk_libraries(), SdkLibraries::PlatformDill);
+
+    std::fs::remove_file(sdk.join("lib/_internal/dart2wasm_standalone_platform.dill")).expect("no dill");
+    let output = root.join("out/greet2.component.wasm");
+    let without_dill = service(&root);
+    assert_eq!(without_dill.config().sdk_libraries(), SdkLibraries::LibrariesSpec);
+    without_dill.compile(&source, &output).expect("compiles");
+    let log = read_invocations(&root);
+    assert!(log.contains("--libraries-spec"), "{log}");
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn a_plugin_with_extra_dependencies_falls_back_to_pub_get() {
+    // Section 1b: a pubspec the generated config cannot satisfy keeps the
+    // pub resolver (with the path overrides) exactly as before.
+    let root = scratch("extra-deps");
+    let source = plugin_source(&root);
+    std::fs::write(
+        source.join("pubspec.yaml"),
+        "name: p\ndependencies:\n  wasm_components: ^0.1.0\n  path: ^1.9.0\n",
+    )
+    .expect("pubspec with an extra dep");
+    let service = service(&root);
+    let output = root.join("out/greet.component.wasm");
+    std::fs::create_dir_all(output.parent().expect("out parent")).expect("out dir");
+    let outcome = service.compile(&source, &output).expect("fallback compiles");
+    let steps = outcome.steps.join(",");
+    assert!(steps.contains("pub-get"), "{steps}");
+    assert!(!steps.contains("package-config"), "{steps}");
+    let log = read_invocations(&root);
+    assert!(log.contains("dart pub get --offline"), "{log}");
+    let overrides =
+        std::fs::read_to_string(root.join("work/package/pubspec_overrides.yaml")).expect("overrides");
+    assert!(overrides.contains("wasm_tools:"), "{overrides}");
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn an_exotic_pubspec_falls_back_to_pub_get() {
+    let root = scratch("exotic");
+    let source = plugin_source(&root);
+    std::fs::write(
+        source.join("pubspec.yaml"),
+        "name: p\ndependencies: {wasm_components: ^0.1.0}\n",
+    )
+    .expect("flow-mapping pubspec");
+    let service = service(&root);
+    let output = root.join("out/greet.component.wasm");
+    std::fs::create_dir_all(output.parent().expect("out parent")).expect("out dir");
+    let outcome = service.compile(&source, &output).expect("fallback compiles");
+    assert!(outcome.steps.iter().any(|line| line.starts_with("pub-get:")));
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// The vendored `meta` is pinned per file (host/toolchain/dart-packages/
+/// README.md carries the table and the pub.dev archive hash); an edit
+/// without re-pinning fails here, like a stale bindings snapshot does.
+#[test]
+fn the_embedded_packages_are_pinned() {
+    let sha = |bytes: &[u8]| -> String {
+        Sha256::digest(bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
+    };
+    assert_eq!(
+        sha(include_bytes!(
+            "../toolchain/dart-packages/meta/lib/meta.dart"
+        )),
+        "79968b49fd76625bf420b706d532354e05cedc578ffdded0413c5e7bc0411862"
+    );
+    assert_eq!(
+        sha(include_bytes!(
+            "../toolchain/dart-packages/meta/lib/meta_meta.dart"
+        )),
+        "a0bc9324c61f02762f801c8aa8fea561c969e3567f010b0ea1897fe9b1eefb03"
+    );
+    assert_eq!(
+        sha(include_bytes!(
+            "../toolchain/dart-packages/meta/lib/dart2js.dart"
+        )),
+        "68127bd7e767b17e5ab3ffa6c37ec5b5cfa3a374ec487e9e29ff4db9908a6935"
+    );
+    // The vendored source declares what the embedded constants claim.
+    let pubspec = include_str!("../toolchain/dart-packages/meta/pubspec.yaml");
+    assert!(pubspec.contains("version: 1.19.0"), "{pubspec}");
+    assert!(pubspec.contains("sdk: ^3.5.0"), "{pubspec}");
 }
 
 #[test]
@@ -568,7 +822,7 @@ fn a_custom_wit_world_runs_witgen_only_with_the_flag() {
         bindings_dir: Some(root.join("toolchain/bindings/plugin-component")),
         allow_custom_wit: true,
         allowed_source_roots: Vec::new(),
-        componentize_bin: None,
+        componentize_bin: Some(fake_aot_bundle(&root)),
     });
     let output = root.join("out/custom.component.wasm");
     std::fs::create_dir_all(output.parent().expect("out parent")).expect("out dir");

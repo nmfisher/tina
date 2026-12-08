@@ -258,9 +258,9 @@ pub struct GuestFlags {
     /// defaults to ~/.tina/plugins/local-consent.json.
     pub plugin_consent_file: Option<std::path::PathBuf>,
 
-    /// An AOT wasm_tools bundle for componentize
-    /// (`--plugin-compile-componentize-bin=path`); absent falls back to
-    /// the JIT `dart run` form.
+    /// The dev/reference componentize path: an AOT wasm_tools bundle
+    /// (`--plugin-compile-componentize-bin=path`). Absent — the default —
+    /// the compile service assembles the component in-process.
     pub plugin_compile_componentize_bin: Option<std::path::PathBuf>,
 }
 
@@ -724,8 +724,9 @@ pub(crate) fn prepare(
                     // binaries — and user machines have no checkout.
                     bindings_dir: None,
                     allow_custom_wit: flags.plugin_compile_allow_custom_wit,
-                    // AOT wasm_tools bundle (--plugin-compile-componentize-bin):
-                    // componentize drops from ~18s to ~25ms when present.
+                    // The dev/reference componentize subprocess
+                    // (--plugin-compile-componentize-bin); None componentizes
+                    // in-process.
                     componentize_bin: flags.plugin_compile_componentize_bin.clone(),
                     // Plugin sources must live inside a preopen: the
                     // capability policy's read roots are the honest set.

@@ -7,8 +7,9 @@
 # host compile service (host/src/compile_service.rs), which runs the same
 # pipeline (witgen -> dart2wasm -> wasm_tools componentize -> stamp-abi)
 # as subprocesses with plugin input treated strictly as data — plugin
-# hook code never executes. `wasm_tools componentize` (wasm.dart
-# 0c5aecd) is the hook-free assembler both paths share.
+# hook code never executes. The host assembles the component IN-PROCESS
+# (host/src/componentize.rs, a port of wasm_tools' componentizer); this
+# dev script still uses the wasm.dart tooling end to end.
 #
 # The wasm authoring vertical slice compile chain: a Dart guest package in,
 # a tina.embedder-abi-stamped component out.
