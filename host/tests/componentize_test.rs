@@ -463,6 +463,9 @@ fn the_standard_path_componentizes_in_process_with_zero_subprocesses() {
         allowed_source_roots: Vec::new(),
         // No bundle: componentize is in-process.
         componentize_bin: None,
+        compiler_library: None,
+        isolation_exe: None,
+        in_child: false,
     });
     let output = root.join("out/greet.component.wasm");
     std::fs::create_dir_all(output.parent().unwrap()).expect("out");
@@ -535,6 +538,9 @@ fn the_reference_subprocess_path_and_the_in_process_path_agree() {
         allow_custom_wit: false,
         allowed_source_roots: Vec::new(),
         componentize_bin: bundle,
+        compiler_library: None,
+        isolation_exe: None,
+        in_child: false,
     };
     std::fs::create_dir_all(root.join("out")).expect("out");
     let new_output = root.join("out/greet.in-process.component.wasm");

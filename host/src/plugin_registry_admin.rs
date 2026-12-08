@@ -113,6 +113,10 @@ pub enum RegistryError {
     Denied,
     Unavailable,
     Failed,
+    /// No Dart toolchain at all: the compiler add-on is not installed and
+    /// no dev flags are set. The engine flow offers the consented download
+    /// (`compiler-install-info` + `install-compiler`).
+    CompilerInstallRequired,
 }
 
 impl From<TinaPluginError> for RegistryError {
@@ -131,6 +135,9 @@ impl std::fmt::Display for RegistryError {
             RegistryError::Denied => write!(f, "denied"),
             RegistryError::Unavailable => write!(f, "unavailable"),
             RegistryError::Failed => write!(f, "failed"),
+            RegistryError::CompilerInstallRequired => {
+                write!(f, "compiler-install-required")
+            }
         }
     }
 }
@@ -400,6 +407,8 @@ impl MultiPluginRegistry {
                 eprintln!("tina-wasm-host: plugin compile failed: {failure}");
                 if failure.custom_world_required {
                     RegistryError::Denied
+                } else if failure.compiler_missing {
+                    RegistryError::CompilerInstallRequired
                 } else {
                     RegistryError::Failed
                 }

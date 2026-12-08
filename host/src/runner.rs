@@ -262,6 +262,16 @@ pub struct GuestFlags {
     /// (`--plugin-compile-componentize-bin=path`). Absent — the default —
     /// the compile service assembles the component in-process.
     pub plugin_compile_componentize_bin: Option<std::path::PathBuf>,
+
+    /// The compiler add-on by explicit path (`--plugin-compile-lib=path`):
+    /// the dev way to point the standard path at a locally built
+    /// `libtina_dart_compiler` (host/toolchain/build_dart_embedder.sh
+    /// --with-compiler) without installing it; verified against the baked
+    /// digest like a discovered one, unless that digest is not baked
+    /// (`--plugin-compile-lib` then sets the expectation itself). Absent —
+    /// the default — discovery finds it beside the binary or under
+    /// ~/.tina/lib (compiler_addon.rs).
+    pub plugin_compile_lib: Option<std::path::PathBuf>,
 }
 
 /// Parses the shared session flags. `--engine=` and positional paths are
@@ -325,6 +335,12 @@ pub fn parse_flags(args: impl Iterator<Item = String>) -> Result<GuestFlags> {
             flags.plugin_compile_wasm_home = Some(path.into());
         } else if arg == "--plugin-compile-allow-custom-wit" {
             flags.plugin_compile_allow_custom_wit = true;
+        } else if let Some(path) = arg.strip_prefix("--plugin-compile-lib=") {
+            wasmtime::ensure!(
+                flags.plugin_compile_lib.is_none(),
+                "--plugin-compile-lib given more than once"
+            );
+            flags.plugin_compile_lib = Some(path.into());
         } else if let Some(path) = arg.strip_prefix("--plugin-compile-componentize-bin=") {
             wasmtime::ensure!(
                 flags.plugin_compile_componentize_bin.is_none(),
@@ -706,39 +722,50 @@ pub(crate) fn prepare(
             std::path::PathBuf::from(home)
                 .join(".tina/plugins/local-consent.json")
         });
-        let compile = match (
-            &flags.plugin_compile_dart_sdk,
-            &flags.plugin_compile_wasm_home,
-        ) {
-            (Some(dart_sdk), Some(wasm_home)) => {
-                Some(crate::compile_service::CompileServiceConfig {
-                    dart_sdk: dart_sdk.clone(),
-                    wasm_home: wasm_home.clone(),
-                    work_root: work_root.join("build"),
-                    step_timeout: crate::compile_service::DEFAULT_STEP_TIMEOUT,
-                    // The pinned standard-world bindings are EMBEDDED in
-                    // this binary (compile_service's EMBEDDED_BINDINGS):
-                    // bindings_dir stays None so the service materializes
-                    // them into the work root. A CARGO_MANIFEST_DIR path
-                    // here would bake the build checkout into shipped
-                    // binaries — and user machines have no checkout.
-                    bindings_dir: None,
-                    allow_custom_wit: flags.plugin_compile_allow_custom_wit,
-                    // The dev/reference componentize subprocess
-                    // (--plugin-compile-componentize-bin); None componentizes
-                    // in-process.
-                    componentize_bin: flags.plugin_compile_componentize_bin.clone(),
-                    // Plugin sources must live inside a preopen: the
-                    // capability policy's read roots are the honest set.
-                    allowed_source_roots: policy
-                        .preopens()
-                        .iter()
-                        .map(|preopen| std::path::PathBuf::from(&preopen.host))
-                        .collect(),
-                })
-            }
-            _ => None,
-        };
+        // The compile service always mounts now: the standard path runs the
+        // compiler add-on in an isolated child when no dev toolchain is
+        // configured (and answers `compiler-install-required` when it is not
+        // installed). The dev flags are all-or-nothing: one without the
+        // other is a launch mistake, not a fallback.
+        wasmtime::ensure!(
+            flags.plugin_compile_dart_sdk.is_some() == flags.plugin_compile_wasm_home.is_some(),
+            "--plugin-compile-dart-sdk and --plugin-compile-wasm-home go together (the dev \
+             toolchain); without both, the standard compile path runs the compiler add-on"
+        );
+        let dev_toolchain = flags.plugin_compile_dart_sdk.is_some();
+        let compile = Some(crate::compile_service::CompileServiceConfig {
+            dart_sdk: flags.plugin_compile_dart_sdk.clone().unwrap_or_default(),
+            wasm_home: flags.plugin_compile_wasm_home.clone().unwrap_or_default(),
+            work_root: work_root.join("build"),
+            step_timeout: crate::compile_service::DEFAULT_STEP_TIMEOUT,
+            // The pinned standard-world bindings are EMBEDDED in
+            // this binary (compile_service's EMBEDDED_BINDINGS):
+            // bindings_dir stays None so the service materializes
+            // them into the work root. A CARGO_MANIFEST_DIR path
+            // here would bake the build checkout into shipped
+            // binaries — and user machines have no checkout.
+            bindings_dir: None,
+            allow_custom_wit: flags.plugin_compile_allow_custom_wit,
+            // The dev/reference componentize subprocess
+            // (--plugin-compile-componentize-bin); None componentizes
+            // in-process.
+            componentize_bin: flags.plugin_compile_componentize_bin.clone(),
+            // Plugin sources must live inside a preopen: the
+            // capability policy's read roots are the honest set.
+            allowed_source_roots: policy
+                .preopens()
+                .iter()
+                .map(|preopen| std::path::PathBuf::from(&preopen.host))
+                .collect(),
+            // The add-on: --plugin-compile-lib names one explicitly (a
+            // locally built library); otherwise discovery (Section 3).
+            compiler_library: flags
+                .plugin_compile_lib
+                .clone()
+                .filter(|_| !dev_toolchain),
+            isolation_exe: None,
+            in_child: false,
+        });
         std::sync::Arc::new(crate::plugin_registry_admin::MultiPluginRegistry::new(
             consent_file, compile,
         ))
@@ -1626,6 +1653,10 @@ fn registry_error_val(error: crate::plugin_registry_admin::RegistryError) -> Val
         crate::plugin_registry_admin::RegistryError::Denied => ("denied", None),
         crate::plugin_registry_admin::RegistryError::Unavailable => ("unavailable", None),
         crate::plugin_registry_admin::RegistryError::Failed => ("failed", None),
+        // The dedicated WIT case (`compiler-install-required`) lands together
+        // with the engine's consent flow; until then the honest payload-less
+        // answer is `failed`, with the reason on the host's stderr.
+        crate::plugin_registry_admin::RegistryError::CompilerInstallRequired => ("failed", None),
     };
     Val::Result(Err(Some(Box::new(Val::Variant(tag.to_owned(), payload)))))
 }

@@ -31,6 +31,14 @@ static TUI_COMPONENT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/tui.comp
 static TUI_PRECOMPILED: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/tui.component.cwasm"));
 
 fn main() -> wasmtime::Result<()> {
+    // The compiler add-on's isolated child: dispatched BEFORE the logger,
+    // the Tokio runtime and Wasmtime exist — the child is the same binary,
+    // but nothing of the TUI/engine boots in it. It runs one compile and
+    // exits; its exit code is the protocol's (see compiler_isolation.rs).
+    let args: Vec<String> = env::args().collect();
+    if args.get(1).map(String::as_str) == Some("--internal-compile") {
+        std::process::exit(tina_wasm_host::compiler_isolation::internal_compile_main(&args[2..]));
+    }
     // Anchors the boot-phase trace (TINA_WASM_BOOT_TRACE=1; see
     // `runner::boot_mark`) - the first mark IS t0 for every later one.
     tina_wasm_host::runner::boot_mark("main:start");

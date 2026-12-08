@@ -34,3 +34,47 @@ host needs no repository checkout and no pub cache.
 
 To upgrade: download the new archive, verify its sha256 against the
 pub.dev listing, copy `lib/`, update the table and the test constants.
+
+## wasm_components 0.1.1-preview.0
+
+- Why: every standard plugin's generated bindings import the component
+  runtime `package:wasm_components/wasm_components.dart`, so dart2wasm needs
+  its sources to compile anything. The dev path resolves them from the
+  configured wasm.dart checkout; the compiler add-on path (no checkout, no
+  SDK) resolves them from this copy, which `build.rs` embeds into the host
+  (`EMBEDDED_WASM_COMPONENTS`, one `include_bytes!` per file, emitted as a
+  table so the 38 files stay in sync with the directory) and
+  `CompileService::wasm_components_root` materializes under the work root.
+- Source: `pkg/wasm_components` of [nmfisher/wasm.dart](https://github.com/nmfisher/wasm.dart)
+  `main` at `1428422` (`lib/`, `pubspec.yaml`, `LICENSE`), the checkout PR 1's
+  gated tests compile against. Apache-2.0 (`wasm_components/LICENSE`, the
+  Dart project authors).
+- Not embedded: the package's own `dependencies` (`collection`, `meta`).
+  `meta` is the vendored copy above; `collection` is not on the standard
+  plugin's import graph (the generated bindings never reach it), so the
+  generated package_config lists `wasm_components` and `meta` only — as
+  before.
+- Pinned as a whole by `the_embedded_wasm_components_are_pinned`
+  (`host/tests/compile_service_test.rs`): the sha256 over the sorted
+  `"<sha256 of file>  <relative path>"` lines of every file,
+  `21d4c355b737b4788dfec5785f3fbf88c6860444cd9696a6785ff57611c5773f`.
+
+To upgrade: copy the new `lib/`, `pubspec.yaml` and `LICENSE` from the
+checkout the bindings were generated against, recompute the tree digest
+(`cd host/toolchain/dart-packages/wasm_components && find . -type f |
+LC_ALL=C sort | while read f; do printf '%s  %s\n' "$(sha256sum "$f" |
+cut -d' ' -f1)" "${f#./}"; done | sha256sum` — `LC_ALL=C`, the byte order
+the test's `sort()` uses), update it here and in the test, and rerun the
+gated compile tests (the generated bindings must still resolve against it).
+
+## runtime_helpers.wasm (host/toolchain/assets/)
+
+The componentizer's runtime module (`libc` for the component), from the same
+checkout's `pkg/wasm_tools/assets/runtime_helpers.wasm` — built there on
+nightly as `tool/build_wasm_runner.sh` describes (the release checkout does
+not carry it). The dev path reads the checkout's copy; the add-on path
+embeds this one (`EMBEDDED_RUNTIME_HELPERS`, 24 KB), pinned by sha256
+`ba527d99755b34e96f2613437d11a22426a5376c1ccf09240fa42b988383f84d` in
+`the_embedded_runtime_helpers_are_pinned`. The in-process componentizer's
+A/B test (`host/tests/componentize_test.rs`) proves the embedded bytes
+produce the component the Dart componentizer does.

@@ -29,6 +29,10 @@ bytes = "1"
 libc = "0.2"
 # Component-cache keys: sha256(artifact bytes || wasmtime-version salt).
 sha2 = "0.10"
+# The compiler add-on (host/crates/tina_dart_compiler) is dlopen'd in the
+# --internal-compile child and never linked into this binary; libloading is
+# the one dependency the SDK-bundling plan pre-approved, pinned.
+libloading = "=0.8.7"
 
 # The build script precompiles the embedded components with the SAME
 # wasmtime the runtime embeds (one version via the lock), so the

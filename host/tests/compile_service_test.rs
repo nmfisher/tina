@@ -240,6 +240,9 @@ fn service_config(root: &Path, timeout: std::time::Duration) -> CompileServiceCo
         allow_custom_wit: false,
         allowed_source_roots: Vec::new(),
         componentize_bin: None,
+        compiler_library: None,
+        isolation_exe: None,
+        in_child: false,
     }
 }
 
@@ -823,6 +826,9 @@ fn a_custom_wit_world_runs_witgen_only_with_the_flag() {
         allow_custom_wit: true,
         allowed_source_roots: Vec::new(),
         componentize_bin: Some(fake_aot_bundle(&root)),
+        compiler_library: None,
+        isolation_exe: None,
+        in_child: false,
     });
     let output = root.join("out/custom.component.wasm");
     std::fs::create_dir_all(output.parent().expect("out parent")).expect("out dir");
@@ -889,4 +895,73 @@ fn is_within_fails_closed() {
 
     std::fs::remove_dir_all(&root).ok();
     std::fs::remove_dir_all(&outside).ok();
+}
+
+/// The vendored `wasm_components` (the add-on path's runtime package) is
+/// pinned as a whole: sha256 over the sorted per-file digests
+/// (host/toolchain/dart-packages/README.md).
+#[test]
+fn the_embedded_wasm_components_are_pinned() {
+    const PINNED_TREE: &str =
+        "21d4c355b737b4788dfec5785f3fbf88c6860444cd9696a6785ff57611c5773f";
+    let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("toolchain/dart-packages/wasm_components");
+    // The README's recipe: the files sorted BY PATH (the recipe sorts
+    // `find`'s output), each rendered as "<sha256 of file>  <relative
+    // path>" and newline-terminated, hashed as one stream.
+    let mut files: Vec<(String, String)> = Vec::new();
+    fn walk(dir: &Path, package: &Path, files: &mut Vec<(String, String)>) {
+        for entry in std::fs::read_dir(dir).expect("read_dir") {
+            let path = entry.expect("entry").path();
+            if path.is_dir() {
+                walk(&path, package, files);
+            } else {
+                let bytes = std::fs::read(&path).expect("file");
+                files.push((
+                    path.strip_prefix(package)
+                        .expect("under the package")
+                        .to_string_lossy()
+                        .into_owned(),
+                    sha256_hex(&bytes),
+                ));
+            }
+        }
+    }
+    walk(&package, &package, &mut files);
+    files.sort();
+    let lines: Vec<String> = files
+        .iter()
+        .map(|(path, digest)| format!("{digest}  {path}"))
+        .collect();
+    assert_eq!(
+        sha256_hex(format!("{}\n", lines.join("\n")).as_bytes()),
+        PINNED_TREE,
+        "the vendored wasm_components changed: update the README's digest and this pin together");
+    // And what the host embedded is this directory: every file is in the
+    // table the service materializes, with these bytes.
+    let root = scratch("wasm-components-pin");
+    let service = CompileService::new(CompileServiceConfig {
+        work_root: root.clone(),
+        ..CompileServiceConfig::default()
+    });
+    let materialized = service.wasm_components_root_for_test().expect("materialized");
+    for (relative, digest) in &files {
+        assert_eq!(
+            sha256_hex(&std::fs::read(materialized.join(relative)).expect("materialized file")),
+            *digest,
+            "{relative}"
+        );
+    }
+}
+
+/// The embedded `runtime_helpers.wasm` (the add-on path's componentizer
+/// runtime) is pinned by sha256.
+#[test]
+fn the_embedded_runtime_helpers_are_pinned() {
+    const PINNED: &str = "ba527d99755b34e96f2613437d11a22426a5376c1ccf09240fa42b988383f84d";
+    let bytes = std::fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("toolchain/assets/runtime_helpers.wasm"),
+    )
+    .expect("runtime_helpers.wasm");
+    assert_eq!(sha256_hex(&bytes), PINNED);
+    assert!(bytes.starts_with(b"\0asm"), "a core module");
 }

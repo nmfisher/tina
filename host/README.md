@@ -177,3 +177,40 @@ Layout, link recipe and the things the build learned the hard way (the
 runtime must be PRODUCT to load the SDK's snapshots; its objects must be
 `-fPIC` to link into a cdylib; libc++ ships statically; the Linux link stays
 on the SDK sysroot's GLIBC floor) are in `toolchain/dart_embedder/README.md`.
+
+## The compiler add-on path (`--internal-compile`)
+
+With no dev toolchain flags the standard compile path runs dart2wasm as the
+add-on `libtina_dart_compiler` (`host/crates/tina_dart_compiler`: dart2wasm on
+the Dart AOT runtime behind a two-function C ABI), in an ISOLATED CHILD:
+`CompileService` re-execs this binary as `tina-wasm-host --internal-compile
+--source <plugin> --output <component> --result <json> [--compiler-lib …]`
+(`src/compiler_isolation.rs`; `main.rs` dispatches on the flag before the
+logger, Tokio and Wasmtime exist), the child dlopens the library, runs the
+same hook-free pipeline with the dart2wasm step in-process (`exit()` in
+Dart is intercepted in the add-on: a failing compile returns an error, never
+a dead process), componentizes in-process, stamps, writes the result file
+and exits; the parent only spawns, waits under the step timeout and reads
+the result. A hang, crash or runaway in the VM kills the child, never the
+host — nothing of dart2wasm is ever mapped into the parent.
+
+Two inputs the dev path took from the wasm.dart checkout are EMBEDDED in the
+host for this path: the `wasm_components` package every plugin's generated
+bindings import (`toolchain/dart-packages/wasm_components/`, 38 files,
+`EMBEDDED_WASM_COMPONENTS`, +0.4 MB) and the componentizer's
+`runtime_helpers.wasm` (`toolchain/assets/`, 24 KB) — both pinned by tests.
+`dart pub get` and witgen (custom worlds) still need the dev flags; the
+child refuses them with the way out. `--plugin-compile-lib=<path>` names an
+add-on explicitly (a locally built one); discovery and the consented download
+are `src/compiler_addon.rs`.
+
+Tests: `tests/compiler_isolation_test.rs` drives the protocol with stub
+children (a success, a failure with flags, a crash, a hang killed at the
+timeout with the parent alive and compiling again, no spawn without a
+library, dev precedence, the in-child refusals); `tests/
+compiler_addon_e2e_test.rs` is the gated end-to-end with the real binary as
+the child and a real add-on (`TINA_DART_COMPILER_LIB`): compile → load →
+prompt → `greet__echo` → recompile → reload → unload with only the host and
+the add-on, a byte-identical rebuild, and the parent never mapping the
+library. Here: 1.15–1.25 s per compile (dart2wasm ~1.05–1.14 s in the
+add-on, the SDK subprocess was ~1.0 s).
