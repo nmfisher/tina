@@ -6,9 +6,10 @@
 #   lib/libdart_aot_embedder.a              Dart-owned objects: the VM as a
 #                                           precompiled runtime (libdart_vm/
 #                                           libdart_lib/libdart_platform
-#                                           _aotruntime + libdart_aotruntime:
-#                                           dart_api_impl ...), dart:io + bin
-#                                           natives, loaders, the DartEngine_* C API
+#                                           _aotruntime_product + libdart_aotruntime
+#                                           _product: dart_api_impl ...), dart:io +
+#                                           bin natives, loaders, the embedder
+#                                           entry points (InitOnce, SetupCoreLibraries)
 #   lib/libdart_aot_embedder_third_party.a  the third_party objects dartaotruntime
 #                                           links (boringssl, icu, zlib, perfetto,
 #                                           double-conversion)
@@ -18,7 +19,7 @@
 #                                           cdylib needs no libc++.so.1
 #   include/**                              runtime/include (dart_api.h, dart_native_api.h,
 #                                           dart_tools_api.h, dart_embedder_api.h,
-#                                           dart_api_dl.*, bin/dart_io_api.h, ...) + dart_engine.h
+#                                           dart_api_dl.*, bin/dart_io_api.h, ...)
 #   dart2wasm/dart2wasm_product.snapshot    dart2wasm, from the official SDK at the same tag
 #   dart2wasm/dart2wasm_standalone_platform.dill
 #                                           the --standalone platform summary dart2wasm
@@ -33,12 +34,13 @@
 # <runtime-target>'s link line (ninja -t inputs, which already spans the static
 # libraries libdart_aotruntime_product.a and libcrashpad.a), minus the
 # runtime's own six CLI units (main, main_impl, main_options, loader, gzip,
-# snapshot_empty: a cdylib has no main and PR 3 loads snapshots itself), plus
-# the two units of //runtime/engine:engine_aot_set that are not already there
-# (engine.o, dart_engine_impl.o: the DartEngine_* C API). Nothing is compiled
-# outside gn, so a future SDK that renames a unit fails the assertions below
-# instead of silently shipping a different archive. Debug line info is
-# stripped (the objects carry -g3); symbol tables stay.
+# snapshot_empty: a cdylib has no main and PR 3 loads snapshots itself).
+# Nothing is compiled outside gn — in particular nothing from
+# //runtime/engine, whose DartEngine_* helpers are not PRODUCT in a release
+# build and must not be mixed with the PRODUCT VM — so a future SDK that
+# renames a unit fails the assertions below instead of silently shipping a
+# different archive. Debug line info is stripped (the objects carry -g3);
+# symbol tables stay.
 #
 # usage: assemble_bundle.sh <sdk-dir> <out-dir-rel> <runtime-target> <target> <official-dart-sdk> <bundle-dir> <standalone-dill-rel>
 set -eu
@@ -53,8 +55,7 @@ NINJA="$SDK/buildtools/ninja/ninja"
 cd "$SDK/$OUT_DIR"
 
 CLI_UNITS="main main_impl main_options loader gzip snapshot_empty"
-ENGINE_UNITS="obj/runtime/engine/engine_aot_set.engine.o obj/runtime/engine/engine_aot_set.dart_engine_impl.o"
-ARCHIVE_RULE="libdart_aot_embedder*.a are exactly the objects on $RUNTIME_TARGET's link line (ninja -t inputs, spanning the static libraries libdart_aotruntime_product.a and libcrashpad.a), minus the runtime's own six CLI units ($CLI_UNITS), plus engine.o and dart_engine_impl.o from //runtime/engine:engine_aot_set (the DartEngine_* C API); see dart_embedder/README.md"
+ARCHIVE_RULE="libdart_aot_embedder*.a are exactly the objects on $RUNTIME_TARGET's link line (ninja -t inputs, spanning the static libraries libdart_aotruntime_product.a and libcrashpad.a), minus the runtime's own six CLI units ($CLI_UNITS); nothing from //runtime/engine (not PRODUCT in a release build); see dart_embedder/README.md"
 
 # --- the link inputs ---------------------------------------------------------
 WORK="$(mktemp -d)"
@@ -76,11 +77,6 @@ for unit in $CLI_UNITS; do
   grep -vx "obj/runtime/bin/${RUNTIME_TARGET}_set.$unit.o" "$WORK/objects.txt" > "$WORK/tmp" || true
   mv "$WORK/tmp" "$WORK/objects.txt"
 done
-for obj in $ENGINE_UNITS; do
-  [ -f "$obj" ] || { echo "assemble_bundle: $obj not built (ninja target missing?)" >&2; exit 1; }
-  echo "$obj" >> "$WORK/objects.txt"
-done
-sort -u -o "$WORK/objects.txt" "$WORK/objects.txt"
 
 # Partition: Dart-owned vs third_party. An object under neither prefix is a
 # new build input the recipe has not seen — fail rather than guess.
@@ -192,13 +188,21 @@ echo "=== archiving $DART_N Dart objects -> lib/libdart_aot_embedder.a"
 make_archive "$BUNDLE/lib/libdart_aot_embedder.a" "$WORK/dart.txt" "$WORK/stage-dart"
 echo "=== archiving $THIRD_N third_party objects -> lib/libdart_aot_embedder_third_party.a"
 make_archive "$BUNDLE/lib/libdart_aot_embedder_third_party.a" "$WORK/third_party.txt" "$WORK/stage-third"
-# The archive must not carry an entry point, and must carry the embedder API
-# (Mach-O symbols carry a leading underscore; `-E _?` covers both formats).
+# The archive must not carry an entry point, and must carry what an embedder
+# needs to start the VM: the public API, the ELF loader, dart::embedder::InitOnce
+# (public header) and DartUtils::SetupCoreLibraries (internal; print depends on
+# it). Mach-O symbols carry a leading underscore; `-E _?` covers both formats.
 if ar t "$BUNDLE/lib/libdart_aot_embedder.a" | grep -q "${RUNTIME_TARGET}_set\\.main"; then
   echo "assemble_bundle: a CLI unit leaked into the archive" >&2; exit 1
 fi
-for sym in Dart_Initialize Dart_CreateIsolateGroup Dart_LoadELF DartEngine_Init DartEngine_CreateIsolate; do
+for sym in Dart_Initialize Dart_CreateIsolateGroup Dart_LoadELF Dart_HandleMessage; do
   nm "$BUNDLE/lib/libdart_aot_embedder.a" 2>/dev/null | grep -Eq " T _?$sym\$" ||
+    { echo "assemble_bundle: $sym is not defined by libdart_aot_embedder.a" >&2; exit 1; }
+done
+NM_TEXT="$(nm "$BUNDLE/lib/libdart_aot_embedder.a" 2>/dev/null | c++filt)"
+# (ERE: the parentheses and stars of the signatures are literals.)
+for sym in 'dart::embedder::InitOnce\(char\*\*\)' 'dart::bin::DartUtils::SetupCoreLibraries\(bool, bool, bool, dart::bin::DartIoSettings const&\)'; do
+  printf '%s\n' "$NM_TEXT" | grep -Eq " [Tt] _?$sym\$" ||
     { echo "assemble_bundle: $sym is not defined by libdart_aot_embedder.a" >&2; exit 1; }
 done
 
@@ -206,9 +210,8 @@ done
 mkdir -p "$BUNDLE/include"
 cp -R "$SDK/runtime/include/." "$BUNDLE/include/"
 rm -f "$BUNDLE/include/BUILD.gn"
-cp "$SDK/runtime/engine/include/dart_engine.h" "$BUNDLE/include/dart_engine.h"
 for h in dart_api.h dart_native_api.h dart_tools_api.h dart_embedder_api.h dart_version.h \
-         dart_api_dl.h dart_api_dl.c dart_engine.h bin/dart_io_api.h; do
+         dart_api_dl.h dart_api_dl.c bin/dart_io_api.h; do
   [ -f "$BUNDLE/include/$h" ] || { echo "assemble_bundle: header $h missing from runtime/include" >&2; exit 1; }
 done
 
@@ -239,7 +242,7 @@ BUNDLE_NAME="$(basename "$BUNDLE")"
   echo "runtime_banner=$BANNER"
   echo "gn_args=$(tr '\n' ' ' < args.gn)"
   echo "sdk_patch=patches/dart-sdk-$SDK_TAG-fpic.patch (-fPIC instead of -fPIE in build/config/compiler/BUILD.gn)"
-  echo "ninja_targets=$RUNTIME_TARGET $ENGINE_UNITS"
+  echo "ninja_targets=$RUNTIME_TARGET"
   echo "archive_rule=$ARCHIVE_RULE"
   echo "dart_archive_objects=$DART_N"
   echo "third_party_archive_objects=$THIRD_N"

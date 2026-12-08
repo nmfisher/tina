@@ -16,20 +16,22 @@
 # libtina_dart_compiler-deps-<tag>-<target>.tar.gz (+ .sha256).
 #
 # What gets built — the configuration the SHIPPED bin/dartaotruntime has:
-#   tools/gn.py --mode=product --arch=<x64|arm64>
-#   ninja dartaotruntime_product obj/runtime/engine/engine_aot_set.engine.o
-#         obj/runtime/engine/engine_aot_set.dart_engine_impl.o
+#   tools/gn.py --mode=release --arch=<x64|arm64>
+#   ninja dartaotruntime_product
 # The VM refuses snapshots whose feature string differs, and the official
 # dart2wasm_product.snapshot (like every AOT snapshot the released SDK ships)
-# was produced by a PRODUCT gen_snapshot: a --mode=release runtime fails with
-# "the snapshot requires 'product ...' but the VM has 'release ...'" (seen on
-# the first linux-x64 build here). sdk/BUILD.gn ships runtime/bin:dartaotruntime_product
-# as bin/dartaotruntime, so that is the target; --mode=product makes EVERY
-# unit PRODUCT (the *_product targets alone would leave //runtime/engine's
-# units release-compiled, and PRODUCT and non-PRODUCT VM objects must not be
-# mixed: Isolate/Thread layouts differ). It also defines DART_DISABLE_TIMELINE
-# on Linux, which strips timeline/profiler code but is not part of the
-# snapshot version hash or feature string.
+# was produced by a PRODUCT gen_snapshot: a plain --mode=release runtime (the
+# `dartaotruntime` target) fails with "the snapshot requires 'product ...'
+# but the VM has 'release ...'" (seen on the first linux-x64 build here).
+# sdk/BUILD.gn ships runtime/bin:dartaotruntime_product as bin/dartaotruntime,
+# and that target is PRODUCT in a --mode=release build too (dart_product_config)
+# — so the recipe is exactly the SDK's own: release mode, the _product target.
+# NOT --mode=product: that runtime passes --help but SEGFAULTS (si_addr=0x8)
+# on dart2wasm's real compile. It defines DART_DISABLE_TIMELINE for the
+# runtime — a configuration the SDK only builds for its offsets/regexp
+# generator executables, never a runtime; release mode keeps the timeline +
+# profiler the official binary has. The smoke's compile step (hello.dart
+# --standalone through the archive) exists because --help did not catch it.
 #   dartaotruntime_product links //runtime:libdart_aotruntime_product
 #   (dart_api_impl, native_api_impl, analyze_snapshot_api_impl, version), the
 #   libdart_vm / libdart_lib / libdart_platform source sets compiled as a
@@ -37,11 +39,13 @@
 #   (dart:io + io_natives + builtin), libdart_builtin_product,
 #   shared_object_loaders_product (Dart_LoadELF), native_assets_api_product,
 #   icudtl_cc, and the third_party source sets (boringssl, icu, zlib,
-#   perfetto, double-conversion). The two engine units add the DartEngine_*
-#   C API the SDK's own samples/embedder uses — without them an embedder
-#   cannot reach DartUtils::SetupCoreLibraries (print does not work without
-#   it) from C or Rust. dart_embedder/assemble_bundle.sh archives exactly
-#   those link inputs, minus dartaotruntime_product's six CLI units.
+#   perfetto, double-conversion). dart_embedder/assemble_bundle.sh archives
+#   exactly those link inputs, minus dartaotruntime_product's six CLI units.
+#   An embedder starts the VM with dart::embedder::InitOnce (public header) and
+#   dart::bin::DartUtils::SetupCoreLibraries (internal, but in the archive —
+#   print does not work without it); the DartEngine_* helpers of
+#   //runtime/engine are NOT included: they compile without PRODUCT in release
+#   mode, and PRODUCT and non-PRODUCT VM objects must not be mixed.
 # One patch to the checkout (-fPIC instead of -fPIE, see below): the archive
 # must link into a shared object, and PIE code's thread-local relocations
 # cannot.
@@ -275,10 +279,9 @@ OTHER="$(git -C "$SDK" status --short --untracked-files=no | grep -v 'build/conf
 }
 
 # --- configure + build --------------------------------------------------------
-GN_MODE=product
+GN_MODE=release
 RUNTIME_TARGET=dartaotruntime_product
-ENGINE_OBJECTS="obj/runtime/engine/engine_aot_set.engine.o obj/runtime/engine/engine_aot_set.dart_engine_impl.o"
-NINJA_TARGETS="$RUNTIME_TARGET $ENGINE_OBJECTS"
+NINJA_TARGETS="$RUNTIME_TARGET"
 # out dir naming is gn.py's (out/ProductX64 on Linux, xcodebuild/ProductARM64
 # on macOS), so ask it rather than guess.
 OUT_DIR="$( cd "$SDK" && python3 -c '
@@ -289,7 +292,7 @@ echo "=== gn gen --mode=$GN_MODE --arch=$ARCH -> $OUT_DIR"
 ( cd "$SDK" && python3 tools/gn.py --mode="$GN_MODE" --arch="$ARCH" )
 
 if [ "$SKIP_BUILD" = 0 ]; then
-  echo "=== ninja -j$JOBS $NINJA_TARGETS  (~1100 translation units; 9 min on 4 cores)"
+  echo "=== ninja -j$JOBS $NINJA_TARGETS  (~1100 translation units; 8 min on 4 cores)"
   BUILD_START="$(date +%s)"
   # shellcheck disable=SC2086
   "$SDK/buildtools/ninja/ninja" -C "$SDK/$OUT_DIR" -j "$JOBS" $NINJA_TARGETS

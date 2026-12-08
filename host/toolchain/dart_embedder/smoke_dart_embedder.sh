@@ -9,9 +9,11 @@
 #   2. the bundle's own dart2wasm_product.snapshot — `--help` must print the
 #      usage and exit 64, exactly as `dartaotruntime dart2wasm_product.snapshot
 #      --help` does. This is the workload PR 3 ships.
-#   3. the bundle's dart2wasm_product.snapshot + dart2wasm_standalone_platform.dill,
-#      on the official runtime, compile smoke/hello.dart `--standalone` to a
-#      core module: the dill must be the STANDALONE summary (the SDK's
+#   3. the bundle's dart2wasm_product.snapshot + dart2wasm_standalone_platform.dill
+#      compile smoke/hello.dart `--standalone` to a core module — run THROUGH
+#      THE ARCHIVE (the step-1 executable in main mode): a real frontend
+#      workload, which a --mode=product runtime segfaults on while passing
+#      --help; and the dill must be the STANDALONE summary (the SDK's
 #      dart2wasm_platform.dill is the web/JS platform and fails here).
 #   4. the bundle linked into a SHARED object and dlopen'd (the cdylib mode).
 #
@@ -23,6 +25,11 @@
 # tina_smoke_greet (a version script, as a Rust cdylib's does — no Dart_* or
 # std::__2 symbol may leak) and name no C++ runtime in DT_NEEDED. macOS uses
 # the system clang and libc++ (-lc++).
+#
+# The smoke's embedder code (smoke/embedder.h) is the sequence
+# dartaotruntime's main_impl.cc runs on the public API — dart::embedder::InitOnce,
+# Dart_Initialize, Dart_CreateIsolateGroup, DartUtils::SetupCoreLibraries,
+# _startMainIsolate + the message loop — the same one PR 3's add-on uses.
 #
 # usage: smoke_dart_embedder.sh <bundle-dir> <official-dart-sdk> <work-dir> <target>
 # env:   CC, CXX override the compilers (macOS defaults cc/c++; Linux takes the
@@ -53,6 +60,7 @@ case "$TARGET" in
     [ -x "$TCC" ] && [ -x "$TCXX" ] && [ -d "$SYSROOT" ] ||
       fail "the SDK toolchain paths in MANIFEST are not valid here; set CC/CXX for a system-compiler smoke"
     CFLAGS="--sysroot=$SYSROOT"
+    CXXFLAGS="--sysroot=$SYSROOT -std=c++17 -fno-exceptions -fno-rtti"
     LFLAGS="--sysroot=$SYSROOT -nostdlib++ -static-libgcc"
     STDLIB="$BUNDLE/lib/libc++.a $BUNDLE/lib/libunwind.a"
     HIDE="-Wl,--exclude-libs=libc++.a -Wl,--exclude-libs=libunwind.a"
@@ -69,6 +77,7 @@ case "$TARGET" in
     TCC="${CC:-cc}"
     TCXX="${CXX:-c++}"
     CFLAGS=""
+    CXXFLAGS="-std=c++17"
     LFLAGS=""
     STDLIB=""
     HIDE=""
@@ -86,8 +95,8 @@ echo "=== dart compile aot-snapshot hello.dart ($DART_SDK)"
 "$DART_SDK/bin/dart" compile aot-snapshot -o "$WORK/hello.aot" "$HERE/smoke/hello.dart"
 
 echo "=== link the smoke executable against the bundle ($TCXX; flags: $FLAGS)"
-"$TCC" $CFLAGS -c -I"$BUNDLE" -o "$WORK/dart_aot_embedder_smoke.o" \
-  "$HERE/smoke/dart_aot_embedder_smoke.c"
+"$TCXX" $CXXFLAGS -c -I"$BUNDLE" -I"$HERE/smoke" -o "$WORK/dart_aot_embedder_smoke.o" \
+  "$HERE/smoke/dart_aot_embedder_smoke.cc"
 # shellcheck disable=SC2086
 "$TCXX" $LFLAGS $HIDE -o "$WORK/dart_aot_embedder_smoke" "$WORK/dart_aot_embedder_smoke.o" \
   $ARCHIVES $STDLIB $FLAGS
@@ -116,25 +125,27 @@ head -n 3 "$WORK/dart2wasm.out"
 [ "$RC" -eq 64 ] || fail "dart2wasm --help exited $RC, expected 64"
 grep -q "Usage: dart2wasm" "$WORK/dart2wasm.out" || fail "dart2wasm --help printed no usage"
 
-# The bundled dill must be the STANDALONE platform summary: the same two
-# files, run the official runtime, compile hello.dart --standalone. The SDK's
-# web/JS dart2wasm_platform.dill fails exactly this (no dart:io under
-# --standalone), which is how the first bundle shipped the wrong dill.
-echo "=== dart2wasm --standalone with the bundle's snapshot + platform dill on hello.dart"
-# shellcheck disable=SC2086
-"$DART_SDK/bin/dartaotruntime" "$BUNDLE/dart2wasm/dart2wasm_product.snapshot" \
+# A REAL dart2wasm compile THROUGH THE ARCHIVE (the smoke executable in main
+# mode, dart2wasm's snapshot as the AOT snapshot) — not just --help: a
+# --mode=product runtime passes --help and segfaults on this compile. Two
+# more things it pins: the bundled dill must be the STANDALONE platform
+# summary (the SDK's web/JS dart2wasm_platform.dill fails exactly here — no
+# dart:io under --standalone — which is how the first bundle shipped the
+# wrong dill), and dart2wasm's `exitCode = 0` path leaves the output behind.
+echo "=== dart2wasm --standalone through the archive, with the bundle's platform dill, on hello.dart"
+"$WORK/dart_aot_embedder_smoke" "$BUNDLE/dart2wasm/dart2wasm_product.snapshot" \
   --platform "$BUNDLE/dart2wasm/dart2wasm_standalone_platform.dill" --standalone \
   --enable-experimental-wasm-interop --no-minify --no-strip-wasm -O0 \
   "$HERE/smoke/hello.dart" "$WORK/hello.core.wasm" > "$WORK/dart2wasm-compile.out" 2>&1 ||
-  { cat "$WORK/dart2wasm-compile.out"; fail "dart2wasm --standalone did not compile hello.dart with the bundled dill"; }
+  { cat "$WORK/dart2wasm-compile.out"; fail "dart2wasm --standalone through the archive did not compile hello.dart (exit $?)"; }
 [ -s "$WORK/hello.core.wasm" ] || fail "dart2wasm --standalone wrote no module"
 [ "$(head -c 4 "$WORK/hello.core.wasm" | od -An -tx1 | tr -d ' \n')" = "0061736d" ] ||
   fail "the module has no wasm header (\0asm)"
 echo "core module: $(wc -c < "$WORK/hello.core.wasm") bytes"
 
 echo "=== the bundle as a shared object, dlopen'd (PR 3's cdylib link)"
-"$TCC" $CFLAGS -c -fPIC -I"$BUNDLE" -o "$WORK/dart_aot_embedder_dylib.o" \
-  "$HERE/smoke/dart_aot_embedder_dylib.c"
+"$TCXX" $CXXFLAGS -c -fPIC -I"$BUNDLE" -I"$HERE/smoke" -o "$WORK/dart_aot_embedder_dylib.o" \
+  "$HERE/smoke/dart_aot_embedder_dylib.cc"
 # shellcheck disable=SC2086
 "$TCXX" $SO_FLAGS $LFLAGS $HIDE $EXPORTS -o "$WORK/$SONAME" "$WORK/dart_aot_embedder_dylib.o" \
   $ARCHIVES $STDLIB $FLAGS

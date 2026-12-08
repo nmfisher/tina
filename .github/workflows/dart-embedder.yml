@@ -34,9 +34,11 @@
 # Linux smoke links with the SDK's clang against its Debian sysroot (the
 # reference runtime's own link: GLIBC_2.18 floor, no libc++.so.1), hello.aot
 # runs through the archive (executable AND shared-object link), then the
-# bundle's own dart2wasm_product.snapshot runs its --help through it and,
-# with the bundled dart2wasm_standalone_platform.dill, compiles hello.dart
-# --standalone (the dill check: the SDK's web/JS dill fails exactly that).
+# bundle's own dart2wasm_product.snapshot runs its --help through it and then
+# compiles hello.dart --standalone with the bundled
+# dart2wasm_standalone_platform.dill, also through the archive (a real
+# frontend workload: a --mode=product runtime passes --help and segfaults on
+# it; and the SDK's web/JS dill fails exactly this compile).
 name: dart-embedder
 
 on:

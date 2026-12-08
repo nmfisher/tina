@@ -36,10 +36,11 @@ own clang).
 
 ```
 libtina_dart_compiler-deps-3.14.0-linux-x64/
-  lib/libdart_aot_embedder.a               Dart-owned objects (the VM, platform,
+  lib/libdart_aot_embedder.a               Dart-owned objects: the VM, platform,
                                            dart:io + bin natives, the ELF/Mach-O
-                                           loaders behind Dart_LoadELF, the
-                                           DartEngine_* C API)
+                                           loaders behind Dart_LoadELF, and the
+                                           embedder entry points (InitOnce,
+                                           DartUtils::SetupCoreLibraries)
   lib/libdart_aot_embedder_third_party.a   the third_party objects dartaotruntime
                                            links: boringssl, icu, zlib, perfetto,
                                            double-conversion
@@ -51,7 +52,6 @@ libtina_dart_compiler-deps-3.14.0-linux-x64/
                                            (dart_api.h, dart_native_api.h,
                                            dart_tools_api.h, dart_embedder_api.h,
                                            dart_api_dl.*, bin/dart_io_api.h, ...)
-                                           + dart_engine.h
   dart2wasm/dart2wasm_product.snapshot     from the official SDK at the same tag
   dart2wasm/dart2wasm_standalone_platform.dill
                                            the --standalone platform summary dart2wasm
@@ -125,39 +125,55 @@ Both archives are the object files on the link line of
 `//runtime/bin:dartaotruntime_product` — the gn target `sdk/BUILD.gn` ships as
 `bin/dartaotruntime` — minus its six CLI units (`main`, `main_impl`,
 `main_options`, `loader`, `gzip`, `snapshot_empty`: a cdylib has no `main`
-and PR 3 loads snapshots itself), plus `engine.o` and `dart_engine_impl.o`
-from `//runtime/engine:engine_aot_set`. Those two carry the `DartEngine_*` C
-API the SDK's own `samples/embedder` uses; an embedder needs them because
-`print` only works after `DartUtils::SetupCoreLibraries`, an internal C++
-function no C or Rust caller can reach. `assemble_bundle.sh` derives the list
-with `ninja -t inputs` and asserts the expected units are there, so an SDK
-that moves a unit fails the build instead of shipping a different archive.
-Debug line info (`-g3`) is stripped; symbol tables stay.
+and PR 3 loads snapshots itself). Nothing else: nothing is compiled outside
+gn, and nothing comes from `//runtime/engine` — its `DartEngine_*` helpers
+compile without PRODUCT in a release build and must not be mixed with the
+PRODUCT VM (`Isolate`/`Thread` layouts differ). `assemble_bundle.sh` derives
+the list with `ninja -t inputs` and asserts the expected units and symbols
+are there, so an SDK that moves one fails the build instead of shipping a
+different archive. Debug line info (`-g3`) is stripped; symbol tables stay.
+
+An embedder starts the VM the way `dartaotruntime`'s `main_impl.cc` does, on
+the public API plus two bin symbols the archive carries:
+`dart::embedder::InitOnce` (public, `include/dart_embedder_api.h`),
+`Dart_Initialize`, `Dart_CreateIsolateGroup` on the dlopen'd snapshot's
+`_kDartSnapshotData`/`_kDartSnapshotText`, then
+`dart::bin::DartUtils::SetupCoreLibraries` (internal; declare it to its
+`dartutils.h` signature — `print` does not work without it), then
+`dart:isolate`'s `_startMainIsolate` and the message loop. The smoke's
+`smoke/embedder.h` is that sequence in ~120 lines; PR 3's add-on uses the
+same one.
 
 Objects are compiled `-fPIC -fvisibility=hidden -O2` with `PRODUCT`
-defined (both below); only the `DART_EXPORT` `Dart_*` API symbols have
-default visibility.
+defined (below); only the `DART_EXPORT` `Dart_*` API symbols have default
+visibility.
 
-## PRODUCT, not release — the snapshot compatibility rule
+## The `_product` target in release mode — the snapshot compatibility rule
 
 The VM rejects a snapshot whose version hash (an md5 over the snapshot
 format sources, pinned by the tag) or feature string (mode, sanitizer flags,
 arch, OS) differs from its own. Every AOT snapshot the released SDK ships,
 including `dart2wasm_product.snapshot`, was written by a PRODUCT
 `gen_snapshot`, so the runtime must be PRODUCT: the first `--mode=release`
-build here reported
+build of the plain `dartaotruntime` target here reported
 
     the snapshot requires 'product no-asan … x64 linux no-compressed-pointers'
     but the VM has 'release no-asan … x64 linux no-compressed-pointers'
 
-The script therefore configures `tools/gn.py --mode=product`, which makes
-every unit PRODUCT. Building `dartaotruntime_product` in `--mode=release`
-instead (what the SDK's own build does) would leave `//runtime/engine`'s
-units release-compiled, and PRODUCT and non-PRODUCT VM objects must not be
-mixed (`Isolate`/`Thread` layouts differ). `--mode=product` also defines
-`DART_DISABLE_TIMELINE` on Linux, which strips timeline/profiler code and is
-not part of the snapshot check. The script refuses to continue unless the
-built runtime's banner equals the official SDK's.
+`sdk/BUILD.gn` ships `runtime/bin:dartaotruntime_product` as
+`bin/dartaotruntime`, and `dart_product_config` makes that target PRODUCT in
+a `--mode=release` build too — so the recipe is exactly the SDK's own:
+`tools/gn.py --mode=release`, target `dartaotruntime_product`.
+
+NOT `--mode=product`. That also makes the runtime PRODUCT, and it passes
+`--help`, but it SEGFAULTS on dart2wasm's real compile (`si_addr=0x8`): the
+mode defines `DART_DISABLE_TIMELINE` for the runtime, a configuration the
+SDK builds only for its offsets/regexp generator executables, never a
+runtime (release mode keeps the timeline + profiler the official binary
+has). Found when PR 3's first add-on crashed: the smoke now runs
+`hello.dart --standalone` through the archive, not just `--help`. The
+script refuses to continue unless the built runtime's banner equals the
+official SDK's.
 
 ## The one SDK patch: `-fPIC`
 
@@ -191,8 +207,8 @@ host/toolchain/build_dart_embedder.sh --target linux-x64 --sdk-root ~/dart-sdk-r
 
 First run: clones depot_tools (`gclient`) and the SDK at the tag, `gclient
 sync` (~7 GB: the Fuchsia clang, Debian sysroots, gn, ninja, third_party),
-applies the patch, `gn gen`, `ninja` (~1100 units; 7 min with `-j5` on 4
-cores here), then the bundle and the smoke test. Later runs reuse
+applies the patch, `gn gen`, `ninja` (~1100 units; 7-9 min with `-j5` on
+4 cores here), then the bundle and the smoke test. Later runs reuse
 `--sdk-root` (default `~/.cache/tina/dart-embedder/dart-<tag>`) and only pay
 the ninja increment. `--dart-sdk` is an official SDK at the same version:
 the bundle's snapshot and dill come from it and the smoke compiles against
@@ -206,16 +222,20 @@ script does not pretend to trim them.
 ## Smoke (`smoke_dart_embedder.sh`, run at the end of every build)
 
 1. `dart compile aot-snapshot` of `smoke/hello.dart` under the official SDK.
-2. Compile the smoke C with the SDK clang (`cc` on macOS) and link with the
-   recipe above; run `greet()` (string returned through the C API) and
-   `main()` (through `dart:io`'s `print`, i.e. the bin natives).
-3. Run the bundle's own `dart2wasm_product.snapshot --help` on the archive:
-   usage on stdout, exit 64, exactly like `dartaotruntime`.
-4. Run the bundle's snapshot + `dart2wasm_standalone_platform.dill` on the
-   official `dartaotruntime` and compile `smoke/hello.dart` `--standalone`
-   to a core module: proves the dill is the standalone summary (the SDK's
-   web/JS `dart2wasm_platform.dill` fails this — no `dart:io`).
-5. Link `smoke/dart_aot_embedder_dylib.c` with `-shared` (Linux) /
+2. Compile the smoke C++ (the SDK clang++ on Linux, the system c++ on macOS)
+   and link with the recipe above; run `greet()` (string returned through
+   the API) and `main()` (through `dart:io`'s `print`, i.e. the bin natives).
+   The embedder sequence is `smoke/embedder.h` (above).
+3. Run the bundle's own `dart2wasm_product.snapshot --help` through the
+   step-2 executable: usage on stdout, exit 64, exactly like `dartaotruntime`.
+4. A REAL compile through the archive: the step-2 executable in main mode
+   runs the bundle's `dart2wasm_product.snapshot` on `smoke/hello.dart`
+   `--standalone`, with the bundle's `dart2wasm_standalone_platform.dill` as
+   `--platform`, to a core module (72 KB). This is the frontend workload a
+   `--mode=product` runtime segfaults on while passing `--help`, and the dill
+   check (the SDK's web/JS `dart2wasm_platform.dill` fails here — no
+   `dart:io`).
+5. Link `smoke/dart_aot_embedder_dylib.cc` with `-shared` (Linux) /
    `-dynamiclib` (macOS) and `dlopen` it from `smoke/dylib_host.c`: a VM
    inside a shared object, the PR 3 cdylib link. The library exports only
    `tina_smoke_greet` (a version script / exported-symbols list, as a Rust
@@ -229,18 +249,19 @@ the SDK at the bundle's tag.
 ## Validation record
 
 linux-x64 (4 cores, 15 GB RAM, this container): `gclient sync` 8 min cold
-(7.2 GB), 12 s warm; `gn gen` 1 s; `ninja -j5` 7 min 8 s for the 1085-step
-product build (a `--mode=release` build of the same targets took 8.5 min);
-bundle 401 Dart + 673 third_party objects, 34 MB unpacked, 20 MB tar.gz
-(the standalone dill is 7.8 MB where the web one was 8.8).
-Smoke: all five steps green, including `dart2wasm_product.snapshot --help`
-through the archive (usage, exit 64), the bundled snapshot + standalone dill
-compiling `hello.dart` `--standalone` on the official runtime (a 72 KB core
+(7.2 GB), 12 s warm; `gn gen` 1 s; `ninja -j5` 7 min 43 s for the 1127-step
+release build of `dartaotruntime_product` (the `--mode=product` build of the
+same target took 7 min 7 s — and its runtime segfaulted on the real compile,
+see above); bundle 399 Dart + 715 third_party objects, 34 MB unpacked, 20 MB
+tar.gz. The locally built `dartaotruntime_product` compiles `hello.dart`
+`--standalone` with the official snapshot exactly as the official runtime
+does (71 KB module). Smoke: all five steps green — `--help` through the
+archive (usage, exit 64), the real compile through the archive (72 KB core
 module; the same smoke with the web dill swapped in fails), and the dlopen'd
 shared object, whose `NEEDED` is exactly the reference runtime's
 (`libdl.so.2 libpthread.so.0 libm.so.6 libc.so.6 ld-linux-x86-64.so.2`,
 floor `GLIBC_2.18`). Two independent builds produced byte-identical tarballs
-(sha256 `14921b25…` for this host's run) — the inner `SHA256SUMS` is the
+(sha256 `8093c7c4…` for this host's run) — the inner `SHA256SUMS` is the
 content identity to pin if a different toolchain host ever differs.
 
 macos-arm64: not built here (no Mac) — the first run is the CI job's.
@@ -257,8 +278,9 @@ macos-arm64: not built here (no Mac) — the first run is the CI job's.
   Security -framework Foundation -framework CoreServices -lobjc -lc++` (from
   `common_embedder_dart_io`), plus whatever `-Wl,-U,…` undefined-symbol
   allowances the reference link uses.
-- Object file names are Mach-O; `nm` symbol checks accept the leading
-  underscore; `ar rcs` is Apple's `ar`; the export list is
+- Object file names are Mach-O; the `nm` symbol checks accept the leading
+  underscore and run the two C++ signatures through `c++filt` (Xcode CLT
+  ships it); `ar rcs` is Apple's `ar`; the export list is
   `-exported_symbols_list`.
 - No codesigning: an archive is not signed. The ad-hoc signing the SDK's gn
   config applies to executables (`codesigning_identity = "-"`) touches only
