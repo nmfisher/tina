@@ -43,7 +43,8 @@ void tina_dart_configure(const uint8_t* snapshot,
 // invocation (PR 1): --platform <the embedded dill, materialized under
 // work_dir/build/> --packages <work_dir>/.dart_tool/package_config.json
 // --standalone --enable-experimental-wasm-interop --no-minify --no-strip-wasm
-// -O0 -Ddart.wasm.baseUri=file://<entry dir>/ -Ddart.wasm.isWindows=<bool>
+// -O0 -Ddart.wasm.baseUri=file://<entry dir, percent-encoded>/
+// -Ddart.wasm.isWindows=<bool>
 // <entry> <output> --recorded-uses <work_dir>/build/recorded_uses.json.
 //
 // Returns TINA_DART_OK when the output exists and is non-empty; otherwise a

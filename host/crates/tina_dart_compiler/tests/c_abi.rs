@@ -107,6 +107,20 @@ fn a_trivial_program_compiles_to_a_core_module() {
 }
 
 #[test]
+fn a_work_dir_with_spaces_in_its_path_compiles() {
+    // The base URI the shim hands dart2wasm is percent-encoded (review
+    // nit): a space in the work dir must not turn into a URI the frontend
+    // parses differently from the path it was built from.
+    let work = work_dir("space dir", "hello.dart", HELLO);
+    assert!(work.to_string_lossy().contains(' '), "{:?}: the label must put a space in the path", work);
+    let output = work.join("build/hello.core.wasm");
+    let outcome = compile(&work, "bin/hello.dart", &output);
+    assert_eq!(outcome.code, TINA_COMPILER_OK, "error: {:?}", outcome.error);
+    assert!(is_wasm(&output));
+    assert!(work.join("build/recorded_uses.json").is_file());
+}
+
+#[test]
 fn a_second_compile_in_the_same_process_works() {
     // The VM is initialized once per process; each compile is its own
     // isolate group on top of it.

@@ -184,7 +184,7 @@ fn install_downloads_verifies_and_decompresses() {
     assert_eq!(dir, f.addon.bundle_lib, "writable bundle lib is the install dir");
     let installed = f
         .addon
-        .install_with(&dir, |url, to| tina_wasm_host::compiler_addon::fetch_blocking(url, to))
+        .install_with(&dir, |url, to, max| tina_wasm_host::compiler_addon::fetch_blocking(url, to, max))
         .expect("install");
     assert_eq!(installed, dir.join(LIBRARY_FILE_NAME));
     // The name is the platform's — what the release publishes for it — not
@@ -211,7 +211,7 @@ fn a_digest_mismatch_installs_nothing() {
     let dir = f.addon.install_dir();
     let error = f
         .addon
-        .install_with(&dir, |url, to| tina_wasm_host::compiler_addon::fetch_blocking(url, to))
+        .install_with(&dir, |url, to, max| tina_wasm_host::compiler_addon::fetch_blocking(url, to, max))
         .expect_err("must refuse");
     assert!(error.contains("sha256"), "{error}");
     assert!(error.contains("refusing"), "{error}");
@@ -230,7 +230,7 @@ fn a_same_length_digest_mismatch_installs_nothing() {
     let dir = f.addon.install_dir();
     let error = f
         .addon
-        .install_with(&dir, |url, to| tina_wasm_host::compiler_addon::fetch_blocking(url, to))
+        .install_with(&dir, |url, to, max| tina_wasm_host::compiler_addon::fetch_blocking(url, to, max))
         .expect_err("must refuse");
     assert!(error.contains("sha256") && error.contains("refusing"), "{error}");
     assert!(!dir.join(LIBRARY_FILE_NAME).exists());
@@ -243,7 +243,7 @@ fn a_size_mismatch_installs_nothing() {
     expectation.size += 1;
     let addon = Addon::new(expectation, &f.addon.bundle_lib.join("..").join("bin"), f.addon.home_lib.clone());
     let error = addon
-        .install_with(&addon.install_dir(), |url, to| tina_wasm_host::compiler_addon::fetch_blocking(url, to))
+        .install_with(&addon.install_dir(), |url, to, max| tina_wasm_host::compiler_addon::fetch_blocking(url, to, max))
         .expect_err("must refuse");
     assert!(error.contains("bytes, expected"), "{error}");
     assert_eq!(addon.discover(), Disposition::Absent);
@@ -256,7 +256,7 @@ fn a_missing_download_installs_nothing() {
     expectation.url = format!("{}/nope.so.gz", f.addon.expectation.url.trim_end_matches("/addon.so.gz"));
     let addon = Addon::new(expectation, &f.addon.bundle_lib.join("..").join("bin"), f.addon.home_lib.clone());
     let error = addon
-        .install_with(&addon.install_dir(), |url, to| tina_wasm_host::compiler_addon::fetch_blocking(url, to))
+        .install_with(&addon.install_dir(), |url, to, max| tina_wasm_host::compiler_addon::fetch_blocking(url, to, max))
         .expect_err("must refuse");
     assert!(error.contains("404"), "{error}");
     assert_eq!(addon.discover(), Disposition::Absent);
@@ -269,7 +269,7 @@ fn minisign_when_configured_fails_closed_without_the_tool() {
     expectation.minisign_pub = Some(PathBuf::from("/nonexistent/release.pub"));
     let addon = Addon::new(expectation, &f.addon.bundle_lib.join("..").join("bin"), f.addon.home_lib.clone());
     let error = addon
-        .install_with(&addon.install_dir(), |url, to| tina_wasm_host::compiler_addon::fetch_blocking(url, to))
+        .install_with(&addon.install_dir(), |url, to, max| tina_wasm_host::compiler_addon::fetch_blocking(url, to, max))
         .expect_err("must refuse");
     // Either the sidecar is missing (404 → fetch error) or minisign is not
     // installed: both are a refusal, and both leave no library.
@@ -305,7 +305,7 @@ fn a_read_only_bundle_lib_falls_back_to_the_home_lib() {
     }
     assert_eq!(dir, addon.home_lib);
     let installed = addon
-        .install_with(&dir, |url, to| tina_wasm_host::compiler_addon::fetch_blocking(url, to))
+        .install_with(&dir, |url, to, max| tina_wasm_host::compiler_addon::fetch_blocking(url, to, max))
         .expect("install into the home lib");
     assert!(installed.starts_with(&addon.home_lib));
     assert_eq!(addon.discover(), Disposition::Ready(installed), "the verified home library, not the stale bundle one");
@@ -395,6 +395,57 @@ fn a_dev_toolchain_host_reports_the_toolchain_it_has() {
     assert!(!info.installed && info.url.is_empty());
 }
 
+/// Review nit: the staging dir used to be a fixed name, so two installs into
+/// the same dir (a build's and `tina compiler install`) shared one partial
+/// download. It is now per install; two concurrent installs both succeed and
+/// leave a complete, verified library and no staging dir behind.
+#[test]
+fn two_concurrent_installs_into_one_dir_both_succeed() {
+    let f = fixture("concurrent", None);
+    let dir = f.addon.install_dir();
+    let mut threads = Vec::new();
+    for _ in 0..2 {
+        let addon = f.addon.clone();
+        threads.push(std::thread::spawn(move || {
+            addon.install_with(&addon.install_dir(), |url, to, max| {
+                tina_wasm_host::compiler_addon::fetch_blocking(url, to, max)
+            })
+        }));
+    }
+    for thread in threads {
+        thread.join().expect("thread").expect("both installs succeed");
+    }
+    let library = dir.join(LIBRARY_FILE_NAME);
+    assert_eq!(std::fs::read(&library).expect("library"), f.library);
+    assert_eq!(f.addon.discover(), Disposition::Ready(library));
+    let leftovers: Vec<_> = std::fs::read_dir(&dir)
+        .expect("dir")
+        .map(|e| e.expect("entry").file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with(".tina-dartcompiler-install"))
+        .collect();
+    assert!(leftovers.is_empty(), "staging dirs left: {leftovers:?}");
+}
+
+/// Review nit: the download is streamed to disk under a cap (the baked
+/// size; a ceiling otherwise), never buffered whole. A body over the cap is
+/// refused and deleted.
+#[test]
+fn a_download_over_the_cap_is_refused_and_deleted() {
+    let root = scratch("cap");
+    let routes = Arc::new(Mutex::new(vec![("/big.bin".to_owned(), vec![7u8; 4096])]));
+    let (base, server) = mock_server(routes);
+    let to = root.join("download.bin");
+    let error = tina_wasm_host::compiler_addon::fetch_blocking(&format!("{base}/big.bin"), &to, 1024)
+        .expect_err("must refuse");
+    assert!(error.contains("more than 1024 bytes") && error.contains("refusing"), "{error}");
+    assert!(!to.exists(), "the partial download was deleted");
+    // Within the cap: the whole body, on disk.
+    tina_wasm_host::compiler_addon::fetch_blocking(&format!("{base}/big.bin"), &to, 8192)
+        .expect("within the cap");
+    assert_eq!(std::fs::metadata(&to).expect("metadata").len(), 4096);
+    drop(server);
+}
+
 /// The real binary's early dispatches, on an unbaked dev build: the
 /// install subcommand says there is nothing to install (no digest baked
 /// in) and exits 1; the compile child's protocol rejects bad arguments
@@ -425,9 +476,9 @@ fn an_installed_add_on_is_reported_not_downloaded_again() {
     let f = fixture("already", None);
     let dir = f.addon.install_dir();
     let downloads = AtomicU64::new(0);
-    let fetch = |url: &str, to: &Path| {
+    let fetch = |url: &str, to: &Path, max: u64| {
         downloads.fetch_add(1, Ordering::SeqCst);
-        tina_wasm_host::compiler_addon::fetch_blocking(url, to)
+        tina_wasm_host::compiler_addon::fetch_blocking(url, to, max)
     };
     // Not installed yet: one download, then in place.
     assert_eq!(install_compiler(&f.addon, fetch).expect("install"), CompilerInstall::Installed(dir.join(LIBRARY_FILE_NAME)));

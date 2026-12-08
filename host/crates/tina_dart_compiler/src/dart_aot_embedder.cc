@@ -309,6 +309,29 @@ std::string parent_directory(const std::string& path) {
   return slash == std::string::npos ? std::string(".") : (slash == 0 ? std::string("/") : path.substr(0, slash));
 }
 
+// A path for a file:// URI, percent-encoded the way the host encodes its
+// package_config file URIs (package_config.rs, percent_encode_uri_path):
+// every byte outside the unreserved set (A-Z a-z 0-9 - . _ ~) and '/' is
+// %XX. A space or '#' in a work dir would otherwise make a URI the
+// frontend parses differently from the path it was built from.
+std::string file_uri_path(const std::string& path) {
+  static const char* kHex = "0123456789ABCDEF";
+  std::string out;
+  out.reserve(path.size());
+  for (unsigned char c : path) {
+    const bool unreserved = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+                            c == '-' || c == '.' || c == '_' || c == '~' || c == '/';
+    if (unreserved) {
+      out.push_back(static_cast<char>(c));
+    } else {
+      out.push_back('%');
+      out.push_back(kHex[c >> 4]);
+      out.push_back(kHex[c & 15]);
+    }
+  }
+  return out;
+}
+
 // A path under work_dir that stays there: no absolute path, no `..`
 // segment (the host confines plugin sources already; this is the library's
 // own check before it hands the path to Dart).
@@ -516,7 +539,7 @@ int32_t tina_dart_compile(const char* work_dir,
   if (!write_file_if_different(dill_path, g_platform_dill, g_platform_dill_size, &error)) {
     return fail(TINA_DART_SETUP_FAILED, error);
   }
-  const std::string entry_dir_uri = "file://" + parent_directory(entry) + "/";
+  const std::string entry_dir_uri = "file://" + file_uri_path(parent_directory(entry)) + "/";
   const std::string recorded_uses = build_dir + "/recorded_uses.json";
   const std::vector<std::string> args = {
       "--platform", dill_path,

@@ -1027,7 +1027,12 @@ impl CompileService {
             .parent()
             .map(|dir| dir.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let bin_dir_uri = format!("file://{bin_dir}/");
+        // Percent-encoded like the package_config's own file URIs: a space
+        // or `#` in a work dir must not change what the frontend parses.
+        let bin_dir_uri = format!(
+            "file://{}/",
+            crate::package_config::percent_encode_uri_path(&bin_dir)
+        );
         // The add-on: dart2wasm through the library, in this (child)
         // process — the flag set is the library's (it embeds the standalone
         // platform dill), so only the paths cross.

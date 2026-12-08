@@ -240,20 +240,31 @@ pub fn file_uri(root: &Path) -> Result<String, String> {
             .join(root)
     };
     let absolute = std::fs::canonicalize(&absolute).unwrap_or(absolute);
-    let text = absolute.to_string_lossy();
     let mut uri = String::from("file://");
-    for byte in text.bytes() {
-        match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' | b'/' => {
-                uri.push(byte as char)
-            }
-            _ => uri.push_str(&format!("%{byte:02X}")),
-        }
-    }
+    uri.push_str(&percent_encode_uri_path(&absolute.to_string_lossy()));
     if !uri.ends_with('/') {
         uri.push('/');
     }
     Ok(uri)
+}
+
+/// A path for a `file://` URI: every byte outside the unreserved set
+/// (`A-Z a-z 0-9 - . _ ~`) and `/` as `%XX` — a space, `#`, `%`, or a
+/// non-ASCII byte in a work dir would otherwise make a URI the frontend
+/// parses differently from the path it was built from. The add-on's shim
+/// (`dart_aot_embedder.cc`, `file_uri_path`) applies the same rule to
+/// `-Ddart.wasm.baseUri`, and so does the SDK path's base URI here.
+pub fn percent_encode_uri_path(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for byte in text.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' | b'/' => {
+                out.push(byte as char)
+            }
+            _ => out.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    out
 }
 
 fn strip_comment(line: &str) -> &str {
@@ -311,6 +322,12 @@ fn language_version(constraint: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_uri_path_is_percent_encoded_outside_the_unreserved_set() {
+        assert_eq!(super::percent_encode_uri_path("/a b/c#d%/é"), "/a%20b/c%23d%25/%C3%A9");
+        assert_eq!(super::percent_encode_uri_path("/plain/path-1.2_~"), "/plain/path-1.2_~");
+    }
+
     use super::*;
 
     const GREET: &str = "name: wasm_author_slice_plugin\npublish_to: none\nenvironment:\n  sdk: ^3.14.0\ndependencies:\n  wasm_components: ^0.1.1-preview.0\ndev_dependencies:\n  wasm_tools: ^0.1.1-preview.0\n";

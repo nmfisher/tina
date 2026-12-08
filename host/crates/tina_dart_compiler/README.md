@@ -115,7 +115,7 @@ Built linux-x64 from the 3.14.0 bundle: 40.9 MB (`cargo` release, symbols
 kept), 14.2 MB gzipped; exports exactly the two functions; `DT_NEEDED` is
 `librt libpthread libm libdl libc ld-linux` — no `libc++.so.1`, no
 `libstdc++`, no `libgcc_s`; GLIBC floor 2.18 (the SDK sysroot's, PR 2
-ruling 4). `cargo test` runs 8 tests (7 through the VM in `c_abi`, plus
+ruling 4). `cargo test` runs 9 tests (8 through the VM in `c_abi`, plus
 the argument-contract check) in ~3 s with `--test-threads=1`.
 
 ## What ships where

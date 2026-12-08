@@ -347,7 +347,7 @@ impl MultiPluginRegistry {
             dir.display()
         );
         let library = addon
-            .install_with(&dir, |url, to| crate::compiler_addon::fetch_blocking(url, to))
+            .install_with(&dir, |url, to, max| crate::compiler_addon::fetch_blocking(url, to, max))
             .map_err(|error| {
                 eprintln!("tina-wasm-host: compiler add-on install failed: {error}");
                 RegistryError::Failed

@@ -46,6 +46,7 @@
 //! the add-on — that is a PR 4 item.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use sha2::{Digest, Sha256};
 
@@ -188,13 +189,22 @@ impl Addon {
     pub fn install_with(
         &self,
         dir: &Path,
-        fetch: impl Fn(&str, &Path) -> Result<(), String>,
+        fetch: impl Fn(&str, &Path, u64) -> Result<(), String>,
     ) -> Result<PathBuf, String> {
         std::fs::create_dir_all(dir).map_err(|e| format!("creating {}: {e}", dir.display()))?;
         if !writable_dir(dir) {
             return Err(format!("{} is not writable", dir.display()));
         }
-        let staging = dir.join(".tina-dartcompiler-install");
+        // A staging dir per install (pid + a counter): two installs into
+        // the same dir — a build's and `tina compiler install` — never share
+        // a partial download. The final rename is atomic, so whichever
+        // finishes last leaves a complete, verified library.
+        static STAGING: AtomicU64 = AtomicU64::new(0);
+        let staging = dir.join(format!(
+            ".tina-dartcompiler-install-{}-{}",
+            std::process::id(),
+            STAGING.fetch_add(1, Ordering::Relaxed)
+        ));
         std::fs::create_dir_all(&staging).map_err(|e| format!("creating {}: {e}", staging.display()))?;
         let result = self.install_staged(&staging, dir, &fetch);
         let _ = std::fs::remove_dir_all(&staging);
@@ -205,11 +215,14 @@ impl Addon {
         &self,
         staging: &Path,
         dir: &Path,
-        fetch: &impl Fn(&str, &Path) -> Result<(), String>,
+        fetch: &impl Fn(&str, &Path, u64) -> Result<(), String>,
     ) -> Result<PathBuf, String> {
         let name = LIBRARY_FILE_NAME;
         let archive = staging.join(format!("{name}.gz"));
-        fetch(&self.expectation.url, &archive)?;
+        // The body is streamed under a cap: the baked size when there is
+        // one (the check below is exact), a generous ceiling otherwise.
+        let cap = if self.expectation.size != 0 { self.expectation.size } else { MAX_DOWNLOAD_BYTES };
+        fetch(&self.expectation.url, &archive, cap)?;
         // 1. Size and digest of what crossed the network — before anything
         //    reads it as gzip.
         let bytes = std::fs::read(&archive).map_err(|e| format!("reading the download {}: {e}", archive.display()))?;
@@ -232,7 +245,7 @@ impl Addon {
         // 2. minisign, when configured: the signed sidecar must verify.
         if let Some(public_key) = &self.expectation.minisign_pub {
             let signature = staging.join(format!("{name}.gz.minisig"));
-            fetch(&format!("{}.minisig", self.expectation.url), &signature)?;
+            fetch(&format!("{}.minisig", self.expectation.url), &signature, MAX_SIDECAR_BYTES)?;
             let status = std::process::Command::new("minisign")
                 .arg("-V")
                 .arg("-p")
@@ -327,30 +340,63 @@ fn set_executable(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// What `fetch_http` reads when the caller has no baked size to pin the
+/// body to: far above any legitimate add-on (the .gz is ~14 MB), far below
+/// what a hostile or broken endpoint could push into memory or disk.
+pub const MAX_DOWNLOAD_BYTES: u64 = 256 * 1024 * 1024;
+/// The minisign sidecar is a few hundred bytes.
+const MAX_SIDECAR_BYTES: u64 = 1024 * 1024;
+
 /// Fetches [url] to [to] over HTTPS with the host's reqwest client (rustls;
-/// no native TLS). Used by both install paths (the engine's consented
+/// no native TLS), streaming the body to disk under [max_bytes]: it is never
+/// held whole in memory, and a body over the cap is deleted, not buffered
+/// ("refusing it"). Used by both install paths (the engine's consented
 /// install inside the Tokio runtime, and `--install-compiler`).
-pub async fn fetch_http(url: &str, to: &Path) -> Result<(), String> {
+pub async fn fetch_http(url: &str, to: &Path, max_bytes: u64) -> Result<(), String> {
+    use std::io::Write;
     let client = reqwest::Client::builder()
         .build()
         .map_err(|e| format!("HTTP client: {e}"))?;
-    let response = client.get(url).send().await.map_err(|e| format!("GET {url}: {e}"))?;
+    let mut response = client.get(url).send().await.map_err(|e| format!("GET {url}: {e}"))?;
     if !response.status().is_success() {
         return Err(format!("GET {url}: HTTP {}", response.status()));
     }
-    let bytes = response.bytes().await.map_err(|e| format!("reading {url}: {e}"))?;
-    std::fs::write(to, &bytes).map_err(|e| format!("writing {}: {e}", to.display()))
+    let mut file = std::fs::File::create(to).map_err(|e| format!("writing {}: {e}", to.display()))?;
+    let mut written: u64 = 0;
+    loop {
+        let chunk = match response.chunk().await {
+            Ok(Some(chunk)) => chunk,
+            Ok(None) => break,
+            Err(e) => {
+                drop(file);
+                let _ = std::fs::remove_file(to);
+                return Err(format!("reading {url}: {e}"));
+            }
+        };
+        written += chunk.len() as u64;
+        if written > max_bytes {
+            drop(file);
+            let _ = std::fs::remove_file(to);
+            return Err(format!("{url}: more than {max_bytes} bytes; refusing it"));
+        }
+        if let Err(e) = file.write_all(&chunk) {
+            drop(file);
+            let _ = std::fs::remove_file(to);
+            return Err(format!("writing {}: {e}", to.display()));
+        }
+    }
+    Ok(())
 }
 
 /// Runs an async fetch on a private current-thread runtime, for callers that
 /// are not inside one (`--install-compiler`, the registry's install on a
 /// blocking thread).
-pub fn fetch_blocking(url: &str, to: &Path) -> Result<(), String> {
+pub fn fetch_blocking(url: &str, to: &Path, max_bytes: u64) -> Result<(), String> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .map_err(|e| format!("runtime: {e}"))?
-        .block_on(fetch_http(url, to))
+        .block_on(fetch_http(url, to, max_bytes))
 }
 
 /// What `--install-compiler` did.
@@ -369,7 +415,7 @@ pub enum CompilerInstall {
 /// gives); anything else is the download, verification and install.
 pub fn install_compiler(
     addon: &Addon,
-    fetch: impl Fn(&str, &Path) -> Result<(), String>,
+    fetch: impl Fn(&str, &Path, u64) -> Result<(), String>,
 ) -> Result<CompilerInstall, String> {
     if let Disposition::Ready(library) = addon.discover() {
         return Ok(CompilerInstall::AlreadyInstalled(library));
