@@ -20,6 +20,15 @@ final class RegistryErrorFailed extends RegistryError {
   const RegistryErrorFailed() : super._();
 }
 
+/// The WIT `compiler-install-info` record (field order as in the WIT).
+typedef CompilerInstallInfo = ({
+  bool installed,
+  bool stale,
+  String tag,
+  int sizeBytes,
+  String url,
+});
+
 /// The dynamic multi-plugin layer, offered to the engine component. The
 /// boot-time single plugin stays on tina:plugin-host/session untouched;
 /// everything here is mountable at runtime.
@@ -115,4 +124,15 @@ abstract interface class Registry {
   /// is asked once per artifact hash and remembered durably by the host.
   bool consented({required String artifactHash});
   void rememberConsent({required String artifactHash});
+
+  /// Cheap (a file digest; never a download): what is installed and what
+  /// `install-compiler` would fetch.
+  Future<CompilerInstallInfo> compilerInstallInfo();
+
+  /// Downloads, verifies (sha256 against the digest baked into the host;
+  /// minisign when the host was built with a key) and decompresses the
+  /// add-on, then makes it the compile service's. Fail closed: a mismatch
+  /// deletes the download and nothing is installed. The caller asks the
+  /// human first (humanOnly) unless `compiler-install-info` said `stale`.
+  Future<i0.Result<CompilerInstallInfo, RegistryError>> installCompiler();
 }

@@ -802,6 +802,11 @@ external i2.WasmI32 _import26(i2.WasmI32 p0, i2.WasmI32 p1);
 @pragma("wasm:import", r"component._import27")
 external i2.WasmVoid _import27(i2.WasmI32 p0, i2.WasmI32 p1);
 
+@pragma("wasm:import", r"component._import185")
+external i2.WasmI32 _import185(i2.WasmI32 p0);
+@pragma("wasm:import", r"component._import186")
+external i2.WasmI32 _import186(i2.WasmI32 p0);
+
 final class _Imported$2 implements i6.Registry {
   const _Imported$2();
   @override
@@ -1351,6 +1356,75 @@ final class _Imported$2 implements i6.Registry {
     final tmp0 = i0.AllocatedString.allocateUtf16(artifactHash);
     _import27(tmp0.ptr, tmp0.packedLength);
     tmp0.free();
+  }
+
+  @override
+  Future<i6.CompilerInstallInfo> compilerInstallInfo() async {
+    var tmp0 = i0.mallocAligned(const i2.WasmI32(8), const i2.WasmI32(32));
+    await i0.createSubtask(_import185(tmp0)).completion;
+    final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
+    final tmp2 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 1);
+    final tmp3 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 4);
+    final tmp4 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 8);
+    final tmp5 = i0.memory.loadInt64(tmp0.toIntUnsigned(), offset: 16);
+    final tmp6 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 24);
+    final tmp7 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 28);
+    final tmp8 = (
+      installed: tmp1.toBool(),
+      stale: tmp2.toBool(),
+      tag: i0.AllocatedString.read(tmp3, tmp4),
+      sizeBytes: tmp5.toInt(),
+      url: i0.AllocatedString.read(tmp6, tmp7),
+    );
+
+    i0.dartFree(tmp0, const i2.WasmI32(32), const i2.WasmI32(8));
+    return tmp8;
+  }
+
+  @override
+  Future<i0.Result<i6.CompilerInstallInfo, i6.RegistryError>>
+  installCompiler() async {
+    var tmp0 = i0.mallocAligned(const i2.WasmI32(8), const i2.WasmI32(40));
+    await i0.createSubtask(_import186(tmp0)).completion;
+    final tmp1 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 0);
+    final i0.Result<i6.CompilerInstallInfo, i6.RegistryError> tmp10;
+    if (tmp1.toBool()) {
+      final tmp8 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 8);
+      final i6.RegistryError tmp9;
+      switch (tmp8.toIntUnsigned()) {
+        case 0:
+          tmp9 = i6.RegistryErrorDenied();
+        case 1:
+          tmp9 = i6.RegistryErrorUnavailable();
+        case 2:
+          tmp9 = i6.RegistryErrorFailed();
+
+        default:
+          throw ArgumentError('Invalid discrimant value for variant');
+      }
+
+      tmp10 = .error(tmp9);
+    } else {
+      final tmp2 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 8);
+      final tmp3 = i0.memory.loadUint8(tmp0.toIntUnsigned(), offset: 9);
+      final tmp4 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 12);
+      final tmp5 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 16);
+      final tmp6 = i0.memory.loadInt64(tmp0.toIntUnsigned(), offset: 24);
+      final tmp7 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 32);
+      final tmp11 = i0.memory.loadInt32(tmp0.toIntUnsigned(), offset: 36);
+      final tmp12 = (
+        installed: tmp2.toBool(),
+        stale: tmp3.toBool(),
+        tag: i0.AllocatedString.read(tmp4, tmp5),
+        sizeBytes: tmp6.toInt(),
+        url: i0.AllocatedString.read(tmp7, tmp11),
+      );
+
+      tmp10 = .ok(tmp12);
+    }
+
+    i0.dartFree(tmp0, const i2.WasmI32(40), const i2.WasmI32(8));
+    return tmp10;
   }
 }
 

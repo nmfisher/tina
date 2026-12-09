@@ -16,20 +16,22 @@
 # libtina_dart_compiler-deps-<tag>-<target>.tar.gz (+ .sha256).
 #
 # What gets built — the configuration the SHIPPED bin/dartaotruntime has:
-#   tools/gn.py --mode=product --arch=<x64|arm64>
-#   ninja dartaotruntime_product obj/runtime/engine/engine_aot_set.engine.o
-#         obj/runtime/engine/engine_aot_set.dart_engine_impl.o
+#   tools/gn.py --mode=release --arch=<x64|arm64>
+#   ninja dartaotruntime_product
 # The VM refuses snapshots whose feature string differs, and the official
 # dart2wasm_product.snapshot (like every AOT snapshot the released SDK ships)
-# was produced by a PRODUCT gen_snapshot: a --mode=release runtime fails with
-# "the snapshot requires 'product ...' but the VM has 'release ...'" (seen on
-# the first linux-x64 build here). sdk/BUILD.gn ships runtime/bin:dartaotruntime_product
-# as bin/dartaotruntime, so that is the target; --mode=product makes EVERY
-# unit PRODUCT (the *_product targets alone would leave //runtime/engine's
-# units release-compiled, and PRODUCT and non-PRODUCT VM objects must not be
-# mixed: Isolate/Thread layouts differ). It also defines DART_DISABLE_TIMELINE
-# on Linux, which strips timeline/profiler code but is not part of the
-# snapshot version hash or feature string.
+# was produced by a PRODUCT gen_snapshot: a plain --mode=release runtime (the
+# `dartaotruntime` target) fails with "the snapshot requires 'product ...'
+# but the VM has 'release ...'" (seen on the first linux-x64 build here).
+# sdk/BUILD.gn ships runtime/bin:dartaotruntime_product as bin/dartaotruntime,
+# and that target is PRODUCT in a --mode=release build too (dart_product_config)
+# — so the recipe is exactly the SDK's own: release mode, the _product target.
+# NOT --mode=product: that runtime passes --help but SEGFAULTS (si_addr=0x8)
+# on dart2wasm's real compile. It defines DART_DISABLE_TIMELINE for the
+# runtime — a configuration the SDK only builds for its offsets/regexp
+# generator executables, never a runtime; release mode keeps the timeline +
+# profiler the official binary has. The smoke's compile step (hello.dart
+# --standalone through the archive) exists because --help did not catch it.
 #   dartaotruntime_product links //runtime:libdart_aotruntime_product
 #   (dart_api_impl, native_api_impl, analyze_snapshot_api_impl, version), the
 #   libdart_vm / libdart_lib / libdart_platform source sets compiled as a
@@ -37,20 +39,35 @@
 #   (dart:io + io_natives + builtin), libdart_builtin_product,
 #   shared_object_loaders_product (Dart_LoadELF), native_assets_api_product,
 #   icudtl_cc, and the third_party source sets (boringssl, icu, zlib,
-#   perfetto, double-conversion). The two engine units add the DartEngine_*
-#   C API the SDK's own samples/embedder uses — without them an embedder
-#   cannot reach DartUtils::SetupCoreLibraries (print does not work without
-#   it) from C or Rust. dart_embedder/assemble_bundle.sh archives exactly
-#   those link inputs, minus dartaotruntime_product's six CLI units.
+#   perfetto, double-conversion). dart_embedder/assemble_bundle.sh archives
+#   exactly those link inputs, minus dartaotruntime_product's six CLI units.
+#   An embedder starts the VM with dart::embedder::InitOnce (public header) and
+#   dart::bin::DartUtils::SetupCoreLibraries (internal, but in the archive —
+#   print does not work without it); the DartEngine_* helpers of
+#   //runtime/engine are NOT included: they compile without PRODUCT in release
+#   mode, and PRODUCT and non-PRODUCT VM objects must not be mixed.
 # One patch to the checkout (-fPIC instead of -fPIE, see below): the archive
 # must link into a shared object, and PIE code's thread-local relocations
 # cannot.
+#
+# --with-compiler: after the bundle (and its smoke), build PR 3's add-on from
+# it — host/crates/tina_dart_compiler, `cargo build --release` with the
+# bundle's toolchain as the linker — into
+#   libtina_dart_compiler-<tag>-<target>.so|.dylib, + .gz + .gz.sha256
+# and run the crate's tests against it (the real dart2wasm through the C ABI:
+# a compile, a failing compile, a Dart exit() intercepted; one test at a
+# time, so a crash in the VM names the test in the log — a --mode=product
+# runtime passes --help and segfaults on the real compile). A
+# `<name>.bake.env` records what the host build bakes in (the .gz's sha256 and
+# size, the library's own sha256, the release URL, the tag). That is the asset the dart-embedder
+# workflow publishes next to the bundle; the host downloads it on consent and
+# dlopens it in an isolated child, so nothing of it links into tina-wasm-host.
 #
 # Usage:
 #   host/toolchain/build_dart_embedder.sh [--sdk-version 3.14.0]
 #       [--target linux-x64|macos-arm64] [--output-dir DIR] [--sdk-root DIR]
 #       [--dart-sdk DIR] [--depot-tools DIR] [--jobs N] [--skip-sync]
-#       [--skip-build] [--skip-smoke]
+#       [--skip-build] [--skip-smoke] [--with-compiler]
 # Env (flags win): DART_SDK_VERSION, TINA_EMBEDDER_TARGET, OUTPUT_DIR,
 #   DART_SDK_SOURCE_ROOT, DART_SDK_DIR, DEPOT_TOOLS_DIR, JOBS,
 #   TINA_EMBEDDER_CACHE (default ~/.cache/tina/dart-embedder).
@@ -81,6 +98,7 @@ JOBS="${JOBS:-}"
 SKIP_SYNC=0
 SKIP_BUILD=0
 SKIP_SMOKE=0
+WITH_COMPILER=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --sdk-version) SDK_VERSION="$2"; shift 2 ;;
@@ -93,6 +111,7 @@ while [ $# -gt 0 ]; do
     --skip-sync) SKIP_SYNC=1; shift ;;
     --skip-build) SKIP_BUILD=1; shift ;;
     --skip-smoke) SKIP_SMOKE=1; shift ;;
+    --with-compiler) WITH_COMPILER=1; shift ;;
     *) echo "unknown flag: $1" >&2; exit 2 ;;
   esac
 done
@@ -262,10 +281,9 @@ OTHER="$(git -C "$SDK" status --short --untracked-files=no | grep -v 'build/conf
 }
 
 # --- configure + build --------------------------------------------------------
-GN_MODE=product
+GN_MODE=release
 RUNTIME_TARGET=dartaotruntime_product
-ENGINE_OBJECTS="obj/runtime/engine/engine_aot_set.engine.o obj/runtime/engine/engine_aot_set.dart_engine_impl.o"
-NINJA_TARGETS="$RUNTIME_TARGET $ENGINE_OBJECTS"
+NINJA_TARGETS="$RUNTIME_TARGET"
 # out dir naming is gn.py's (out/ProductX64 on Linux, xcodebuild/ProductARM64
 # on macOS), so ask it rather than guess.
 OUT_DIR="$( cd "$SDK" && python3 -c '
@@ -274,9 +292,19 @@ import gn
 print(gn.GetOutDir(sys.argv[2], sys.argv[1], "host", "none"))' "$ARCH" "$GN_MODE" )"
 echo "=== gn gen --mode=$GN_MODE --arch=$ARCH -> $OUT_DIR"
 ( cd "$SDK" && python3 tools/gn.py --mode="$GN_MODE" --arch="$ARCH" )
+# Release mode, and only release mode (see the header). gn.py also takes its
+# args from DART_GN_ARGS and --gn-args, so this checks what gn generated
+# rather than GN_MODE: a --mode=product runtime passes --help and segfaults
+# on dart2wasm's real compile — in the add-on's tests, not here.
+for want in 'is_debug = false' 'is_release = true' 'is_product = false' 'dart_runtime_mode = "develop"'; do
+  grep -qxF "$want" "$SDK/$OUT_DIR/args.gn" || {
+    echo "refusing: $OUT_DIR/args.gn has no line '$want' — not the release-mode recipe this bundle is validated for" >&2
+    exit 1
+  }
+done
 
 if [ "$SKIP_BUILD" = 0 ]; then
-  echo "=== ninja -j$JOBS $NINJA_TARGETS  (~1100 translation units; 9 min on 4 cores)"
+  echo "=== ninja -j$JOBS $NINJA_TARGETS  (~1100 translation units; 8 min on 4 cores)"
   BUILD_START="$(date +%s)"
   # shellcheck disable=SC2086
   "$SDK/buildtools/ninja/ninja" -C "$SDK/$OUT_DIR" -j "$JOBS" $NINJA_TARGETS
@@ -348,3 +376,73 @@ else
 fi
 echo "=== bundle: $OUTPUT_DIR/$BUNDLE_NAME.tar.gz ($(du -h "$BUNDLE_NAME.tar.gz" | cut -f1))"
 cat "$BUNDLE_NAME.tar.gz.sha256"
+
+# --- the compiler add-on (PR 3) ---------------------------------------------
+if [ "$WITH_COMPILER" = 1 ]; then
+  command -v cargo >/dev/null 2>&1 ||
+    { echo "--with-compiler needs cargo on PATH (rustup's stable toolchain)" >&2; exit 1; }
+  CRATE="$ROOT/host/crates/tina_dart_compiler"
+  [ -f "$CRATE/Cargo.toml" ] ||
+    { echo "--with-compiler: no crate at $CRATE (this branch predates PR 3)" >&2; exit 1; }
+  case "$TARGET" in
+    linux-x64) ADDON_EXT=so ;;
+    macos-arm64) ADDON_EXT=dylib ;;
+  esac
+  ADDON_NAME="libtina_dart_compiler-$TAG-$TARGET"
+  ADDON="$OUTPUT_DIR/$ADDON_NAME.$ADDON_EXT"
+  # The bundle's MANIFEST names the compiler the archives were built with;
+  # the crate's build.rs insists the SDK clang++ drives the Linux link (the
+  # sysroot floor, PR 2 ruling 4) and takes the sysroot from the same file.
+  TOOLCHAIN_CXX="$(sed -n 's/^toolchain_cxx=//p' "$BUNDLE/MANIFEST.txt")"
+  ADDON_ENV=""
+  if [ "$TARGET" = linux-x64 ]; then
+    export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER="$TOOLCHAIN_CXX"
+    ADDON_ENV="CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=$TOOLCHAIN_CXX"
+  fi
+  export TINA_DART_EMBEDDER_BUNDLE="$BUNDLE"
+  echo "=== cargo build --release (tina_dart_compiler) -> $ADDON"
+  ADDON_START="$(date +%s)"
+  ( cd "$CRATE" && cargo build --release --target-dir "$OUTPUT_DIR/cargo" ) || {
+    echo "the add-on build failed (env: TINA_DART_EMBEDDER_BUNDLE=$BUNDLE $ADDON_ENV)" >&2; exit 1; }
+  cp "$OUTPUT_DIR/cargo/release/libtina_dart_compiler.$ADDON_EXT" "$ADDON"
+  if [ "$SKIP_SMOKE" = 0 ]; then
+    # One test at a time: the VM runs inside the test binary, so a crash
+    # (the --mode=product runtime's SIGSEGV on dart2wasm's real compile, for
+    # one) takes the runner down with no result line. libtest prints a
+    # test's name before running it only when it is not multithreaded — the
+    # last `test … …` line in the log then names the test that died. The
+    # tests are not written for concurrent compiles in one process anyway.
+    echo "=== the add-on's tests (dart2wasm through the C ABI, in-process; one at a time)"
+    ( cd "$CRATE" && cargo test --release --target-dir "$OUTPUT_DIR/cargo" -- --test-threads=1 ) ||
+      { echo "the add-on's tests failed" >&2; exit 1; }
+  fi
+  gzip -n -9 < "$ADDON" > "$ADDON.gz"
+  if command -v sha256sum >/dev/null 2>&1; then
+    ADDON_SHA256="$(sha256sum "$ADDON.gz" | cut -d' ' -f1)"
+  else
+    ADDON_SHA256="$(shasum -a 256 "$ADDON.gz" | cut -d' ' -f1)"
+  fi
+  printf '%s  %s\n' "$ADDON_SHA256" "$ADDON_NAME.$ADDON_EXT.gz" > "$ADDON.gz.sha256"
+  ADDON_SIZE="$(wc -c < "$ADDON.gz" | tr -d ' ')"
+  if command -v sha256sum >/dev/null 2>&1; then
+    ADDON_LIB_SHA256="$(sha256sum "$ADDON" | cut -d' ' -f1)"
+  else
+    ADDON_LIB_SHA256="$(shasum -a 256 "$ADDON" | cut -d' ' -f1)"
+  fi
+  ADDON_URL="https://github.com/nmfisher/tina/releases/download/dart-embedder-$TAG/$ADDON_NAME.$ADDON_EXT.gz"
+  # What the host build bakes in (host/build.rs reads these as env; see
+  # host/src/compiler_addon.rs): the .gz's digest verifies the download
+  # BEFORE it is decompressed; the library's own digest verifies what
+  # discovery finds on disk before it is ever dlopen'd.
+  {
+    echo "# The Dart compiler add-on built from this bundle — bake into tina-wasm-host:"
+    echo "TINA_DART_COMPILER_TAG=$TAG"
+    echo "TINA_DART_COMPILER_URL=$ADDON_URL"
+    echo "TINA_DART_COMPILER_SHA256=$ADDON_SHA256"
+    echo "TINA_DART_COMPILER_SIZE=$ADDON_SIZE"
+    echo "TINA_DART_COMPILER_LIB_SHA256=$ADDON_LIB_SHA256"
+  } > "$OUTPUT_DIR/$ADDON_NAME.bake.env"
+  echo "=== add-on: $ADDON ($(du -h "$ADDON" | cut -f1)); $ADDON.gz ($(du -h "$ADDON.gz" | cut -f1))"
+  echo "=== add-on build + tests: $(( $(date +%s) - ADDON_START )) s"
+  cat "$OUTPUT_DIR/$ADDON_NAME.bake.env"
+fi

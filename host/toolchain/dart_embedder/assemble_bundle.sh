@@ -6,19 +6,24 @@
 #   lib/libdart_aot_embedder.a              Dart-owned objects: the VM as a
 #                                           precompiled runtime (libdart_vm/
 #                                           libdart_lib/libdart_platform
-#                                           _aotruntime + libdart_aotruntime:
-#                                           dart_api_impl ...), dart:io + bin
-#                                           natives, loaders, the DartEngine_* C API
+#                                           _aotruntime_product + libdart_aotruntime
+#                                           _product: dart_api_impl ...), dart:io +
+#                                           bin natives, loaders, the embedder
+#                                           entry points (InitOnce, SetupCoreLibraries)
 #   lib/libdart_aot_embedder_third_party.a  the third_party objects dartaotruntime
 #                                           links (boringssl, icu, zlib, perfetto,
 #                                           double-conversion)
-#   lib/libc++.a, lib/libunwind.a          Linux only: the toolchain's libc++
-#                                           (libc++abi merged in) and unwinder,
-#                                           linked statically and hidden so the
-#                                           cdylib needs no libc++.so.1
+#   lib/libc++.a, lib/libunwind.a          Linux: the toolchain's libc++ (libc++abi
+#                                           merged in) and unwinder, linked
+#                                           statically and hidden so the cdylib
+#                                           needs no libc++.so.1
+#   lib/libc++.a                           macOS: the same toolchain libc++ (the
+#                                           archives are std::__2; Apple's
+#                                           /usr/lib/libc++.dylib is std::__1 and
+#                                           cannot resolve them)
 #   include/**                              runtime/include (dart_api.h, dart_native_api.h,
 #                                           dart_tools_api.h, dart_embedder_api.h,
-#                                           dart_api_dl.*, bin/dart_io_api.h, ...) + dart_engine.h
+#                                           dart_api_dl.*, bin/dart_io_api.h, ...)
 #   dart2wasm/dart2wasm_product.snapshot    dart2wasm, from the official SDK at the same tag
 #   dart2wasm/dart2wasm_standalone_platform.dill
 #                                           the --standalone platform summary dart2wasm
@@ -33,12 +38,13 @@
 # <runtime-target>'s link line (ninja -t inputs, which already spans the static
 # libraries libdart_aotruntime_product.a and libcrashpad.a), minus the
 # runtime's own six CLI units (main, main_impl, main_options, loader, gzip,
-# snapshot_empty: a cdylib has no main and PR 3 loads snapshots itself), plus
-# the two units of //runtime/engine:engine_aot_set that are not already there
-# (engine.o, dart_engine_impl.o: the DartEngine_* C API). Nothing is compiled
-# outside gn, so a future SDK that renames a unit fails the assertions below
-# instead of silently shipping a different archive. Debug line info is
-# stripped (the objects carry -g3); symbol tables stay.
+# snapshot_empty: a cdylib has no main and PR 3 loads snapshots itself).
+# Nothing is compiled outside gn — in particular nothing from
+# //runtime/engine, whose DartEngine_* helpers are not PRODUCT in a release
+# build and must not be mixed with the PRODUCT VM — so a future SDK that
+# renames a unit fails the assertions below instead of silently shipping a
+# different archive. Debug line info is stripped (the objects carry -g3);
+# symbol tables stay.
 #
 # usage: assemble_bundle.sh <sdk-dir> <out-dir-rel> <runtime-target> <target> <official-dart-sdk> <bundle-dir> <standalone-dill-rel>
 set -eu
@@ -53,8 +59,7 @@ NINJA="$SDK/buildtools/ninja/ninja"
 cd "$SDK/$OUT_DIR"
 
 CLI_UNITS="main main_impl main_options loader gzip snapshot_empty"
-ENGINE_UNITS="obj/runtime/engine/engine_aot_set.engine.o obj/runtime/engine/engine_aot_set.dart_engine_impl.o"
-ARCHIVE_RULE="libdart_aot_embedder*.a are exactly the objects on $RUNTIME_TARGET's link line (ninja -t inputs, spanning the static libraries libdart_aotruntime_product.a and libcrashpad.a), minus the runtime's own six CLI units ($CLI_UNITS), plus engine.o and dart_engine_impl.o from //runtime/engine:engine_aot_set (the DartEngine_* C API); see dart_embedder/README.md"
+ARCHIVE_RULE="libdart_aot_embedder*.a are exactly the objects on $RUNTIME_TARGET's link line (ninja -t inputs, spanning the static libraries libdart_aotruntime_product.a and libcrashpad.a), minus the runtime's own six CLI units ($CLI_UNITS); nothing from //runtime/engine (not PRODUCT in a release build); see dart_embedder/README.md"
 
 # --- the link inputs ---------------------------------------------------------
 WORK="$(mktemp -d)"
@@ -76,11 +81,6 @@ for unit in $CLI_UNITS; do
   grep -vx "obj/runtime/bin/${RUNTIME_TARGET}_set.$unit.o" "$WORK/objects.txt" > "$WORK/tmp" || true
   mv "$WORK/tmp" "$WORK/objects.txt"
 done
-for obj in $ENGINE_UNITS; do
-  [ -f "$obj" ] || { echo "assemble_bundle: $obj not built (ninja target missing?)" >&2; exit 1; }
-  echo "$obj" >> "$WORK/objects.txt"
-done
-sort -u -o "$WORK/objects.txt" "$WORK/objects.txt"
 
 # Partition: Dart-owned vs third_party. An object under neither prefix is a
 # new build input the recipe has not seen — fail rather than guess.
@@ -107,12 +107,33 @@ CXX_REL="$(printf '%s\n' "$CXX_LINE" | awk '{print $1}')"
 CXX="$( cd "$(dirname "$CXX_REL")" && pwd -P )/$(basename "$CXX_REL")"
 LLVM_STRIP="$(dirname "$CXX")/llvm-strip"
 [ -x "$LLVM_STRIP" ] || LLVM_STRIP=""
+# The SDK's own -isysroot and target flags, for the macOS consumers (the
+# compile line names the macOS SDK relative to the out dir); Linux takes its
+# sysroot from buildtools below. Consumers compile with the same clang
+# against the same headers as the archives.
+ISYSROOT="$(printf '%s\n' "$CXX_LINE" | tr ' ' '\n' | awk '$0 == "-isysroot" { getline; print; exit }')"
+case "$ISYSROOT" in
+  /*) ;;
+  ?*) ISYSROOT="$( cd "$SDK/$OUT_DIR/$(dirname "$ISYSROOT")" 2>/dev/null && pwd -P )/$(basename "$ISYSROOT")" ;;
+esac
+TARGET_FLAGS="$(printf '%s\n' "$CXX_LINE" | tr ' ' '\n' | awk '/^--target=/ || /^-mmacosx-version-min=/ { printf "%s ", $0 }' | sed 's/ $//')"
 if [ -n "$LLVM_STRIP" ]; then
   STRIP_NOTE="debug line info removed with $(basename "$LLVM_STRIP") --strip-debug; symbol tables kept"
 else
   STRIP_NOTE="not stripped (llvm-strip not found beside the build's clang)"
 fi
-OBJECT_FLAGS="$(printf '%s\n' "$CXX_LINE" | tr ' ' '\n' | grep '^-fPIE$\|^-fPIC$\|^-fvisibility=\|^-O\|^-DPRODUCT$\|^-DNDEBUG$\|^-DDART_DISABLE_TIMELINE$' | awk '!seen[$0]++' | tr '\n' ' ' | sed 's/ $//')"
+# The flags the objects were compiled with, in order, deduplicated. POSIX awk,
+# not grep: `grep '^-fPIE$\|^-fPIC$\|…'` is GNU-only in EFFECT. macOS's
+# regex(3) (TRE, Libc regex/TRE/lib/tre-parse.c) anchors `$` only at the end
+# of the whole pattern or before `\)`, so inside a `\|` alternation every `$`
+# but the last is a literal dollar and that branch never matches: the first
+# macOS CI run read `-fvisibility=hidden -O2` off -fPIC/-DPRODUCT objects and
+# refused a correct bundle ("the fpic patch is not in effect").
+OBJECT_FLAGS="$(printf '%s\n' "$CXX_LINE" | tr ' ' '\n' | awk '
+  /^-fPIE$/ || /^-fPIC$/ || /^-fvisibility=/ || /^-O/ ||
+  /^-DPRODUCT$/ || /^-DNDEBUG$/ || /^-DDART_DISABLE_TIMELINE$/ {
+    if (!seen[$0]++) printf "%s%s", (n++ ? " " : ""), $0
+  }')"
 # PIC is the point of the SDK patch (build_dart_embedder.sh): PIE objects
 # cannot be linked into a shared object, and PR 3's cdylib is one.
 case "$OBJECT_FLAGS" in
@@ -144,8 +165,12 @@ CONSUMER_FLAGS="$(printf '%s\n' "$LINK_CMD" | tr ' ' '\n' | awk '
 # libunwind.a, the unwinder libc++abi's exception paths call and the reference
 # link takes statically in place of libgcc_s. Consumers link them by path
 # after the two archives and hide them with -Wl,--exclude-libs (or a version
-# script with `local: *`, which a Rust cdylib already is). macOS has libc++
-# as its system runtime, so nothing is shipped and -lc++ is the flag.
+# script with `local: *`, which a Rust cdylib already is). macOS is the same
+# story with one file: the reference link passes -nostdlib++ and the
+# toolchain's own lib/libc++.a by path (buildtools/mac-arm64/clang/lib, the
+# archives' std::__2 — Apple's /usr/lib/libc++.dylib is std::__1 and leaves
+# every std::__2 symbol undefined, which is how the first macOS CI run failed
+# at the smoke link); the unwinder is libSystem's there, so no libunwind.a.
 STDLIB_NOTE=""
 if [ "$TARGET" = linux-x64 ]; then
   CLANG_LIB="$(dirname "$CXX")/../lib/x86_64-unknown-linux-gnu"
@@ -162,9 +187,21 @@ if [ "$TARGET" = linux-x64 ]; then
   STDLIB_NOTE="libc++, static and hidden: link lib/libc++.a (the SDK toolchain's own, copied verbatim; libc++abi is merged into it) then lib/libunwind.a (the unwinder libc++abi calls) after the two archives, with -Wl,--exclude-libs=libc++.a --exclude-libs=libunwind.a — or a version script with local: *; no libc++.so.1 / libstdc++.so.6 dependency, as the reference runtime"
   RECIPE="$CXX --sysroot=$SDK/buildtools/sysroot/linux -nostdlib++ -static-libgcc -o <out> <objs> <bundle>/lib/libdart_aot_embedder.a <bundle>/lib/libdart_aot_embedder_third_party.a <bundle>/lib/libc++.a <bundle>/lib/libunwind.a -ldl -lpthread -lm -Wl,--exclude-libs=libc++.a -Wl,--exclude-libs=libunwind.a"
 elif [ "$TARGET" = macos-arm64 ]; then
-  CONSUMER_FLAGS="$CONSUMER_FLAGS -lc++"
-  STDLIB_NOTE="libc++, the system runtime (-lc++)"
-  RECIPE="$CXX -o <out> <objs> <bundle>/lib/libdart_aot_embedder.a <bundle>/lib/libdart_aot_embedder_third_party.a $CONSUMER_FLAGS"
+  # Where the reference link takes it: `clang/bin/../lib/libc++.a`.
+  CLANG_LIB="$(dirname "$CXX")/../lib"
+  [ -f "$CLANG_LIB/libc++.a" ] ||
+    { echo "assemble_bundle: $CLANG_LIB/libc++.a missing — the toolchain's libc++ location moved" >&2; exit 1; }
+  nm "$CLANG_LIB/libc++.a" 2>/dev/null | grep -Eq ' T _?__cxa_throw$' ||
+    { echo "assemble_bundle: $CLANG_LIB/libc++.a does not define __cxa_throw — libc++abi is no longer merged into it; ship libc++abi.a too" >&2; exit 1; }
+  # The archives' ABI namespace: Apple's libc++ would not do (see above).
+  nm "$CLANG_LIB/libc++.a" 2>/dev/null | grep -Eq '__ZNSt3__2' ||
+    { echo "assemble_bundle: $CLANG_LIB/libc++.a is not the std::__2 libc++ the archives were compiled against" >&2; exit 1; }
+  [ -n "$ISYSROOT" ] && [ -d "$ISYSROOT" ] ||
+    { echo "assemble_bundle: no macOS SDK (-isysroot) on the compile line: '$ISYSROOT'" >&2; exit 1; }
+  mkdir -p "$BUNDLE/lib"
+  cp "$CLANG_LIB/libc++.a" "$BUNDLE/lib/libc++.a"
+  STDLIB_NOTE="libc++, static: lib/libc++.a is the SDK toolchain's own (std::__2, the ABI the archives were compiled against; libc++abi is merged into it), linked by path with -nostdlib++ so the driver adds no system libc++ (Apple's is std::__1); the unwinder is libSystem's"
+  RECIPE="$CXX -isysroot $ISYSROOT $TARGET_FLAGS -nostdlib++ -o <out> <objs> <bundle>/lib/libdart_aot_embedder.a <bundle>/lib/libdart_aot_embedder_third_party.a <bundle>/lib/libc++.a $CONSUMER_FLAGS"
 fi
 
 # --- archives -----------------------------------------------------------------
@@ -192,13 +229,25 @@ echo "=== archiving $DART_N Dart objects -> lib/libdart_aot_embedder.a"
 make_archive "$BUNDLE/lib/libdart_aot_embedder.a" "$WORK/dart.txt" "$WORK/stage-dart"
 echo "=== archiving $THIRD_N third_party objects -> lib/libdart_aot_embedder_third_party.a"
 make_archive "$BUNDLE/lib/libdart_aot_embedder_third_party.a" "$WORK/third_party.txt" "$WORK/stage-third"
-# The archive must not carry an entry point, and must carry the embedder API
-# (Mach-O symbols carry a leading underscore; `-E _?` covers both formats).
+# The archive must not carry an entry point, and must carry what an embedder
+# needs to start the VM: the public API, the ELF loader, dart::embedder::InitOnce
+# (public header) and DartUtils::SetupCoreLibraries (internal; print depends on
+# it). Mach-O symbols carry a leading underscore; `-E _?` covers both formats.
 if ar t "$BUNDLE/lib/libdart_aot_embedder.a" | grep -q "${RUNTIME_TARGET}_set\\.main"; then
   echo "assemble_bundle: a CLI unit leaked into the archive" >&2; exit 1
 fi
-for sym in Dart_Initialize Dart_CreateIsolateGroup Dart_LoadELF DartEngine_Init DartEngine_CreateIsolate; do
+for sym in Dart_Initialize Dart_CreateIsolateGroup Dart_LoadELF Dart_HandleMessage; do
   nm "$BUNDLE/lib/libdart_aot_embedder.a" 2>/dev/null | grep -Eq " T _?$sym\$" ||
+    { echo "assemble_bundle: $sym is not defined by libdart_aot_embedder.a" >&2; exit 1; }
+done
+# Written to a file once and grepped from there: `printf | grep -q` closes
+# the pipe at the first match, and a BSD shell reports the writer's SIGPIPE
+# as "printf: write error: Broken pipe" (harmless, but noise in every macOS
+# log).
+nm "$BUNDLE/lib/libdart_aot_embedder.a" 2>/dev/null | c++filt > "$WORK/nm-dart.txt"
+# (ERE: the parentheses and stars of the signatures are literals.)
+for sym in 'dart::embedder::InitOnce\(char\*\*\)' 'dart::bin::DartUtils::SetupCoreLibraries\(bool, bool, bool, dart::bin::DartIoSettings const&\)'; do
+  grep -Eq " [Tt] _?$sym\$" "$WORK/nm-dart.txt" ||
     { echo "assemble_bundle: $sym is not defined by libdart_aot_embedder.a" >&2; exit 1; }
 done
 
@@ -206,9 +255,8 @@ done
 mkdir -p "$BUNDLE/include"
 cp -R "$SDK/runtime/include/." "$BUNDLE/include/"
 rm -f "$BUNDLE/include/BUILD.gn"
-cp "$SDK/runtime/engine/include/dart_engine.h" "$BUNDLE/include/dart_engine.h"
 for h in dart_api.h dart_native_api.h dart_tools_api.h dart_embedder_api.h dart_version.h \
-         dart_api_dl.h dart_api_dl.c dart_engine.h bin/dart_io_api.h; do
+         dart_api_dl.h dart_api_dl.c bin/dart_io_api.h; do
   [ -f "$BUNDLE/include/$h" ] || { echo "assemble_bundle: header $h missing from runtime/include" >&2; exit 1; }
 done
 
@@ -239,14 +287,15 @@ BUNDLE_NAME="$(basename "$BUNDLE")"
   echo "runtime_banner=$BANNER"
   echo "gn_args=$(tr '\n' ' ' < args.gn)"
   echo "sdk_patch=patches/dart-sdk-$SDK_TAG-fpic.patch (-fPIC instead of -fPIE in build/config/compiler/BUILD.gn)"
-  echo "ninja_targets=$RUNTIME_TARGET $ENGINE_UNITS"
+  echo "ninja_targets=$RUNTIME_TARGET"
   echo "archive_rule=$ARCHIVE_RULE"
   echo "dart_archive_objects=$DART_N"
   echo "third_party_archive_objects=$THIRD_N"
   echo "object_flags=$OBJECT_FLAGS ($STRIP_NOTE)"
   echo "stdlib=$STDLIB_NOTE"
   echo "# The consumer link the smoke runs (build-machine paths; libtina_dart_compiler"
-  echo "# copies the shape — SDK clang + sysroot on Linux, system clang on macOS):"
+  echo "# copies the shape — the SDK clang on both targets, with the Debian sysroot on"
+  echo "# Linux and the macOS SDK (-isysroot) on macOS):"
   echo "toolchain_cc=$(dirname "$CXX")/clang"
   echo "toolchain_cxx=$CXX"
   echo "consumer_link_recipe=$RECIPE"
@@ -256,6 +305,12 @@ BUNDLE_NAME="$(basename "$BUNDLE")"
     echo "# The reference runtime was linked against that sysroot; a consumer linking"
     echo "# with a system linker inherits THAT glibc's floor instead (Ubuntu 24.04: 2.38)."
     echo "reference_runtime_glibc=$("$(dirname "$CXX")/llvm-objdump" -T "./$RUNTIME_TARGET" | grep -o 'GLIBC_[0-9.]*' | sort -t. -k2,2n -u | tail -1)"
+  elif [ "$TARGET" = macos-arm64 ]; then
+    # The macOS SDK the compile line names (-isysroot), absolute; and the
+    # target / deployment-target flags the archives carry, so a consumer's
+    # objects match them.
+    echo "toolchain_sysroot=$ISYSROOT"
+    echo "toolchain_target_flags=$TARGET_FLAGS"
   fi
   echo "# Link the two archives in this order, then these flags (what $RUNTIME_TARGET's"
   echo "# own link used, minus its executable-only flags; see stdlib= for libc++):"

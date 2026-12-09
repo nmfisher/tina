@@ -1,0 +1,18 @@
+name: wasm_components
+description: Runtime definitions to help run Dart apps as WebAssembly components.
+resolution: workspace
+version: 0.1.1-preview.0
+repository: https://github.com/simolus3/wasm.dart/
+environment:
+  sdk: ^3.13.0
+
+dependencies:
+  collection: ^1.19.1
+  meta: ^1.18.3
+
+dev_dependencies:
+  charcode: ^1.4.0
+  path: ^1.9.1
+  test: ^1.31.1
+  test_descriptor: ^2.0.2
+  test_runner:

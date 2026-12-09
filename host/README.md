@@ -177,3 +177,99 @@ Layout, link recipe and the things the build learned the hard way (the
 runtime must be PRODUCT to load the SDK's snapshots; its objects must be
 `-fPIC` to link into a cdylib; libc++ ships statically; the Linux link stays
 on the SDK sysroot's GLIBC floor) are in `toolchain/dart_embedder/README.md`.
+
+## The compiler add-on path (`--internal-compile`)
+
+With no dev toolchain flags the standard compile path runs dart2wasm as the
+add-on `libtina_dart_compiler` (`host/crates/tina_dart_compiler`: dart2wasm on
+the Dart AOT runtime behind a two-function C ABI), in an ISOLATED CHILD:
+`CompileService` re-execs this binary as `tina-wasm-host --internal-compile
+--source <plugin> --output <component> --result <json> [--compiler-lib …]`
+(`src/compiler_isolation.rs`; `main.rs` dispatches on the flag before the
+logger, Tokio and Wasmtime exist), the child dlopens the library, runs the
+same hook-free pipeline with the dart2wasm step in-process (`exit()` in
+Dart is intercepted in the add-on: a failing compile returns an error, never
+a dead process), componentizes in-process, stamps, writes the result file
+and exits; the parent only spawns, waits under the step timeout and reads
+the result. A hang, crash or runaway in the VM kills the child, never the
+host — nothing of dart2wasm is ever mapped into the parent.
+
+Two inputs the dev path took from the wasm.dart checkout are EMBEDDED in the
+host for this path: the `wasm_components` package every plugin's generated
+bindings import (`toolchain/dart-packages/wasm_components/`, 38 files,
+`EMBEDDED_WASM_COMPONENTS`, +0.4 MB) and the componentizer's
+`runtime_helpers.wasm` (`toolchain/assets/`, 24 KB) — both pinned by tests.
+`dart pub get` and witgen (custom worlds) still need the dev flags; the
+child refuses them with the way out. `--plugin-compile-lib=<path>` names an
+add-on explicitly (a locally built one); discovery and the consented download
+are `src/compiler_addon.rs`.
+
+Tests: `tests/compiler_isolation_test.rs` drives the protocol with stub
+children (a success, a failure with flags, a crash, a hang killed at the
+timeout with the parent alive and compiling again, no spawn without a
+library, dev precedence, the in-child refusals); `tests/
+compiler_addon_e2e_test.rs` is the gated end-to-end with the real binary as
+the child and a real add-on (`TINA_DART_COMPILER_LIB`): compile → load →
+prompt → `greet__echo` → recompile → reload → unload with only the host and
+the add-on, a byte-identical rebuild, and the parent never mapping the
+library. Here: 1.15–1.25 s per compile (dart2wasm ~1.05–1.14 s in the
+add-on, the SDK subprocess was ~1.0 s).
+
+## Discovery, verification and the consented install (`src/compiler_addon.rs`)
+
+The add-on is never linked into this binary and never runs before the user
+said so. A host build BAKES IN what add-on it expects, from env at compile
+time (`build.rs` passes them through; `build_dart_embedder.sh
+--with-compiler` writes them to `<add-on>.bake.env` beside the library):
+
+| env                               | meaning                                          |
+|-----------------------------------|--------------------------------------------------|
+| `TINA_DART_COMPILER_TAG`          | the Dart SDK tag the add-on was built from       |
+| `TINA_DART_COMPILER_URL`          | the release asset `install` downloads (`.gz`)    |
+| `TINA_DART_COMPILER_SHA256`       | sha256 of the downloaded `.gz`                   |
+| `TINA_DART_COMPILER_LIB_SHA256`   | sha256 of the decompressed library (discovery)   |
+| `TINA_DART_COMPILER_SIZE`         | the `.gz`'s size (the consent prompt's "~X MB")  |
+| `TINA_DART_COMPILER_MINISIGN_PUB` | optional minisign public key file                |
+
+Discovery: `<exe_dir>/../lib/libtina_dart_compiler.{so,dylib}` (the bundle
+layout), then `~/.tina/lib/`; a library is used only if its sha256 equals
+the baked `LIB_SHA256`. One that mismatches is "stale" — never loaded, and
+replaced on the next build without a prompt (the user consented to having
+the add-on when they installed it; a tina update changes the baked digest).
+An absent one is `compiler-install-required` to the engine.
+
+Install (`install-compiler`, `--install-compiler`): the `.gz` is fetched
+with the host's reqwest client (rustls), its size and sha256 checked
+BEFORE anything reads it as gzip, decompressed with `gzip -dc` into a
+staging dir, the library's own sha256 checked against `LIB_SHA256`, moved
+into place (a concurrent reader never sees a partial library) and made
+executable. Every mismatch deletes the download and installs nothing. With
+`MINISIGN_PUB` baked, the `.gz.minisig` sidecar must verify (`minisign -V`)
+or the install fails closed; without it, sha256 is the whole check. The
+install dir is the bundle's `lib/` when writable, else `~/.tina/lib/`.
+
+The engine's consent flow rides two additive WIT functions on
+`tina:plugin-admin/registry` (a new `error` variant case would change the
+import type every shipped engine was built against, so "no toolchain" is a
+`failed` compile + `compiler-install-info`): `compiler-install-info`
+returns the `compiler-installation` record and is cheap (a file digest),
+`install-compiler` does the download. (The record is not named
+`compiler-install-info`: an interface's types and functions share one
+name space, so a record and a function cannot share a name — the component
+encoder rejects it, which the first rebuilt engine proved.) The engine's
+`plugin_build` asks humanOnly with the download question (~size, release
+tag, "verified before anything runs"), installs, and retries the compile
+once; a stale add-on skips the ask. `tina compiler install` is the same
+flow through `tina-wasm-host --install-compiler`, so the URL and the
+verifying digest live only in the host.
+
+`/update` lockstep: nothing here re-fetches on its own — after tina
+updates, the next plugin build replaces the stale add-on (no prompt) and an
+absent one still prompts. `/update` itself does not pre-fetch the add-on;
+that is a PR 4 item.
+
+Tests: `tests/compiler_addon_test.rs` drives discovery and install against
+a loopback mock HTTP server (verified install, digest / same-length digest
+/ size / 404 mismatches installing nothing, minisign-without-the-tool
+failing closed, the read-only fallback, and the registry reporting →
+installing → replacing a stale library).

@@ -38,6 +38,26 @@
 //!    embedder-ABI stamp; `--plugin-compile-componentize-bin` keeps the
 //!    AOT `wasm_tools componentize` subprocess as the dev/reference path.
 //!
+//! Two ways to run step 5, by precedence:
+//!
+//! - DEV (`--plugin-compile-dart-sdk` + `--plugin-compile-wasm-home`): the
+//!   SDK's `dartaotruntime` + snapshot subprocess, the wasm.dart checkout's
+//!   `wasm_components` and `runtime_helpers.wasm`. The custom-world path
+//!   (witgen, `dart pub get`) needs these.
+//! - THE ADD-ON (no dev flags): dart2wasm is `libtina_dart_compiler` —
+//!   `host/crates/tina_dart_compiler`, dart2wasm on the Dart AOT runtime
+//!   behind a two-function C ABI — downloaded on consent and verified by
+//!   `compiler_addon.rs`, then run in an ISOLATED CHILD: the host re-execs
+//!   itself with `--internal-compile` (see `compiler_isolation.rs`), the
+//!   child dlopens the library, runs this same pipeline with the dart2wasm
+//!   step in-process, componentizes, stamps, and writes a result file; the
+//!   parent only spawns, waits under [DEFAULT_STEP_TIMEOUT] and reads the
+//!   result. A hang or crash in the VM kills the child, never the host. The
+//!   `wasm_components` the plugin imports and the `runtime_helpers.wasm`
+//!   the componentizer needs are EMBEDDED in this binary (vendored under
+//!   `toolchain/dart-packages/` and `toolchain/assets/`), so the standard
+//!   path needs no checkout and no SDK.
+//!
 //! macOS is implemented but untested here (no Mac in the container): the
 //! bindgen library resolution covers darwin arm64/x64 with `.dylib`.
 
@@ -238,6 +258,21 @@ pub struct CompileServiceConfig {
     /// default — componentizes IN-PROCESS (`componentize.rs`), so the
     /// standard path has no wasm_tools subprocess at all.
     pub componentize_bin: Option<PathBuf>,
+
+    /// The compiler add-on: `libtina_dart_compiler.{so,dylib}`, already
+    /// located and VERIFIED (sha256 against the digest baked into this
+    /// binary — `compiler_addon.rs` owns that; this field is only ever set
+    /// to a library that passed). With no dev toolchain, step 5 runs it in
+    /// an isolated child ([Self::compile_inner]).
+    pub compiler_library: Option<PathBuf>,
+
+    /// The executable the parent re-execs for `--internal-compile`;
+    /// `std::env::current_exe()` when None. Tests point it at stubs.
+    pub isolation_exe: Option<PathBuf>,
+
+    /// Set in the child itself (`compiler_isolation.rs`): the pipeline runs
+    /// here, in this process, with the dart2wasm step through the library.
+    pub in_child: bool,
 }
 
 impl Default for CompileServiceConfig {
@@ -251,6 +286,9 @@ impl Default for CompileServiceConfig {
             allow_custom_wit: false,
             allowed_source_roots: Vec::new(),
             componentize_bin: None,
+            compiler_library: None,
+            isolation_exe: None,
+            in_child: false,
         }
     }
 }
@@ -287,6 +325,11 @@ pub struct CompileFailure {
     /// the standard path" — the registry maps it to `denied` so the
     /// engine flow can offer the consented compile-custom fallback.
     pub custom_world_required: bool,
+    /// Set when the failure is specifically "no Dart toolchain at all":
+    /// neither the dev flags nor the compiler add-on. The registry maps it
+    /// to `compiler-install-required` so the engine flow can offer the
+    /// consented download (`compiler_addon.rs`).
+    pub compiler_missing: bool,
     pub step: &'static str,
     pub detail: String,
 }
@@ -395,6 +438,26 @@ fn materialize_embedded_packages(root: &Path) -> Result<PathBuf, String> {
     Ok(dir)
 }
 
+// The vendored `wasm_components` package (the component runtime every
+// standard plugin's generated bindings import), for the compiler add-on
+// path where there is no wasm.dart checkout: `toolchain/dart-packages/
+// wasm_components/`, verbatim (provenance in that directory's README),
+// emitted as a table by build.rs (`EMBEDDED_WASM_COMPONENTS`) and
+// materialized under the work root like `meta`.
+include!(concat!(env!("OUT_DIR"), "/embedded_wasm_components.rs"));
+
+/// `runtime_helpers.wasm`, the componentizer's runtime module (`libc` for
+/// the component), from the same wasm.dart checkout as the vendored package
+/// — `toolchain/assets/runtime_helpers.wasm`. The dev path reads the
+/// checkout's copy; the add-on path embeds this one.
+const EMBEDDED_RUNTIME_HELPERS: &[u8] = include_bytes!("../toolchain/assets/runtime_helpers.wasm");
+
+/// Whether [root] looks like the wasm.dart checkout (the package directory
+/// is there); an empty path means "no checkout configured".
+fn wasm_home_configured(root: &Path) -> bool {
+    !root.as_os_str().is_empty()
+}
+
 pub struct CompileService {
     config: CompileServiceConfig,
 }
@@ -406,6 +469,54 @@ impl CompileService {
 
     pub fn config(&self) -> &CompileServiceConfig {
         &self.config
+    }
+
+    /// Whether step 5 runs the compiler add-on (no dev toolchain).
+    fn uses_addon(&self) -> bool {
+        self.config.dart_sdk.as_os_str().is_empty()
+    }
+
+    /// The `wasm_components` package root: the configured checkout's, or
+    /// the vendored copy materialized under the work root.
+    fn wasm_components_root(&self) -> Result<PathBuf, CompileFailure> {
+        if wasm_home_configured(&self.config.wasm_home) {
+            return Ok(self.config.wasm_home.join("pkg/wasm_components"));
+        }
+        let dir = self.config.work_root.join("embedded-packages/wasm_components");
+        for (relative, bytes) in EMBEDDED_WASM_COMPONENTS {
+            let target = dir.join(relative);
+            if matches!(std::fs::read(&target), Ok(existing) if existing == *bytes) {
+                continue;
+            }
+            if let Some(parent) = target.parent() {
+                std::fs::create_dir_all(parent)
+                    .map_err(|e| CompileFailure { custom_world_required: false, compiler_missing: false, step: "package-config", detail: format!("creating {}: {e}", parent.display()) })?;
+            }
+            std::fs::write(&target, bytes)
+                .map_err(|e| CompileFailure { custom_world_required: false, compiler_missing: false, step: "package-config", detail: format!("writing {}: {e}", target.display()) })?;
+        }
+        Ok(dir)
+    }
+
+    /// Test-only reach: the `wasm_components` root for this configuration,
+    /// materialized (the add-on path's vendored copy).
+    #[doc(hidden)]
+    pub fn wasm_components_root_for_test(&self) -> Result<PathBuf, CompileFailure> {
+        self.wasm_components_root()
+    }
+
+    /// The componentizer's `runtime_helpers.wasm` bytes: the checkout's, or
+    /// the embedded one.
+    fn runtime_helpers_bytes(&self) -> Result<Vec<u8>, CompileFailure> {
+        if wasm_home_configured(&self.config.wasm_home) {
+            return std::fs::read(self.config.runtime_helpers()).map_err(|e| CompileFailure {
+                custom_world_required: false,
+                compiler_missing: false,
+                step: "componentize",
+                detail: format!("reading the runtime helpers ({}): {e}", self.config.runtime_helpers().display()),
+            });
+        }
+        Ok(EMBEDDED_RUNTIME_HELPERS.to_vec())
     }
 
     /// Compiles [source_dir] (a plugin package: `pubspec.yaml`,
@@ -430,7 +541,7 @@ impl CompileService {
         output: &Path,
     ) -> Result<CompileOutcome, CompileFailure> {
         if !self.config.allow_custom_wit {
-            return Err(CompileFailure {
+            return Err(CompileFailure { compiler_missing: false,
                 custom_world_required: false,
                 step: "witgen",
                 detail: "custom-world compilation is disabled at launch \
@@ -461,7 +572,7 @@ impl CompileService {
                 .iter()
                 .any(|root| is_within(source_dir, root))
         {
-            return Err(CompileFailure {
+            return Err(CompileFailure { compiler_missing: false,
                 step: "stage",
                 detail: format!(
                     "plugin source {:?} is outside the allowed build roots",
@@ -469,6 +580,23 @@ impl CompileService {
                 ),
                 custom_world_required: false,
             });
+        }
+        // The add-on path runs in an isolated child (see the module doc):
+        // the parent's job ends at spawning it under the step timeout and
+        // reading its result. Confinement was checked above, in the parent,
+        // so an escaping source never reaches the child; the child runs
+        // this same function with `in_child` set.
+        if self.uses_addon() && self.config.compiler_library.is_none() {
+            return Err(CompileFailure {
+                custom_world_required: false,
+                compiler_missing: true,
+                step: "dart2wasm",
+                detail: "no Dart toolchain: neither the dev flags (--plugin-compile-dart-sdk                          + --plugin-compile-wasm-home) nor the compiler add-on (tina compiler                          install, or the consented download the host offers)"
+                    .into(),
+            });
+        }
+        if self.uses_addon() && !self.config.in_child {
+            return crate::compiler_isolation::compile_isolated(self, source_dir, output, force_witgen);
         }
         let work = self
             .config
@@ -480,14 +608,14 @@ impl CompileService {
          -> Result<String, CompileFailure> {
             let step_started = Instant::now();
             let output = run_with_timeout(&mut command, timeout).map_err(|error| {
-                CompileFailure {
+                CompileFailure { compiler_missing: false,
                     custom_world_required: false,
                     step: name,
                     detail: error,
                 }
             })?;
             if !output.status.success() {
-                return Err(CompileFailure {
+                return Err(CompileFailure { compiler_missing: false,
                     custom_world_required: false,
                     step: name,
                     detail: format!(
@@ -510,12 +638,12 @@ impl CompileService {
         //    comes along as inert files; no step ever executes it.
         if work.exists() {
             std::fs::remove_dir_all(&work)
-                .map_err(|e| CompileFailure { custom_world_required: false, step: "stage", detail: e.to_string() })?;
+                .map_err(|e| CompileFailure { compiler_missing: false, custom_world_required: false, step: "stage", detail: e.to_string() })?;
         }
         copy_dir(source_dir, &work)
-            .map_err(|e| CompileFailure { custom_world_required: false, step: "stage", detail: e.to_string() })?;
+            .map_err(|e| CompileFailure { compiler_missing: false, custom_world_required: false, step: "stage", detail: e.to_string() })?;
         std::fs::create_dir_all(work.join("lib/src/generated"))
-            .map_err(|e| CompileFailure { custom_world_required: false, step: "stage", detail: e.to_string() })?;
+            .map_err(|e| CompileFailure { compiler_missing: false, custom_world_required: false, step: "stage", detail: e.to_string() })?;
 
         // Entry discovery in the STAGED package: bin/main.dart by
         // convention, else the single .dart file in bin/. No
@@ -527,7 +655,7 @@ impl CompileService {
                 "bin/main.dart".to_owned()
             } else {
                 let mut candidates: Vec<String> = std::fs::read_dir(&bin)
-                    .map_err(|e| CompileFailure {
+                    .map_err(|e| CompileFailure { compiler_missing: false,
                         custom_world_required: false,
                         step: "discover-entry",
                         detail: format!("reading bin/: {e}"),
@@ -549,7 +677,7 @@ impl CompileService {
                 match candidates.as_slice() {
                     [only] => only.clone(),
                     [] => {
-                        return Err(CompileFailure {
+                        return Err(CompileFailure { compiler_missing: false,
                             custom_world_required: false,
                             step: "discover-entry",
                             detail: "no plugin entry point: expected bin/main.dart                                      (or exactly one .dart file in bin/)"
@@ -557,7 +685,7 @@ impl CompileService {
                         })
                     }
                     many => {
-                        return Err(CompileFailure {
+                        return Err(CompileFailure { compiler_missing: false,
                             custom_world_required: false,
                             step: "discover-entry",
                             detail: format!(
@@ -577,7 +705,7 @@ impl CompileService {
         //    for pubspecs beyond that shape, and for the custom-world path,
         //    whose witgen run needs wasm_tools in the resolution.
         let pubspec_text = std::fs::read_to_string(work.join("pubspec.yaml")).map_err(|e| {
-            CompileFailure {
+            CompileFailure { compiler_missing: false,
                 custom_world_required: false,
                 step: "package-config",
                 detail: format!("reading pubspec.yaml: {e}"),
@@ -600,15 +728,16 @@ impl CompileService {
             None => {
                 let step_started = Instant::now();
                 let packages = materialize_embedded_packages(&self.config.work_root)
-                    .map_err(|e| CompileFailure {
+                    .map_err(|e| CompileFailure { compiler_missing: false,
                         custom_world_required: false,
                         step: "package-config",
                         detail: e,
                     })?;
                 // The runtime package's language version is its own
                 // pubspec's SDK constraint, exactly as pub would record it.
+                let wasm_components_root = self.wasm_components_root()?;
                 let wasm_components_pubspec = std::fs::read_to_string(
-                    self.config.wasm_home.join("pkg/wasm_components/pubspec.yaml"),
+                    wasm_components_root.join("pubspec.yaml"),
                 )
                 .unwrap_or_default();
                 let wasm_components_version =
@@ -616,7 +745,7 @@ impl CompileService {
                 let packages = [
                     crate::package_config::PackageRoot {
                         name: crate::package_config::WASM_COMPONENTS,
-                        root: &self.config.wasm_home.join("pkg/wasm_components"),
+                        root: &wasm_components_root,
                         language_version: wasm_components_version,
                     },
                     crate::package_config::PackageRoot {
@@ -626,19 +755,19 @@ impl CompileService {
                     },
                 ];
                 let json = crate::package_config::render(&pubspec, &packages, env!("CARGO_PKG_VERSION"))
-                    .map_err(|e| CompileFailure {
+                    .map_err(|e| CompileFailure { compiler_missing: false,
                         custom_world_required: false,
                         step: "package-config",
                         detail: e,
                     })?;
                 std::fs::create_dir_all(work.join(".dart_tool"))
-                    .map_err(|e| CompileFailure {
+                    .map_err(|e| CompileFailure { compiler_missing: false,
                         custom_world_required: false,
                         step: "package-config",
                         detail: e.to_string(),
                     })?;
                 std::fs::write(work.join(".dart_tool/package_config.json"), json)
-                    .map_err(|e| CompileFailure {
+                    .map_err(|e| CompileFailure { compiler_missing: false,
                         custom_world_required: false,
                         step: "package-config",
                         detail: e.to_string(),
@@ -652,6 +781,18 @@ impl CompileService {
                      in-process ({} + wasm_components + meta)",
                     pubspec.name.as_deref().unwrap_or("<unnamed>")
                 );
+            }
+            Some(reason) if self.uses_addon() => {
+                return Err(CompileFailure {
+                    custom_world_required: false,
+                    compiler_missing: false,
+                    step: "pub-get",
+                    detail: format!(
+                        "this plugin needs `dart pub get` ({reason}), which only the dev \
+                         toolchain runs: launch the host with --plugin-compile-dart-sdk and \
+                         --plugin-compile-wasm-home"
+                    ),
+                });
             }
             Some(reason) => {
                 eprintln!(
@@ -667,7 +808,7 @@ impl CompileService {
                         self.config.wasm_home.join("pkg/wasm_tools").display(),
                     ),
                 )
-                .map_err(|e| CompileFailure {
+                .map_err(|e| CompileFailure { compiler_missing: false,
                     custom_world_required: false,
                     step: "pub-get",
                     detail: e.to_string(),
@@ -684,7 +825,7 @@ impl CompileService {
         // leave the runtime path entirely. Anything else is a custom
         // world: refused here, served by `compile-custom` (consent-gated).
         let source_wit = work.join("wit/plugin.wit");
-        let pinned_wit = std::fs::read(&source_wit).map_err(|e| CompileFailure {
+        let pinned_wit = std::fs::read(&source_wit).map_err(|e| CompileFailure { compiler_missing: false,
             custom_world_required: false,
             step: "stage",
             detail: format!("reading wit/plugin.wit: {e}"),
@@ -692,7 +833,7 @@ impl CompileService {
         let bindings_dir: Option<PathBuf> = match &self.config.bindings_dir {
             Some(dir) => Some(dir.clone()),
             None => materialize_embedded_bindings(&self.config.work_root)
-                .map_err(|e| CompileFailure {
+                .map_err(|e| CompileFailure { compiler_missing: false,
                     custom_world_required: false,
                     step: "stage-bindings",
                     detail: e,
@@ -716,14 +857,14 @@ impl CompileService {
             Some(dir) => {
                 let generated = dir.join("generated");
                 for file in std::fs::read_dir(&generated)
-                    .map_err(|e| CompileFailure {
+                    .map_err(|e| CompileFailure { compiler_missing: false,
                         custom_world_required: false,
                         step: "stage-bindings",
                         detail: e.to_string(),
                     })?
                 {
                     let path = file
-                        .map_err(|e| CompileFailure {
+                        .map_err(|e| CompileFailure { compiler_missing: false,
                             custom_world_required: false,
                             step: "stage-bindings",
                             detail: e.to_string(),
@@ -734,7 +875,7 @@ impl CompileService {
                             path.file_name().expect("binding has a file name"),
                         );
                         std::fs::copy(&path, &target).map_err(|e| {
-                            CompileFailure {
+                            CompileFailure { compiler_missing: false,
                                 custom_world_required: false,
                                 step: "stage-bindings",
                                 detail: e.to_string(),
@@ -753,7 +894,7 @@ impl CompileService {
                 // problem, never witgen. The distinct marker maps to
                 // `denied` so the engine flow can offer the consented
                 // compile-custom fallback.
-                return Err(CompileFailure {
+                return Err(CompileFailure { compiler_missing: false,
                     step: "witgen",
                     detail: "the source targets a non-standard WIT world; the \
                              consented compile-custom path handles it"
@@ -762,8 +903,18 @@ impl CompileService {
                 });
             }
             None => {
-                if !self.config.allow_custom_wit {
+                if self.uses_addon() {
                     return Err(CompileFailure {
+                        custom_world_required: false,
+                        compiler_missing: false,
+                        step: "witgen",
+                        detail: "custom-world compilation runs witgen, which only the dev                                  toolchain has: launch the host with --plugin-compile-dart-sdk, \
+                                 --plugin-compile-wasm-home and --plugin-compile-allow-custom-wit"
+                            .into(),
+                    });
+                }
+                if !self.config.allow_custom_wit {
+                    return Err(CompileFailure { compiler_missing: false,
                         custom_world_required: false,
                         step: "witgen",
                         detail: "the plugin's WIT world does not match the \
@@ -779,7 +930,7 @@ impl CompileService {
                 );
                 // Fresh native-assets manifest for the precompiled bindgen.
                 let bindgen = bindgen_asset(&self.config.wasm_home)
-                    .ok_or_else(|| CompileFailure {
+                    .ok_or_else(|| CompileFailure { compiler_missing: false,
                         custom_world_required: false,
                         step: "native-assets",
                         detail: format!(
@@ -790,7 +941,7 @@ impl CompileService {
                         ),
                     })?;
                 std::fs::create_dir_all(work.join(".dart_tool"))
-                    .map_err(|e| CompileFailure {
+                    .map_err(|e| CompileFailure { compiler_missing: false,
                         custom_world_required: false,
                         step: "native-assets",
                         detail: e.to_string(),
@@ -799,7 +950,7 @@ impl CompileService {
                     work.join(".dart_tool/native_assets.yaml"),
                     native_assets_manifest(&bindgen),
                 )
-                .map_err(|e| CompileFailure {
+                .map_err(|e| CompileFailure { compiler_missing: false,
                     custom_world_required: false,
                     step: "native-assets",
                     detail: e.to_string(),
@@ -822,14 +973,14 @@ impl CompileService {
                     "plugin-component".into(),
                 ], &work))?;
                 for file in std::fs::read_dir(work.join("generated"))
-                    .map_err(|e| CompileFailure {
+                    .map_err(|e| CompileFailure { compiler_missing: false,
                         custom_world_required: false,
                         step: "witgen",
                         detail: e.to_string(),
                     })?
                 {
                     let path = file
-                        .map_err(|e| CompileFailure {
+                        .map_err(|e| CompileFailure { compiler_missing: false,
                             custom_world_required: false,
                             step: "witgen",
                             detail: e.to_string(),
@@ -841,7 +992,7 @@ impl CompileService {
                                 .expect("witgen output has a file name"),
                         );
                         std::fs::copy(&path, &target).map_err(|e| {
-                            CompileFailure {
+                            CompileFailure { compiler_missing: false,
                                 custom_world_required: false,
                                 step: "witgen",
                                 detail: e.to_string(),
@@ -850,7 +1001,7 @@ impl CompileService {
                     }
                 }
                 single_abi_json(&work.join("generated")).ok_or_else(|| {
-                    CompileFailure {
+                    CompileFailure { compiler_missing: false,
                         custom_world_required: false,
                         step: "componentize",
                         detail: "witgen produced no ABI json".into(),
@@ -866,7 +1017,7 @@ impl CompileService {
         //    the entry point's directory (the embedder reads it as Uri.base).
         let build_dir = self.config.work_root.join("build");
         std::fs::create_dir_all(&build_dir)
-            .map_err(|e| CompileFailure { custom_world_required: false, step: "dart2wasm", detail: e.to_string() })?;
+            .map_err(|e| CompileFailure { compiler_missing: false, custom_world_required: false, step: "dart2wasm", detail: e.to_string() })?;
         let core_module = build_dir.join("app.dart2.wasm");
         // The entry point's directory as a file URI (compiler.dart passes
         // `Uri.directory(dirname(input))`, which carries the trailing
@@ -876,7 +1027,29 @@ impl CompileService {
             .parent()
             .map(|dir| dir.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let bin_dir_uri = format!("file://{bin_dir}/");
+        // Percent-encoded like the package_config's own file URIs: a space
+        // or `#` in a work dir must not change what the frontend parses.
+        let bin_dir_uri = format!(
+            "file://{}/",
+            crate::package_config::percent_encode_uri_path(&bin_dir)
+        );
+        // The add-on: dart2wasm through the library, in this (child)
+        // process — the flag set is the library's (it embeds the standalone
+        // platform dill), so only the paths cross.
+        if self.uses_addon() {
+            let started = Instant::now();
+            let library = self.config.compiler_library.clone().expect("checked above");
+            crate::compiler_isolation::dart2wasm_via_addon(&library, &work, &entry, &core_module)
+                .map(|line| {
+                    steps.borrow_mut().push(format!(
+                        "dart2wasm: {} ms (add-on, in-process; {line})",
+                        started.elapsed().as_millis()
+                    ));
+                })?;
+            let step_started_componentize = Instant::now();
+            return self.finish_componentize(
+                started, steps, step_started_componentize, &work, &abi_json, &core_module, output);
+        }
         // The SDK libraries: the precompiled platform summary when the
         // SDK ships one, else compiled from the libraries spec.
         let sdk_libraries = self.config.sdk_libraries();
@@ -919,13 +1092,40 @@ impl CompileService {
             command
         })?;
 
+        let step_started_componentize = Instant::now();
+        self.finish_componentize(
+            started,
+            steps,
+            step_started_componentize,
+            &work,
+            &abi_json,
+            &core_module,
+            output,
+        )
+    }
+
+    /// Steps 6-7 of the pipeline, after the core module exists: the component
+    /// is assembled (in-process, or through the dev `componentize_bin`) and
+    /// the embedder-ABI stamp appended. Shared by the dev and the add-on
+    /// paths; [steps] receives the timings.
+    #[allow(clippy::too_many_arguments)]
+    fn finish_componentize(
+        &self,
+        started: Instant,
+        steps: std::cell::RefCell<Vec<String>>,
+        step_started_componentize: Instant,
+        work: &Path,
+        abi_json: &Path,
+        core_module: &Path,
+        output: &Path,
+    ) -> Result<CompileOutcome, CompileFailure> {
+        let timeout = self.config.step_timeout;
         // 6. Componentize + the Rust stamp. Standard path: in-process
         //    (`componentize.rs`, the Dart componentizer ported over the
         //    pinned ABI and the runtime helpers). The consented dev flag
         //    `--plugin-compile-componentize-bin` keeps the AOT wasm_tools
         //    subprocess for A/B and regression. Nothing in either path
         //    runs hooks.
-        let step_started_componentize = Instant::now();
         match &self.config.componentize_bin {
             Some(bin) => {
                 let componentize_args = vec![
@@ -944,7 +1144,7 @@ impl CompileService {
                 ];
                 // AOT bundle: one process, no JIT startup.
                 let mut command = Command::new(bin);
-                command.arg("componentize").args(&componentize_args).current_dir(&work);
+                command.arg("componentize").args(&componentize_args).current_dir(work);
                 if let Some(path) = std::env::var_os("PATH") {
                     command.env("PATH", path);
                 }
@@ -954,6 +1154,7 @@ impl CompileService {
                             step: "componentize",
                             detail: e,
                             custom_world_required: false,
+                            compiler_missing: false,
                         }
                     })?;
                 if !output_result.status.success() {
@@ -966,6 +1167,7 @@ impl CompileService {
                             String::from_utf8_lossy(&output_result.stderr)
                         ),
                         custom_world_required: false,
+                        compiler_missing: false,
                     });
                 }
                 steps.borrow_mut().push(format!(
@@ -977,13 +1179,14 @@ impl CompileService {
                 let read = |what: &'static str, path: &Path| -> Result<Vec<u8>, CompileFailure> {
                     std::fs::read(path).map_err(|e| CompileFailure {
                         custom_world_required: false,
+                        compiler_missing: false,
                         step: "componentize",
                         detail: format!("reading {what} ({}): {e}", path.display()),
                     })
                 };
-                let core_bytes = read("the dart2wasm module", &core_module)?;
-                let abi_bytes = read("the ABI json", &abi_json)?;
-                let helpers = read("the runtime helpers", &self.config.runtime_helpers())?;
+                let core_bytes = read("the dart2wasm module", core_module)?;
+                let abi_bytes = read("the ABI json", abi_json)?;
+                let helpers = self.runtime_helpers_bytes()?;
                 let (component, report) = crate::componentize::componentize(
                     &crate::componentize::Inputs {
                         core_module: &core_bytes,
@@ -994,11 +1197,13 @@ impl CompileService {
                 )
                 .map_err(|detail| CompileFailure {
                     custom_world_required: false,
+                    compiler_missing: false,
                     step: "componentize",
                     detail,
                 })?;
                 std::fs::write(output, &component).map_err(|e| CompileFailure {
                     custom_world_required: false,
+                    compiler_missing: false,
                     step: "componentize",
                     detail: format!("writing the component {}: {e}", output.display()),
                 })?;
@@ -1019,20 +1224,22 @@ impl CompileService {
 
         let bytes = std::fs::read(output).map_err(|e| CompileFailure {
             custom_world_required: false,
+            compiler_missing: false,
             step: "verify",
             detail: format!("reading the built component: {e}"),
         })?;
         if bytes.is_empty() {
-            return Err(CompileFailure { custom_world_required: false, step: "verify", detail: "the built component is empty".into() });
+            return Err(CompileFailure { custom_world_required: false, compiler_missing: false, step: "verify", detail: "the built component is empty".into() });
         }
         // The embedder-ABI stamp, in Rust (byte-identical to the Dart
         // stamper; pinned by test).
         let stamp_started = Instant::now();
         let stamped = stamp_embedder_abi(&bytes).map_err(|error| {
-            CompileFailure { custom_world_required: false, step: "stamp-abi", detail: error }
+            CompileFailure { custom_world_required: false, compiler_missing: false, step: "stamp-abi", detail: error }
         })?;
         std::fs::write(output, &stamped).map_err(|e| CompileFailure {
             custom_world_required: false,
+            compiler_missing: false,
             step: "stamp-abi",
             detail: format!("writing the stamped component: {e}"),
         })?;
@@ -1067,7 +1274,7 @@ impl CompileService {
 /// on threads WHILE the process runs: a pipe nobody reads fills at ~64KB
 /// and then blocks the child forever (the classic deadlock — the same
 /// class of bug the browser CDP transport hit).
-fn run_with_timeout(
+pub(crate) fn run_with_timeout(
     command: &mut Command,
     timeout: Duration,
 ) -> Result<std::process::Output, String> {

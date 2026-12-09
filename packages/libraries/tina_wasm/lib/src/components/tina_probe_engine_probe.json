@@ -471,6 +471,38 @@
       }
     },
     {
+      "import_name": "_import187",
+      "definition": {
+        "Instance": {
+          "interface": 2,
+          "function_name": "compiler-install-info"
+        }
+      },
+      "lower_options": {
+        "uses_memory": true,
+        "uses_strings": true,
+        "uses_realloc": true,
+        "is_async": true,
+        "uses_callback": false
+      }
+    },
+    {
+      "import_name": "_import188",
+      "definition": {
+        "Instance": {
+          "interface": 2,
+          "function_name": "install-compiler"
+        }
+      },
+      "lower_options": {
+        "uses_memory": true,
+        "uses_strings": true,
+        "uses_realloc": true,
+        "is_async": true,
+        "uses_callback": false
+      }
+    },
+    {
       "import_name": "_import30",
       "definition": {
         "Instance": {
@@ -3998,7 +4030,8 @@
           "error": 19,
           "compile-outcome": 20,
           "plugin-entry": 21,
-          "plugin-tool": 22
+          "plugin-tool": 22,
+          "compiler-installation": 250
         },
         "functions": {
           "compile": {
@@ -4160,6 +4193,24 @@
                 "type": "string"
               }
             ]
+          },
+          "compiler-install-info": {
+            "name": "compiler-install-info",
+            "kind": "async-freestanding",
+            "params": [],
+            "result": 250,
+            "docs": {
+              "contents": "Cheap (a file digest; never a download): what is installed and what `install-compiler` would fetch."
+            }
+          },
+          "install-compiler": {
+            "name": "install-compiler",
+            "kind": "async-freestanding",
+            "params": [],
+            "result": 251,
+            "docs": {
+              "contents": "Downloads, verifies (sha256 against the digest baked into the host; minisign when the host was built with a key) and decompresses the add-on, then makes it the compile service's. Fail closed: a mismatch deletes the download and nothing is installed. The caller asks the human first (humanOnly) unless `compiler-install-info` said `stale`."
+            }
           }
         },
         "docs": {
@@ -10723,6 +10774,66 @@
         "kind": {
           "handle": {
             "own": 242
+          }
+        },
+        "owner": null
+      },
+      {
+        "name": "compiler-installation",
+        "kind": {
+          "record": {
+            "fields": [
+              {
+                "name": "installed",
+                "type": "bool",
+                "docs": {
+                  "contents": "A library is on disk (verified against the digest baked into the host, or stale)."
+                }
+              },
+              {
+                "name": "stale",
+                "type": "bool",
+                "docs": {
+                  "contents": "On disk but not THIS host's add-on (tina updated): the host replaces it on the next compile without asking."
+                }
+              },
+              {
+                "name": "tag",
+                "type": "string",
+                "docs": {
+                  "contents": "The Dart SDK tag the add-on was built from."
+                }
+              },
+              {
+                "name": "size-bytes",
+                "type": "u64",
+                "docs": {
+                  "contents": "The download's size, the `.gz`, for the consent prompt."
+                }
+              },
+              {
+                "name": "url",
+                "type": "string",
+                "docs": {
+                  "contents": "Where `install-compiler` downloads from."
+                }
+              }
+            ]
+          }
+        },
+        "owner": {
+          "interface": 2
+        },
+        "docs": {
+          "contents": "What the host knows about its compiler add-on — the Dart-to-wasm compiler the standard compile path runs as a separate, downloadable library (`libtina_dart_compiler`, built from the Dart SDK by `host/toolchain/build_dart_embedder.sh`). The default host ships without it: `compile` answers `failed` with \"no toolchain\" when it is absent, and the caller comes here."
+        }
+      },
+      {
+        "name": null,
+        "kind": {
+          "result": {
+            "ok": 250,
+            "err": 19
           }
         },
         "owner": null

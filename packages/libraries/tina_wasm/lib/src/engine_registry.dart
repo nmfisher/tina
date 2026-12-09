@@ -279,22 +279,31 @@ PluginRegistry<SessionPluginContext> wasmEngineRegistry({
           final consentPrompt = policy == null
               ? null
               : (LocalPluginBuild build) async {
+                  // A build install mounts with NO grants (the capability
+                  // gate stays) and compiles with the local toolchain —
+                  // nothing network-scoped happens in it. The compiler
+                  // add-on's ask (LocalPluginBuild.consentQuestion) is
+                  // network-scoped by nature and tagged so.
+                  final download = build.consentQuestion != null;
                   final decision = await policy.modePolicy.request(
-                    operation: 'install local plugin build',
+                    operation: download
+                        ? 'download the Dart compiler add-on'
+                        : 'install local plugin build',
                     target: '${build.name} ${build.version}',
                     reason:
+                        build.consentQuestion ??
                         'Install the locally built plugin '
                         '${build.name} (hash ${build.hash.substring(0, 12)}…)? '
                         'Consent is remembered per artifact hash.',
                     humanOnly: true,
                     context: {
-                      // Honest tagging: a local build mounts with NO
-                      // grants (the capability gate stays) and compiles
-                      // with the local toolchain — nothing network-scoped
-                      // happens in this operation.
-                      'permission_scope': 'local-build',
-                      'authorization_identity': 'plugin-build/${build.name}',
-                      'required_permissions': <String>[],
+                      'permission_scope': download ? 'network-download' : 'local-build',
+                      'authorization_identity': download
+                          ? 'compiler-install/${build.version}'
+                          : 'plugin-build/${build.name}',
+                      'required_permissions': <String>[
+                        if (download) 'network',
+                      ],
                       'grants': 'none (the capability gate stays)',
                     },
                   );

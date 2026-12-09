@@ -21,6 +21,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use crate::compiler_addon::{Addon, Disposition};
 use crate::compile_service::{CompileService, CompileServiceConfig};
 use crate::plugin_loader::{
     PluginCallFrame, PluginLimits, PluginPolicy, PluginTool, PluginFailure,
@@ -113,6 +114,10 @@ pub enum RegistryError {
     Denied,
     Unavailable,
     Failed,
+    /// No Dart toolchain at all: the compiler add-on is not installed and
+    /// no dev flags are set. The engine flow offers the consented download
+    /// (`compiler-install-info` + `install-compiler`).
+    CompilerInstallRequired,
 }
 
 impl From<TinaPluginError> for RegistryError {
@@ -131,6 +136,9 @@ impl std::fmt::Display for RegistryError {
             RegistryError::Denied => write!(f, "denied"),
             RegistryError::Unavailable => write!(f, "unavailable"),
             RegistryError::Failed => write!(f, "failed"),
+            RegistryError::CompilerInstallRequired => {
+                write!(f, "compiler-install-required")
+            }
         }
     }
 }
@@ -208,9 +216,29 @@ pub struct MultiPluginRegistry {
     entries: Mutex<BTreeMap<String, Entry>>,
     consent: ConsentStore,
     compile: Mutex<Option<CompileService>>,
+    /// The service's configuration, kept so the service can be rebuilt when
+    /// the compiler add-on resolves (discovered or installed): the library
+    /// path is the only field that changes.
+    compile_config: Option<CompileServiceConfig>,
+    /// The compiler add-on (what the host expects, where it lives): set by
+    /// the runner from the baked expectation; tests set it explicitly.
+    addon: Mutex<Option<Addon>>,
     /// The directories a mounted ARTIFACT may live in: the host build
     /// output dir and the plugin cache. Empty disables the check (tests).
     allowed_artifact_roots: Vec<PathBuf>,
+}
+
+/// What the engine's consent flow needs to know before asking the human
+/// (the WIT `compiler-installation` record).
+#[derive(Clone, Debug)]
+pub struct CompilerInstallInfo {
+    /// A library is on disk (verified or stale).
+    pub installed: bool,
+    /// On disk but not matching the baked digest: replaced without asking.
+    pub stale: bool,
+    pub tag: String,
+    pub size_bytes: u64,
+    pub url: String,
 }
 
 impl MultiPluginRegistry {
@@ -233,9 +261,170 @@ impl MultiPluginRegistry {
         Self {
             entries: Mutex::new(BTreeMap::new()),
             consent: ConsentStore::open(consent_file),
-            compile: Mutex::new(compile.map(CompileService::new)),
+            compile: Mutex::new(compile.clone().map(CompileService::new)),
+            compile_config: compile,
+            addon: Mutex::new(None),
             allowed_artifact_roots,
         }
+    }
+
+    /// The compiler add-on: what this host expects and where it lives.
+    pub fn with_addon(mut self, addon: Addon) -> Self {
+        self.addon = Mutex::new(Some(addon));
+        self
+    }
+
+    /// Whether the compile service runs the add-on path (no dev toolchain).
+    fn uses_addon(config: &CompileServiceConfig) -> bool {
+        config.dart_sdk.as_os_str().is_empty()
+    }
+
+    /// The service with [library] as its compiler add-on.
+    fn set_compiler_library(&self, library: PathBuf) {
+        let Some(mut config) = self.compile_config.clone() else {
+            return;
+        };
+        config.compiler_library = Some(library);
+        *self.compile.lock().expect("compile mutex") = Some(CompileService::new(config));
+    }
+
+    /// Before an add-on-path compile: make sure the service has a library.
+    /// A verified one on disk is used as is; a stale one (installed, but
+    /// not this host's digest — tina updated) is replaced without asking,
+    /// since the user consented to having the add-on when they installed
+    /// it; an absent one is the `CompilerInstallRequired` the engine turns
+    /// into the consent prompt. No add-on configured: the same answer.
+    fn ensure_compiler(&self) -> Result<(), RegistryError> {
+        let config = self.compile_config.as_ref();
+        let Some(config) = config else {
+            return Err(RegistryError::Unavailable);
+        };
+        if !Self::uses_addon(config) || config.compiler_library.is_some() {
+            return Ok(());
+        }
+        // The template may predate a resolved library: ask the live service.
+        {
+            let compile = self.compile.lock().expect("compile mutex");
+            if compile
+                .as_ref()
+                .is_some_and(|service| service.config().compiler_library.is_some())
+            {
+                return Ok(());
+            }
+        }
+        let addon = self.addon.lock().expect("addon mutex").clone();
+        let Some(addon) = addon else {
+            return Err(RegistryError::CompilerInstallRequired);
+        };
+        match addon.discover() {
+            Disposition::Ready(library) => {
+                eprintln!(
+                    "tina-wasm-host: compiler add-on {} (verified, tag {})",
+                    library.display(),
+                    addon.expectation.tag
+                );
+                self.set_compiler_library(library);
+                Ok(())
+            }
+            Disposition::Stale(stale) => {
+                eprintln!(
+                    "tina-wasm-host: compiler add-on {} is stale (not this host's {}); replacing it",
+                    stale.display(),
+                    addon.expectation.tag
+                );
+                self.install_locked(&addon).map(|_| ())
+            }
+            Disposition::Absent => Err(RegistryError::CompilerInstallRequired),
+        }
+    }
+
+    fn install_locked(&self, addon: &Addon) -> Result<CompilerInstallInfo, RegistryError> {
+        let dir = addon.install_dir();
+        eprintln!(
+            "tina-wasm-host: installing the Dart compiler add-on {} ({} bytes gzipped) into {}",
+            addon.expectation.tag,
+            addon.expectation.size,
+            dir.display()
+        );
+        let library = addon
+            .install_with(&dir, |url, to, max| crate::compiler_addon::fetch_blocking(url, to, max))
+            .map_err(|error| {
+                eprintln!("tina-wasm-host: compiler add-on install failed: {error}");
+                RegistryError::Failed
+            })?;
+        eprintln!("tina-wasm-host: compiler add-on installed at {}", library.display());
+        self.set_compiler_library(library);
+        Ok(self.compiler_install_info())
+    }
+
+    /// Whether the standard compile path has a toolchain that is not the
+    /// add-on: a dev SDK (`dart_sdk`, the dev flags) or a library the
+    /// runner named for it (`--plugin-compile-lib`). The template config
+    /// is what tells: a library the registry itself resolved from the
+    /// add-on on disk lives in the service's config, not the template's,
+    /// and that add-on's state is still what `installed`/`stale` report.
+    fn standard_path_has_non_addon_toolchain(&self) -> bool {
+        let Some(config) = self.compile_config.as_ref() else {
+            return false;
+        };
+        !Self::uses_addon(config) || config.compiler_library.is_some()
+    }
+
+    /// The WIT `compiler-install-info` function: what is on disk and
+    /// what `install-compiler` would download. Cheap (a file digest),
+    /// never installs.
+    ///
+    /// `installed` means "the standard compile path has its toolchain".
+    /// A host with a dev SDK or a named library has one without the add-on,
+    /// and reports `installed: true` whatever the add-on's state: the
+    /// engine reads "no toolchain" off `installed == false` after a
+    /// failed compile, and a genuine failure on such a host (a Dart
+    /// syntax error) must not read as that — the download it would offer
+    /// could not help. Only the add-on path reports the add-on's state.
+    pub fn compiler_install_info(&self) -> CompilerInstallInfo {
+        let addon = self.addon.lock().expect("addon mutex").clone();
+        if self.standard_path_has_non_addon_toolchain() {
+            let expectation = addon.as_ref().map(|addon| &addon.expectation);
+            return CompilerInstallInfo {
+                installed: true,
+                stale: false,
+                tag: expectation.map(|e| e.tag.clone()).unwrap_or_default(),
+                size_bytes: expectation.map(|e| e.size).unwrap_or(0),
+                url: expectation.map(|e| e.url.clone()).unwrap_or_default(),
+            };
+        }
+        let Some(addon) = addon else {
+            return CompilerInstallInfo {
+                installed: false,
+                stale: false,
+                tag: String::new(),
+                size_bytes: 0,
+                url: String::new(),
+            };
+        };
+        let (installed, stale) = match addon.discover() {
+            Disposition::Ready(_) => (true, false),
+            Disposition::Stale(_) => (true, true),
+            Disposition::Absent => (false, false),
+        };
+        CompilerInstallInfo {
+            installed,
+            stale,
+            tag: addon.expectation.tag.clone(),
+            size_bytes: addon.expectation.size,
+            url: addon.expectation.url.clone(),
+        }
+    }
+
+    /// The WIT `install-compiler`: download, verify and decompress the
+    /// add-on (the caller asked the human first unless `stale`), then make
+    /// it the compile service's library.
+    pub fn install_compiler(&self) -> Result<CompilerInstallInfo, RegistryError> {
+        let addon = self.addon.lock().expect("addon mutex").clone();
+        let Some(addon) = addon else {
+            return Err(RegistryError::Unavailable);
+        };
+        self.install_locked(&addon)
     }
 
     /// Overrides the allowed artifact roots (test seam; production uses
@@ -380,6 +569,7 @@ impl MultiPluginRegistry {
         source_dir: &Path,
         force_witgen: bool,
     ) -> Result<(PathBuf, String), RegistryError> {
+        self.ensure_compiler()?;
         let compile = self.compile.lock().map_err(|_| RegistryError::Failed)?;
         let Some(compile) = compile.as_ref() else {
             return Err(RegistryError::Unavailable);
@@ -400,6 +590,8 @@ impl MultiPluginRegistry {
                 eprintln!("tina-wasm-host: plugin compile failed: {failure}");
                 if failure.custom_world_required {
                     RegistryError::Denied
+                } else if failure.compiler_missing {
+                    RegistryError::CompilerInstallRequired
                 } else {
                     RegistryError::Failed
                 }

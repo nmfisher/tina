@@ -262,6 +262,16 @@ pub struct GuestFlags {
     /// (`--plugin-compile-componentize-bin=path`). Absent — the default —
     /// the compile service assembles the component in-process.
     pub plugin_compile_componentize_bin: Option<std::path::PathBuf>,
+
+    /// The compiler add-on by explicit path (`--plugin-compile-lib=path`):
+    /// the dev way to point the standard path at a locally built
+    /// `libtina_dart_compiler` (host/toolchain/build_dart_embedder.sh
+    /// --with-compiler) without installing it; verified against the baked
+    /// digest like a discovered one, unless that digest is not baked
+    /// (`--plugin-compile-lib` then sets the expectation itself). Absent —
+    /// the default — discovery finds it beside the binary or under
+    /// ~/.tina/lib (compiler_addon.rs).
+    pub plugin_compile_lib: Option<std::path::PathBuf>,
 }
 
 /// Parses the shared session flags. `--engine=` and positional paths are
@@ -325,6 +335,12 @@ pub fn parse_flags(args: impl Iterator<Item = String>) -> Result<GuestFlags> {
             flags.plugin_compile_wasm_home = Some(path.into());
         } else if arg == "--plugin-compile-allow-custom-wit" {
             flags.plugin_compile_allow_custom_wit = true;
+        } else if let Some(path) = arg.strip_prefix("--plugin-compile-lib=") {
+            wasmtime::ensure!(
+                flags.plugin_compile_lib.is_none(),
+                "--plugin-compile-lib given more than once"
+            );
+            flags.plugin_compile_lib = Some(path.into());
         } else if let Some(path) = arg.strip_prefix("--plugin-compile-componentize-bin=") {
             wasmtime::ensure!(
                 flags.plugin_compile_componentize_bin.is_none(),
@@ -706,42 +722,95 @@ pub(crate) fn prepare(
             std::path::PathBuf::from(home)
                 .join(".tina/plugins/local-consent.json")
         });
-        let compile = match (
-            &flags.plugin_compile_dart_sdk,
-            &flags.plugin_compile_wasm_home,
-        ) {
-            (Some(dart_sdk), Some(wasm_home)) => {
-                Some(crate::compile_service::CompileServiceConfig {
-                    dart_sdk: dart_sdk.clone(),
-                    wasm_home: wasm_home.clone(),
-                    work_root: work_root.join("build"),
-                    step_timeout: crate::compile_service::DEFAULT_STEP_TIMEOUT,
-                    // The pinned standard-world bindings are EMBEDDED in
-                    // this binary (compile_service's EMBEDDED_BINDINGS):
-                    // bindings_dir stays None so the service materializes
-                    // them into the work root. A CARGO_MANIFEST_DIR path
-                    // here would bake the build checkout into shipped
-                    // binaries — and user machines have no checkout.
-                    bindings_dir: None,
-                    allow_custom_wit: flags.plugin_compile_allow_custom_wit,
-                    // The dev/reference componentize subprocess
-                    // (--plugin-compile-componentize-bin); None componentizes
-                    // in-process.
-                    componentize_bin: flags.plugin_compile_componentize_bin.clone(),
-                    // Plugin sources must live inside a preopen: the
-                    // capability policy's read roots are the honest set.
-                    allowed_source_roots: policy
-                        .preopens()
-                        .iter()
-                        .map(|preopen| std::path::PathBuf::from(&preopen.host))
-                        .collect(),
-                })
+        // The compile service always mounts now: the standard path runs the
+        // compiler add-on in an isolated child when no dev toolchain is
+        // configured (and answers `compiler-install-required` when it is not
+        // installed). The dev flags are all-or-nothing: one without the
+        // other is a launch mistake, not a fallback.
+        wasmtime::ensure!(
+            flags.plugin_compile_dart_sdk.is_some() == flags.plugin_compile_wasm_home.is_some(),
+            "--plugin-compile-dart-sdk and --plugin-compile-wasm-home go together (the dev \
+             toolchain); without both, the standard compile path runs the compiler add-on"
+        );
+        let dev_toolchain = flags.plugin_compile_dart_sdk.is_some();
+        let compile = Some(crate::compile_service::CompileServiceConfig {
+            dart_sdk: flags.plugin_compile_dart_sdk.clone().unwrap_or_default(),
+            wasm_home: flags.plugin_compile_wasm_home.clone().unwrap_or_default(),
+            work_root: work_root.join("build"),
+            step_timeout: crate::compile_service::DEFAULT_STEP_TIMEOUT,
+            // The pinned standard-world bindings are EMBEDDED in
+            // this binary (compile_service's EMBEDDED_BINDINGS):
+            // bindings_dir stays None so the service materializes
+            // them into the work root. A CARGO_MANIFEST_DIR path
+            // here would bake the build checkout into shipped
+            // binaries — and user machines have no checkout.
+            bindings_dir: None,
+            allow_custom_wit: flags.plugin_compile_allow_custom_wit,
+            // The dev/reference componentize subprocess
+            // (--plugin-compile-componentize-bin); None componentizes
+            // in-process.
+            componentize_bin: flags.plugin_compile_componentize_bin.clone(),
+            // Plugin sources must live inside a preopen: the
+            // capability policy's read roots are the honest set.
+            allowed_source_roots: policy
+                .preopens()
+                .iter()
+                .map(|preopen| std::path::PathBuf::from(&preopen.host))
+                .collect(),
+            // The add-on: --plugin-compile-lib names one explicitly (a
+            // locally built library); otherwise discovery (Section 3).
+            compiler_library: flags
+                .plugin_compile_lib
+                .clone()
+                .filter(|_| !dev_toolchain),
+            isolation_exe: None,
+            in_child: false,
+        });
+        // The compiler add-on: what this build bakes in, and where it lives
+        // (beside the binary, then ~/.tina/lib). An explicit
+        // --plugin-compile-lib is checked against the baked digest when
+        // there is one, and used unverified (with a warning) when there is
+        // not — the dev loop on a build that baked nothing.
+        let mut admin = crate::plugin_registry_admin::MultiPluginRegistry::new(consent_file, compile);
+        match crate::compiler_addon::AddonExpectation::baked() {
+            None => {
+                if let Some(library) = &flags.plugin_compile_lib {
+                    eprintln!(
+                        "tina-wasm-host: --plugin-compile-lib {} is NOT verified: this build \
+                         baked no add-on digest",
+                        library.display()
+                    );
+                }
             }
-            _ => None,
-        };
-        std::sync::Arc::new(crate::plugin_registry_admin::MultiPluginRegistry::new(
-            consent_file, compile,
-        ))
+            Some(expectation) => {
+                let exe_dir = std::env::current_exe()
+                    .ok()
+                    .and_then(|exe| exe.parent().map(std::path::Path::to_path_buf))
+                    .unwrap_or_else(|| std::path::PathBuf::from("."));
+                let home_lib = {
+                    let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
+                    std::path::PathBuf::from(home).join(".tina/lib")
+                };
+                if let Some(library) = &flags.plugin_compile_lib {
+                    let digest = crate::compiler_addon::sha256_file(library)
+                        .unwrap_or_else(|error| format!("<unreadable: {error}>"));
+                    wasmtime::ensure!(
+                        digest == expectation.library_sha256,
+                        "--plugin-compile-lib {} has sha256 {digest}, but this host bakes {} \
+                         (tag {}); refusing it",
+                        library.display(),
+                        expectation.library_sha256,
+                        expectation.tag
+                    );
+                }
+                admin = admin.with_addon(crate::compiler_addon::Addon::new(
+                    expectation,
+                    &exe_dir,
+                    home_lib,
+                ));
+            }
+        }
+        std::sync::Arc::new(admin)
     };
     boot_mark("host:plugin-admin");
 
@@ -1343,6 +1412,64 @@ pub fn build_linker(
             results[0] = Val::Bool(admin.consented(&hash));
             Ok(())
         })?;
+        // The compiler add-on's consent flow (compiler_addon.rs): the engine
+        // reads `compiler-install-info` after a compile answered "no
+        // toolchain", asks the human (humanOnly) unless the add-on is merely
+        // stale, and calls `install-compiler`; the next compile finds it.
+        {
+            let admin = plugin_admin.clone();
+            registry_linker.func_new_concurrent(
+                "compiler-install-info",
+                move |_accessor, _ty, params, results| {
+                    let admin = admin.clone();
+                    Box::pin(async move {
+                        wasmtime::ensure!(
+                            params.is_empty() && results.len() == 1,
+                            "unexpected registry.compiler-install-info signature"
+                        );
+                        // A file digest; a panic here is reported, not hidden.
+                        let info = tokio::task::spawn_blocking(move || admin.compiler_install_info())
+                            .await
+                            .unwrap_or_else(|error| {
+                                eprintln!("tina-wasm-host: registry.compiler-install-info task panicked: {error}");
+                                crate::plugin_registry_admin::CompilerInstallInfo {
+                                    installed: false,
+                                    stale: false,
+                                    tag: String::new(),
+                                    size_bytes: 0,
+                                    url: String::new(),
+                                }
+                            });
+                        results[0] = compiler_install_info_val(&info);
+                        Ok(())
+                    })
+                },
+            )?;
+        }
+        {
+            let admin = plugin_admin.clone();
+            registry_linker.func_new_concurrent(
+                "install-compiler",
+                move |_accessor, _ty, params, results| {
+                    let admin = admin.clone();
+                    Box::pin(async move {
+                        wasmtime::ensure!(
+                            params.is_empty() && results.len() == 1,
+                            "unexpected registry.install-compiler signature"
+                        );
+                        let outcome = tokio::task::spawn_blocking(move || admin.install_compiler())
+                            .await
+                            .map_err(plugin_admin_join_failure)
+                            .and_then(|joined| joined);
+                        results[0] = match outcome {
+                            Ok(info) => Val::Result(Ok(Some(Box::new(compiler_install_info_val(&info))))),
+                            Err(error) => registry_error_val(error),
+                        };
+                        Ok(())
+                    })
+                },
+            )?;
+        }
         let admin = plugin_admin.clone();
         registry_linker.func_new("remember-consent", move |_store, _ty, params, results| {
             wasmtime::ensure!(
@@ -1621,11 +1748,31 @@ pub async fn run_guest(
         .await?
 }
 
+/// The WIT `compiler-installation` record: installed, stale, tag,
+/// size-bytes, url (field names as in the WIT).
+fn compiler_install_info_val(
+    info: &crate::plugin_registry_admin::CompilerInstallInfo,
+) -> Val {
+    Val::Record(vec![
+        ("installed".into(), Val::Bool(info.installed)),
+        ("stale".into(), Val::Bool(info.stale)),
+        ("tag".into(), Val::String(info.tag.clone())),
+        ("size-bytes".into(), Val::U64(info.size_bytes)),
+        ("url".into(), Val::String(info.url.clone())),
+    ])
+}
+
 fn registry_error_val(error: crate::plugin_registry_admin::RegistryError) -> Val {
     let (tag, payload) = match error {
         crate::plugin_registry_admin::RegistryError::Denied => ("denied", None),
         crate::plugin_registry_admin::RegistryError::Unavailable => ("unavailable", None),
         crate::plugin_registry_admin::RegistryError::Failed => ("failed", None),
+        // Deliberately NOT a new variant case: adding one to `error` would
+        // change the import type every shipped engine component was built
+        // against. The engine reads "no toolchain" off `compiler-install-info`
+        // (installed == false) after a `failed` compile; the reason is on
+        // the host's stderr.
+        crate::plugin_registry_admin::RegistryError::CompilerInstallRequired => ("failed", None),
     };
     Val::Result(Err(Some(Box::new(Val::Variant(tag.to_owned(), payload)))))
 }

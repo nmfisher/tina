@@ -200,6 +200,9 @@ fn build(
         allow_custom_wit: true,
         allowed_source_roots: Vec::new(),
         componentize_bin,
+        compiler_library: None,
+        isolation_exe: None,
+        in_child: false,
     });
     let source = plugin_source(root);
     std::fs::create_dir_all(output.parent().expect("out parent")).expect("out dir");
