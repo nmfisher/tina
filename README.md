@@ -33,6 +33,14 @@ installs to `${XDG_DATA_HOME:-~/.local/share}/tina-wasm-host` with a
 variant can be reinstalled without disturbing the other), and reads the same
 `~/.tina` config — the first-launch settings guidance below applies to it too.
 
+Plugins are compiled to WebAssembly with the Dart-to-wasm compiler, which the
+wasm runner ships WITHOUT (zero compiler bytes by default). The first
+`plugin_build` asks before downloading it (~14 MB, verified against the
+digest built into the runner), `tina compiler install` fetches it up front,
+and `sh install.sh --wasm --with-compiler` installs it beside the runner
+(under the signed release manifest, like the runner itself) so nothing is
+downloaded later.
+
 The Wasm runner reads a private config snapshot and starts in approval mode.
 Provider tokens reach the guest through a restricted environment. `tina
 --engine wasm` uses a JSONL session log at `.tina/sessions.jsonl` by default.
