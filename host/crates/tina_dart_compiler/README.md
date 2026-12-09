@@ -120,10 +120,30 @@ the argument-contract check) in ~3 s with `--test-threads=1`.
 
 ## What ships where
 
-`.github/workflows/dart-embedder.yml` builds bundle + add-on per target and
-publishes `libtina_dart_compiler-<tag>-<target>.so|.dylib.gz` (+ `.sha256`)
-on the `dart-embedder-<tag>` release; the host downloads exactly that file,
-verifies its sha256 against the digest baked at host build time
-(`<name>.bake.env` lists the four values — tag, URL, sha256 of the .gz, its
-size — see `host/src/compiler_addon.rs`), decompresses, and verifies nothing
-else before `dlopen`. macOS is written per spec and not built here (its first CI run failed at the bundle smoke's link on the two-libc++ ABI point above; fixed, not yet re-run).
+Two releases carry an add-on built from this crate, from the same recipe:
+
+- `.github/workflows/dart-embedder.yml` builds the deps bundle AND the
+  add-on per target and publishes both on the `dart-embedder-<sdk-tag>`
+  release — the CI/dev artifact (the recipe's own proof: the crate's tests
+  run there, on both targets).
+- `.github/workflows/release.yml` builds the add-on RELEASED hosts use: it
+  fetches the pinned deps bundle from that release (sha256-verified), the
+  SDK's clang + Debian sysroot as CIPD packages at the SDK's pins
+  (`tool/ci/fetch_embedder_toolchain.sh`, which relocates the bundle
+  MANIFEST's build-machine paths), builds the crate exactly as
+  `build_dart_embedder.sh --with-compiler` does, signs and notarizes the
+  dylib with the runner on macOS, and publishes
+  `libtina_dart_compiler-<release-tag>-<target>.so|.dylib.gz` + `.sha256`
+  (+ `.bake.env`) as the tina release's own assets — never inside the host
+  tarball.
+
+The host of that release bakes five values at build time (`host/build.rs`,
+`option_env!`; `.bake.env` is the record): `TINA_DART_COMPILER_TAG` (the
+Dart SDK tag), `URL` (the release asset), `SHA256` and `SIZE` (of the .gz —
+checked before anything reads it as gzip), `LIB_SHA256` (of the decompressed
+library — checked by discovery before anything is dlopen'd). `tina compiler
+install`, the engine's consented download and `install.sh --wasm
+--with-compiler` all put the library where the host looks first
+(`<exe_dir>/../lib/`, then `~/.tina/lib/`); see `host/src/compiler_addon.rs`.
+On macOS the released dylib is signed with the host's identity (library
+validation under the hardened runtime refuses anything else).

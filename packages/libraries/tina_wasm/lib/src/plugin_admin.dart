@@ -169,11 +169,14 @@ final class WasmPluginAdminPlugin extends AgentPlugin {
                 hash: info.url,
                 componentPath: info.url,
                 builtAt: DateTime.now().toUtc(),
+                // No release name: a released tina fetches the add-on from
+                // its own release (the URL baked into the host), a dev
+                // build from the dart-embedder one.
                 consentQuestion:
-                    'Download the Dart compiler add-on (${info.sizeDescription}) '
-                    'from release dart-embedder-${info.tag} and install it for '
-                    'this tina? It is the Dart-to-wasm compiler plugins are '
-                    'built with, verified (sha256) before anything runs.',
+                    'Download the Dart compiler add-on (Dart ${info.tag}, '
+                    '${info.sizeDescription}) and install it for this tina? '
+                    'It is the Dart-to-wasm compiler plugins are built with, '
+                    'verified (sha256) before anything runs.',
               ),
             );
             if (!approved) {

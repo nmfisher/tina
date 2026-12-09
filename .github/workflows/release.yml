@@ -62,6 +62,24 @@ env:
   # as a pair (see docs/option2-wasm-tui.md). The host crate itself lives
   # in this checkout (host/) since the wasm.dart split.
   WASM_DART_REF: 06aa0099eb9fd644eaba0a92e9d8fa3bc7394a87
+  # The Dart embedder DEPS bundle the compiler add-on is built from, as
+  # published by .github/workflows/dart-embedder.yml under the
+  # dart-embedder-<tag> release (libtina_dart_compiler-deps-<tag>-<target>
+  # .tar.gz + .sha256). Pinned to the SDK the components above are built
+  # with (dart-lang/setup-dart `sdk:` below): the add-on's dart2wasm must be
+  # the same Dart as the engine's, and the deps bundle is only ever built
+  # for a stable SDK tag. Bump both together.
+  DART_EMBEDDER_TAG: 3.14.0
+  # The SDK's build toolchain for the add-on build, as the SDK's DEPS pins it
+  # at that tag (the dart-embedder workflow gets the same packages through
+  # gclient): the Fuchsia clang for every host, the Debian sysroot on Linux
+  # (the reference runtime's GLIBC floor). The deps bundle carries the
+  # archives, headers, libc++.a and dart2wasm but not these (build-time
+  # only, ~2 GB); its MANIFEST names them by the build machine's paths, and
+  # tool/ci/fetch_embedder_toolchain.sh relocates them. Bump with
+  # DART_EMBEDDER_TAG, from the SDK's DEPS at the new tag.
+  DART_EMBEDDER_CLANG_REVISION: git_revision:3493720eca95cf844a8d7e58fdd12e0e5644e7d0
+  DART_EMBEDDER_SYSROOT_REVISION: git_revision:fa7a5a9710540f30ff98ae48b62f2cdf72ed2acd
 
 # Least privilege: the default for every job is read-only; only the publish
 # job escalates to contents:write (it creates the Release). The build jobs
@@ -337,11 +355,70 @@ jobs:
         with:
           toolchain: stable
 
-      - name: Build wasm runner (components rebuilt from release sources)
-        # Bounds a hung build/smoke now that the smoke itself runs without
-        # GNU timeout (missing on macOS; see tool/build_wasm_runner.sh).
-        timeout-minutes: 60
-        run: ./tool/build_wasm_runner.sh --wasm-dart "$GITHUB_WORKSPACE/wasm.dart" --host "$GITHUB_WORKSPACE/host"
+      # ── the compiler add-on (libtina_dart_compiler) ─────────────────────
+      # dart2wasm on the Dart AOT runtime behind a two-function C ABI, built
+      # here per target from the pinned embedder DEPS bundle (PR 2's
+      # dart-embedder workflow publishes it; never rebuilt here), signed and
+      # notarized with the runner on macOS, and published as its own release
+      # assets — never inside the host tarball: the default install carries
+      # zero compiler bytes, and the released host downloads it on consent,
+      # verified against the digest baked in below (fail closed).
+      - name: Fetch the embedder deps bundle (pinned, sha256-verified)
+        run: |
+          name="libtina_dart_compiler-deps-$DART_EMBEDDER_TAG-${{ matrix.target }}"
+          base="https://github.com/${{ github.repository }}/releases/download/dart-embedder-$DART_EMBEDDER_TAG"
+          sum='sha256sum'; command -v sha256sum >/dev/null 2>&1 || sum='shasum -a 256'
+          curl -fsSL "$base/$name.tar.gz" -o "$RUNNER_TEMP/$name.tar.gz"
+          curl -fsSL "$base/$name.tar.gz.sha256" -o "$RUNNER_TEMP/$name.tar.gz.sha256"
+          expected=$(awk '{print $1}' "$RUNNER_TEMP/$name.tar.gz.sha256")
+          actual=$($sum "$RUNNER_TEMP/$name.tar.gz" | awk '{print $1}')
+          [ -n "$expected" ] && [ "$actual" = "$expected" ] || {
+            echo "sha256 mismatch for $name.tar.gz (sidecar $expected, got $actual): refusing it" >&2
+            exit 1
+          }
+          echo "deps bundle ok: $name.tar.gz ($actual)"
+          mkdir -p "$RUNNER_TEMP/embedder"
+          tar -xzf "$RUNNER_TEMP/$name.tar.gz" -C "$RUNNER_TEMP/embedder"
+          echo "EMBEDDER_BUNDLE=$RUNNER_TEMP/embedder/$name" >> "$GITHUB_ENV"
+
+      # The SDK's clang (+ the Debian sysroot on Linux; the Xcode SDK path
+      # on macOS) as the SDK's DEPS pins it at the bundle's tag, via the
+      # CIPD client depot_tools bootstraps the same way — without the
+      # ~7 GB gclient sync the dart-embedder job pays for. The script then
+      # rewrites the bundle MANIFEST's build-machine toolchain paths to
+      # these (~2 GB, ~2 min at hosted-runner bandwidth).
+      - name: Fetch the SDK's build toolchain (CIPD, pinned) and relocate the bundle
+        run: |
+          sysroot="$DART_EMBEDDER_SYSROOT_REVISION"; [ "$RUNNER_OS" = macOS ] && sysroot=-
+          sh tool/ci/fetch_embedder_toolchain.sh "$EMBEDDER_BUNDLE" \
+            "$DART_EMBEDDER_CLANG_REVISION" "$sysroot" "$RUNNER_TEMP/toolchain"
+
+      # Exactly the dart-embedder workflow's `--with-compiler` invocation of
+      # the crate (host/toolchain/build_dart_embedder.sh): TINA_DART_EMBEDDER_BUNDLE
+      # names the deps bundle; on Linux CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER
+      # is the bundle's toolchain_cxx (the crate's build.rs insists the SDK
+      # clang++ drives the link: the sysroot floor, PR 2 ruling 4). macOS takes
+      # its compiler from the bundle's MANIFEST itself — the SDK clang against
+      # the macOS SDK (-isysroot as two arguments), linking the toolchain's own
+      # libc++.a with -nostdlib++ (Apple's is the other libc++ ABI: std::__1
+      # against the archives' std::__2). That recipe is what the dart-embedder
+      # run on main verified end to end (the crate's c_abi tests run there);
+      # this job replicates it, nothing else.
+      - name: Build the compiler add-on (the dart-embedder --with-compiler recipe)
+        run: |
+          cxx="$(sed -n 's/^toolchain_cxx=//p' "$EMBEDDER_BUNDLE/MANIFEST.txt")"
+          export TINA_DART_EMBEDDER_BUNDLE="$EMBEDDER_BUNDLE"
+          if [ "$RUNNER_OS" = Linux ]; then
+            export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER="$cxx"
+          fi
+          ( cd host/crates/tina_dart_compiler && \
+            cargo build --release --target-dir "$RUNNER_TEMP/dart-compiler" )
+          ext=so; [ "$RUNNER_OS" = macOS ] && ext=dylib
+          lib="$RUNNER_TEMP/libtina_dart_compiler.$ext"
+          cp "$RUNNER_TEMP/dart-compiler/release/libtina_dart_compiler.$ext" "$lib"
+          echo "ADDON_LIB=$lib" >> "$GITHUB_ENV"
+          echo "ADDON_EXT=$ext" >> "$GITHUB_ENV"
+          ls -lh "$lib"
 
       # ── macOS signing + notarization (mirrors the CLI targets) ─────────
       # Same conditions and mechanics as the build job above; the runner is
@@ -360,9 +437,79 @@ jobs:
           security default-keychain -s "$keychain"
           security unlock-keychain -p "$pass" "$keychain"
           printf '%s' "$MACOS_SIGNING_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
-          security import "$RUNNER_TEMP/cert.p12" -k "$keychain"             -P "$MACOS_SIGNING_P12_PASSWORD" -T /usr/bin/codesign
-          security set-key-partition-list -S apple-tool:,apple:             -k "$pass" "$keychain"
+          security import "$RUNNER_TEMP/cert.p12" -k "$keychain" \
+            -P "$MACOS_SIGNING_P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: \
+            -k "$pass" "$keychain"
           rm "$RUNNER_TEMP/cert.p12"
+
+      # The add-on is dlopen'd by the hardened-runtime host: library
+      # validation refuses an unsigned dylib (or one from another Team ID),
+      # so it carries the same signature — same identity, same entitlements
+      # (the Dart VM in it needs the unsigned-memory exception too).
+      - name: Codesign compiler add-on (macOS)
+        if: runner.os == 'macOS' && env.MACOS_SIGNING_P12 != ''
+        env:
+          MACOS_SIGNING_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
+        run: |
+          codesign --force --timestamp --options runtime \
+            --entitlements tool/macos-entitlements.plist \
+            --sign "$MACOS_SIGNING_IDENTITY" "$ADDON_LIB"
+          codesign --verify --strict --verbose=2 "$ADDON_LIB"
+          echo "signed:"; codesign -dv "$ADDON_LIB" 2>&1 | grep -E 'Authority|TeamIdentifier|Identifier'
+
+      # The digests baked into the host, from the FINAL (signed) library:
+      #
+      #   TINA_DART_COMPILER_TAG          the Dart SDK tag the add-on was built
+      #                                  from (DART_EMBEDDER_TAG; what the
+      #                                  consent prompt names)
+      #   TINA_DART_COMPILER_URL          where `tina compiler install` and the
+      #                                  consented download fetch the .gz (this
+      #                                  release's asset)
+      #   TINA_DART_COMPILER_SHA256       sha256 of the .gz — verified BEFORE it
+      #                                  is decompressed; a mismatch deletes it
+      #   TINA_DART_COMPILER_SIZE         the .gz's size in bytes (the prompt's
+      #                                  "~X MB"; checked before the digest)
+      #   TINA_DART_COMPILER_LIB_SHA256   sha256 of the decompressed library —
+      #                                  what discovery checks before dlopen
+      #
+      # host/build.rs reads them at compile time (option_env!) and the host
+      # exports them through $GITHUB_ENV for the build below; the .bake.env
+      # is uploaded beside the assets for the record. gzip -n: no timestamp,
+      # so the asset bytes are a function of the library alone.
+      - name: Digest the add-on and bake the digests into the host build
+        run: |
+          sum='sha256sum'; command -v sha256sum >/dev/null 2>&1 || sum='shasum -a 256'
+          asset="libtina_dart_compiler-${{ env.TAG }}-${{ matrix.target }}.$ADDON_EXT"
+          gzip -n -9 -c "$ADDON_LIB" > "$RUNNER_TEMP/$asset.gz"
+          lib_sha=$($sum "$ADDON_LIB" | awk '{print $1}')
+          gz_sha=$($sum "$RUNNER_TEMP/$asset.gz" | awk '{print $1}')
+          size=$(wc -c < "$RUNNER_TEMP/$asset.gz" | tr -d ' ')
+          url="https://github.com/${{ github.repository }}/releases/download/${{ env.TAG }}/$asset.gz"
+          printf '%s  %s\n' "$gz_sha" "$asset.gz" > "$RUNNER_TEMP/$asset.gz.sha256"
+          {
+            echo "# The compiler add-on built and signed in this run — baked into tina-wasm-host:"
+            echo "TINA_DART_COMPILER_TAG=$DART_EMBEDDER_TAG"
+            echo "TINA_DART_COMPILER_URL=$url"
+            echo "TINA_DART_COMPILER_SHA256=$gz_sha"
+            echo "TINA_DART_COMPILER_SIZE=$size"
+            echo "TINA_DART_COMPILER_LIB_SHA256=$lib_sha"
+          } > "$RUNNER_TEMP/$asset.bake.env"
+          {
+            echo "TINA_DART_COMPILER_TAG=$DART_EMBEDDER_TAG"
+            echo "TINA_DART_COMPILER_URL=$url"
+            echo "TINA_DART_COMPILER_SHA256=$gz_sha"
+            echo "TINA_DART_COMPILER_SIZE=$size"
+            echo "TINA_DART_COMPILER_LIB_SHA256=$lib_sha"
+            echo "ADDON_ASSET=$asset"
+          } >> "$GITHUB_ENV"
+          cat "$RUNNER_TEMP/$asset.bake.env"
+
+      - name: Build wasm runner (components rebuilt from release sources)
+        # Bounds a hung build/smoke now that the smoke itself runs without
+        # GNU timeout (missing on macOS; see tool/build_wasm_runner.sh).
+        timeout-minutes: 60
+        run: ./tool/build_wasm_runner.sh --wasm-dart "$GITHUB_WORKSPACE/wasm.dart" --host "$GITHUB_WORKSPACE/host"
 
       - name: Codesign wasm runner (macOS)
         if: runner.os == 'macOS' && env.MACOS_SIGNING_P12 != ''
@@ -384,6 +531,32 @@ jobs:
         timeout-minutes: 10
         run: RUNNER_OUT=build/wasm-host ./tool/build_wasm_runner.sh --smoke-only
 
+      # The signed add-on must RUN under the signed host, not just verify:
+      # the host's --internal-compile child dlopens it and compiles the
+      # fixture plugin for real. Hardened runtime means library validation,
+      # so this is also the check that the dylib's signature is the one the
+      # host accepts (same Team ID) — an unsigned or foreign-signed dylib
+      # fails dlopen here, before anything ships. (--compiler-lib is the
+      # dev-flag path: an explicitly named library; the released host finds
+      # the add-on by discovery, which verify-wasm-bundle exercises.)
+      - name: Smoke-test signed compiler add-on through the signed host (macOS)
+        if: runner.os == 'macOS' && env.MACOS_SIGNING_P12 != ''
+        timeout-minutes: 10
+        run: |
+          mkdir -p "$RUNNER_TEMP/addon-smoke"
+          build/wasm-host/tina-wasm-host --internal-compile \
+            --source host/testdata/wasm_author_slice/plugin \
+            --output "$RUNNER_TEMP/addon-smoke/greet.component.wasm" \
+            --result "$RUNNER_TEMP/addon-smoke/result.json" \
+            --compiler-lib "$ADDON_LIB" \
+            --work-root "$RUNNER_TEMP/addon-smoke/work"
+          jq -e .ok "$RUNNER_TEMP/addon-smoke/result.json" || {
+            echo "the signed add-on did not compile the fixture through the signed host:" >&2
+            cat "$RUNNER_TEMP/addon-smoke/result.json" >&2
+            exit 1
+          }
+          ls -lh "$RUNNER_TEMP/addon-smoke/greet.component.wasm"
+
       - name: Notarize wasm runner (macOS)
         if: runner.os == 'macOS' && env.MACOS_SIGNING_P12 != '' && env.NOTARY_API_KEY != ''
         env:
@@ -395,8 +568,11 @@ jobs:
           key="$RUNNER_TEMP/notary.p8"
           printf '%s' "$NOTARY_API_KEY" | base64 --decode > "$key"
           stage="$RUNNER_TEMP/wasm-host-stage/wasm-host"
-          mkdir -p "$stage"
+          mkdir -p "$stage/lib"
           cp build/wasm-host/tina-wasm-host "$stage/"
+          # The add-on rides the same submission (the ticket is per file
+          # hash), laid out as the installer places it: bin/ beside lib/.
+          cp "$ADDON_LIB" "$stage/lib/"
           zip="tina-wasm-host-${{ env.TAG }}-${{ matrix.target }}-notarize.zip"
           ( cd "$RUNNER_TEMP/wasm-host-stage" && ditto -c -k --keepParent wasm-host "$GITHUB_WORKSPACE/$zip" )
           auth=(--key "$key" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID")
@@ -433,6 +609,18 @@ jobs:
           fi
           ls -lh tina-wasm-host-*.tar.gz*
 
+      # The add-on ships as its own assets, never inside the host tarball:
+      #   libtina_dart_compiler-<TAG>-<target>.{so,dylib}.gz   the library
+      #   libtina_dart_compiler-<TAG>-<target>.{so,dylib}.gz.sha256
+      #   libtina_dart_compiler-<TAG>-<target>.bake.env       what the host baked
+      # The artifact name starts with tina- so the release job's download
+      # glob (tina-*<TAG>-*) covers it.
+      - name: Collect the add-on assets
+        run: |
+          cp "$RUNNER_TEMP/$ADDON_ASSET.gz" "$RUNNER_TEMP/$ADDON_ASSET.gz.sha256" \
+             "$RUNNER_TEMP/$ADDON_ASSET.bake.env" .
+          ls -lh "$ADDON_ASSET".*
+
       - name: Upload artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -440,6 +628,7 @@ jobs:
           path: |
             tina-wasm-host-${{ env.TAG }}-${{ matrix.target }}.tar.gz
             tina-wasm-host-${{ env.TAG }}-${{ matrix.target }}.tar.gz.sha256
+            libtina_dart_compiler-${{ env.TAG }}-${{ matrix.target }}.*
           if-no-files-found: error
           retention-days: 7
 
@@ -472,6 +661,23 @@ jobs:
           tar -xzf "tina-$TAG-$TARGET.tar.gz"
           tar -xzf "tina-wasm-host-$TAG-$TARGET.tar.gz"
           python3 tool/smoke_wasm_bundle.py bundle/bin/tina wasm-host/tina-wasm-host
+      # The compiler add-on's clean-machine flow (PR 4): this runner has no
+      # Dart, no Rust, PATH scrubbed to the system dirs by the script. It
+      # boots the released host WITHOUT the add-on and asserts the honest
+      # no-toolchain report, installs the add-on the way install.sh
+      # --with-compiler does (<install>/lib/, the host's first discovery
+      # path), and runs plugin_build → plugin_status → plugin_load →
+      # greet__echo → plugin_unload on the greet fixture — the add-on
+      # compiling, the host loading the result, the model calling it. A
+      # tampered add-on is never executed (it is replaced or the build fails
+      # closed). On macOS the host and the add-on are the signed, notarized
+      # binaries: the dlopen happens under hardened runtime.
+      - name: Verify the compiler add-on flow (clean machine)
+        timeout-minutes: 15
+        run: |
+          python3 tool/ci/verify_wasm_compiler.py \
+            --host wasm-host/tina-wasm-host --tag "$TAG" --target "$TARGET" \
+            --fixture host/testdata/wasm_author_slice/plugin
 
   release:
     name: publish release
@@ -535,17 +741,25 @@ jobs:
       - name: Collect tarballs
         run: |
           mkdir -p assets
-          find artifacts \( -name '*.tar.gz' -o -name '*.sha256' \) -exec cp {} assets/ \;
+          find artifacts \( -name '*.tar.gz' -o -name '*.sha256' \
+            -o -name 'libtina_dart_compiler-*.gz' -o -name 'libtina_dart_compiler-*.bake.env' \) \
+            -exec cp {} assets/ \;
           echo "## Release artifacts" > body.md
           echo "" >> body.md
           ( cd assets && find . -name '*.tar.gz' | sed 's#^\./#- #' ) >> body.md
-          echo "---"; find assets -name '*.tar.gz' -exec ls -lh {} \;
+          echo "" >> body.md
+          echo "Compiler add-on (the wasm host downloads it on consent; install.sh --wasm --with-compiler pre-installs it):" >> body.md
+          ( cd assets && find . -name 'libtina_dart_compiler-*.gz' | sort | sed 's#^\./#- #' ) >> body.md
+          echo "---"; find assets \( -name '*.tar.gz' -o -name 'libtina_dart_compiler-*.gz' \) -exec ls -lh {} \;
 
       # Aggregate checksum manifest — the file install.sh verifies (and what
       # the minisign signature below covers, authenticating every tarball).
       - name: Generate checksum manifest
         run: |
-          ( cd assets && sha256sum -- *.tar.gz > sha256sums.txt )
+          # The add-on .gz files ride the signed manifest too: install.sh
+          # verifies --with-compiler's download against it (the host then
+          # verifies the decompressed library against its baked digest).
+          ( cd assets && sha256sum -- *.tar.gz libtina_dart_compiler-*.gz > sha256sums.txt )
           cat assets/sha256sums.txt
 
       # ── Minisign manifest signature ─────────────────────────────────────
@@ -578,7 +792,9 @@ jobs:
         id: assets
         run: |
           list="assets/*.tar.gz
+          assets/libtina_dart_compiler-*.gz
           assets/*.sha256
+          assets/libtina_dart_compiler-*.bake.env
           assets/sha256sums.txt"
           [ -f assets/sha256sums.txt.minisig ] && list="$list
           assets/sha256sums.txt.minisig"
