@@ -13,6 +13,17 @@
 # Writes, in <dest-dir>: clang/ (the CIPD package root), sysroot/linux/ (Linux),
 # cipd (the client). Rewrites <bundle-dir>/MANIFEST.txt's toolchain_cc,
 # toolchain_cxx and toolchain_sysroot to these locations.
+#
+# Status: run for real on linux-x64 (the published bundle + the SDK's pins →
+# the same clang instance the SDK checkout has, 1.9 GB + the 293 MB sysroot;
+# the crate then builds in 5 s). The macOS branch is written against the
+# published macos-arm64 bundle (its MANIFEST carries the same three keys; its
+# toolchain_sysroot is the dart-embedder runner's Xcode SDK path, replaced
+# here by this host's `xcrun --show-sdk-path`; toolchain_target_flags and the
+# link flags stay) and the mac-arm64 clang pin resolves to the instance the
+# SDK's DEPS names — but it has run only in CI (the dart-embedder job built
+# the add-on with this recipe on 2f2680f4; the release job's relocation of it
+# is the part a macOS runner proves first).
 set -eu
 BUNDLE="$1"; CLANG_REV="$2"; SYSROOT_REV="$3"; DEST="$4"
 # Absolute: the script changes directory, and the MANIFEST rewrite must land
@@ -22,9 +33,10 @@ BUNDLE="$(cd "$(dirname "$BUNDLE")" && pwd -P)/$(basename "$BUNDLE")"
 case "$DEST" in /*) ;; *) DEST="$(pwd -P)/$DEST" ;; esac
 [ -f "$BUNDLE/MANIFEST.txt" ] || { echo "no MANIFEST.txt under $BUNDLE" >&2; exit 2; }
 case "$CLANG_REV" in git_revision:*) ;; *) echo "clang revision must be git_revision:<sha> (got $CLANG_REV)" >&2; exit 2 ;; esac
+# macOS reports `arm64` (uname -m), Linux `aarch64`: both name the same host.
 case "$(uname -s)-$(uname -m)" in
-  Linux-x86_64)  PLAT=linux-amd64;  CLANG_PKG=fuchsia/third_party/clang/linux-amd64 ;;
-  Darwin-aarch64) PLAT=mac-arm64;   CLANG_PKG=fuchsia/third_party/clang/mac-arm64 ;;
+  Linux-x86_64)            PLAT=linux-amd64; CLANG_PKG=fuchsia/third_party/clang/linux-amd64 ;;
+  Darwin-arm64|Darwin-aarch64) PLAT=mac-arm64;   CLANG_PKG=fuchsia/third_party/clang/mac-arm64 ;;
   *) echo "unsupported host $(uname -s)/$(uname -m): the deps bundle is published for linux-x64 and macos-arm64" >&2; exit 2 ;;
 esac
 mkdir -p "$DEST"
@@ -51,10 +63,12 @@ else
 fi
 # The MANIFEST's build-machine paths → this machine's. Everything else in it
 # (the link flags, the target flags, the digests) is location-free.
+# (A re-run replaces the provenance note rather than accumulating them.)
 sed \
   -e "s|^toolchain_cc=.*|toolchain_cc=$DEST/clang/bin/clang|" \
   -e "s|^toolchain_cxx=.*|toolchain_cxx=$DEST/clang/bin/clang++|" \
   -e "s|^toolchain_sysroot=.*|toolchain_sysroot=$SYSROOT|" \
+  -e '/^toolchain_relocated_by=/d' \
   "$BUNDLE/MANIFEST.txt" > "$BUNDLE/MANIFEST.txt.relocated"
 mv "$BUNDLE/MANIFEST.txt.relocated" "$BUNDLE/MANIFEST.txt"
 echo "toolchain_relocated_by=release.yml: clang $CLANG_PKG@$CLANG_REV, sysroot $SYSROOT" >> "$BUNDLE/MANIFEST.txt"
