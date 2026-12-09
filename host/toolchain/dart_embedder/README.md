@@ -126,6 +126,10 @@ is libSystem's there, so no `libunwind.a`. For the same reason the smoke
 and the crate compile their own C++ with the SDK clang, not Apple's
 (`toolchain_cxx`, `toolchain_sysroot`, `toolchain_target_flags` in the
 MANIFEST): the shim's `std::string`s must be the archives' libc++ too.
+Spell `-isysroot` as two arguments, never `-isysroot=<path>`: the SDK
+clang's option is Separate-only and keeps the `=` in the value, which
+hides the SDK's C headers (libc++ then fails on `mbstate_t`) — the third
+macOS CI run, fixed.
 
 In Cargo terms: `rustc-link-search=native=<bundle>/lib`,
 `rustc-link-lib=static=dart_aot_embedder`,

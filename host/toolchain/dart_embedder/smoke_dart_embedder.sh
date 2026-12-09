@@ -86,9 +86,14 @@ case "$TARGET" in
     TARGET_FLAGS="$(manifest toolchain_target_flags)"
     [ -x "$TCC" ] && [ -x "$TCXX" ] && [ -d "$SYSROOT" ] ||
       fail "the SDK toolchain paths in MANIFEST are not valid here; set CC/CXX for a system-compiler smoke"
-    CFLAGS="-isysroot=$SYSROOT $TARGET_FLAGS"
-    CXXFLAGS="-isysroot=$SYSROOT $TARGET_FLAGS -std=c++17 -fno-exceptions -fno-rtti"
-    LFLAGS="-isysroot=$SYSROOT -nostdlib++"
+    # -isysroot as a SEPARATE argument, as the SDK's own compile lines spell
+    # it: this clang's option is Separate-only, so `-isysroot=<path>` is
+    # parsed with the '=' inside the value ("no such sysroot directory:
+    # '=/…'"), the macOS SDK's C headers are not found, and libc++'s own
+    # headers fail for lack of mbstate_t — the third macOS CI run.
+    CFLAGS="-isysroot $SYSROOT $TARGET_FLAGS"
+    CXXFLAGS="-isysroot $SYSROOT $TARGET_FLAGS -std=c++17 -fno-exceptions -fno-rtti"
+    LFLAGS="-isysroot $SYSROOT -nostdlib++"
     STDLIB="$BUNDLE/lib/libc++.a"
     HIDE=""
     SO_FLAGS="-dynamiclib"
