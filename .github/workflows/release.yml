@@ -447,12 +447,15 @@ jobs:
       # validation refuses an unsigned dylib (or one from another Team ID),
       # so it carries the same signature — same identity, same entitlements
       # (the Dart VM in it needs the unsigned-memory exception too).
+      # (Same bound and retries as the runner's codesign: the same server.)
       - name: Codesign compiler add-on (macOS)
         if: runner.os == 'macOS' && env.MACOS_SIGNING_P12 != ''
+        timeout-minutes: 40
         env:
           MACOS_SIGNING_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
         run: |
-          codesign --force --timestamp --options runtime \
+          sh tool/ci/codesign_bounded.sh "compiler add-on" 600 3 -- \
+            --force --timestamp --options runtime \
             --entitlements tool/macos-entitlements.plist \
             --sign "$MACOS_SIGNING_IDENTITY" "$ADDON_LIB"
           codesign --verify --strict --verbose=2 "$ADDON_LIB"
@@ -511,12 +514,20 @@ jobs:
         timeout-minutes: 60
         run: ./tool/build_wasm_runner.sh --wasm-dart "$GITHUB_WORKSPACE/wasm.dart" --host "$GITHUB_WORKSPACE/host"
 
+      # codesign --timestamp with a bound: v0.10.23's release hung here for
+      # 2+ hours, twice — Apple's timestamp server wedged for this request
+      # while answering the add-on's codesign minutes earlier — and codesign
+      # has no useful timeout of its own. tool/ci/codesign_bounded.sh runs it
+      # in the background, kills it at 10 minutes and retries (3 attempts),
+      # so a wedged server costs the run half an hour, not the day.
       - name: Codesign wasm runner (macOS)
         if: runner.os == 'macOS' && env.MACOS_SIGNING_P12 != ''
+        timeout-minutes: 40
         env:
           MACOS_SIGNING_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
         run: |
-          codesign --force --timestamp --options runtime \
+          sh tool/ci/codesign_bounded.sh "wasm runner" 600 3 -- \
+            --force --timestamp --options runtime \
             --entitlements tool/macos-entitlements.plist \
             --sign "$MACOS_SIGNING_IDENTITY" build/wasm-host/tina-wasm-host
           codesign --verify --strict --verbose=2 build/wasm-host/tina-wasm-host
