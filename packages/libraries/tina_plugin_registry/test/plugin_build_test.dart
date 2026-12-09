@@ -10,6 +10,8 @@ import 'dart:io';
 
 import 'package:test/test.dart';
 import 'package:crypto/crypto.dart' as crypto;
+import 'package:tina_plugin_registry/src/host_abi_ffi.dart'
+    show nativeAssetsPlatformKey;
 import 'package:tina_plugin_registry/tina_plugin_registry.dart';
 
 void main() {

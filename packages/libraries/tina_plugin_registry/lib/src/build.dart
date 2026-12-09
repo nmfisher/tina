@@ -14,12 +14,12 @@
 library;
 
 import 'dart:convert';
-import 'dart:ffi' show Abi;
 import 'dart:io';
 
 import 'package:crypto/crypto.dart' as crypto;
 
 import 'build_flow.dart';
+import 'host_abi_none.dart' if (dart.library.ffi) 'host_abi_ffi.dart';
 import 'plugin_cache.dart';
 
 /// What one compiler invocation produced.
@@ -451,27 +451,6 @@ final class LocalPluginConsent implements LocalConsentBook {
 }
 
 
-/// The native-assets PLATFORM KEY for [abi] — the OS vocabulary the
-/// manifest and the Dart tooling key on: `macos_arm64`, never `darwin_*`
-/// (that vocabulary belongs to the precompiled .dylib FILE names, the
-/// same split the host service's `bindgen_asset_name` makes). Pure so
-/// tests can pin the mapping without a Mac.
-String nativeAssetsPlatformKey(Abi abi) {
-  switch (abi) {
-    case Abi.linuxX64:
-      return 'linux_x64';
-    case Abi.linuxArm64:
-      return 'linux_arm64';
-    case Abi.macosArm64:
-      return 'macos_arm64';
-    case Abi.macosX64:
-      return 'macos_x64';
-    default:
-      throw const PluginBuildException(
-          'no precompiled bindgen library for this platform');
-  }
-}
-
 /// The native-assets manifest mapping witgen's bindgen asset to the
 /// precompiled library for THIS host (linux .so, macOS .dylib). [wasmHome]
 /// is the ALREADY-RESOLVED checkout — the wasmHome/environment parameters
@@ -479,23 +458,10 @@ String nativeAssetsPlatformKey(Abi abi) {
 /// process environment, which ignored the injected seam and broke
 /// TINA_WASM_DART_HOME overrides for the manifest alone.
 String _nativeAssetsManifest({required String wasmHome}) {
-  final String bindgenName;
-  switch (Abi.current()) {
-    case Abi.linuxX64:
-      bindgenName = 'libwit_bindgen_dart.linux_x64.so';
-    case Abi.linuxArm64:
-      bindgenName = 'libwit_bindgen_dart.linux_arm64.so';
-    case Abi.macosArm64:
-      bindgenName = 'libwit_bindgen_dart.darwin_arm64.dylib';
-    case Abi.macosX64:
-      bindgenName = 'libwit_bindgen_dart.darwin_x64.dylib';
-    default:
-      throw const PluginBuildException(
-          'no precompiled bindgen library for this platform');
-  }
+  final bindgenName = hostBindgenLibraryName();
   final bindgenPath = _bindgenPath(bindgenName, wasmHome: wasmHome);
   return '{"format-version": [1, 0, 0], "native-assets": {'
-      '"${nativeAssetsPlatformKey(Abi.current())}": '
+      '"${hostNativeAssetsPlatformKey()}": '
       '{"package:wasm_tools/src/wit_gen/native.dart": '
       '["absolute", "$bindgenPath"]}}}';
 }
