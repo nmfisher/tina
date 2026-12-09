@@ -1,11 +1,6 @@
 #!/bin/sh
-# codesign with a bound. v0.10.23's release run hung for 2+ hours — twice —
-# in the wasm runner's `codesign --timestamp`: Apple's timestamp server
-# wedged for that request, while the same server answered the add-on's
-# codesign minutes earlier, and codesign has no useful timeout of its own.
-# This runs codesign in the background, polls it, kills it at the bound and
-# retries, up to N attempts; a nonzero exit retries too (a wedged timestamp
-# server can surface as one), and the last attempt's failure propagates.
+# Retry failed or stalled signing attempts. Sample the first stall before
+# terminating codesign so the release log shows where it was waiting.
 #
 # usage: codesign_bounded.sh <label> <bound-seconds> <attempts> -- <codesign args...>
 # env:   CODESIGN (default codesign) — the binary to run; a scratch CODESIGN_LOG
@@ -18,6 +13,7 @@ LOGDIR="${CODESIGN_LOG_DIR:-${TMPDIR:-/tmp}}"
 case "$BOUND" in ''|*[!0-9]*) echo "codesign_bounded: the bound must be seconds (got '$BOUND')" >&2; exit 2 ;; esac
 case "$ATTEMPTS" in ''|*[!0-9]*) echo "codesign_bounded: attempts must be a number (got '$ATTEMPTS')" >&2; exit 2 ;; esac
 attempt=1
+sampled=false
 while :; do
   log="$LOGDIR/codesign-$attempt.log"
   "$CODESIGN" "$@" > "$log" 2>&1 &
@@ -28,11 +24,17 @@ while :; do
     waited=$((waited + 2))
   done
   if kill -0 "$pid" 2>/dev/null; then
+    echo "codesign: $LABEL: attempt $attempt hit the ${BOUND}s bound" >&2
+    if [ "$sampled" = false ]; then
+      sampled=true
+      if sample "$pid" 5 -file "$log.sample"; then
+        cat "$log.sample" >&2
+      fi
+    fi
     kill "$pid" 2>/dev/null || true
     sleep 2
     kill -9 "$pid" 2>/dev/null || true
     wait "$pid" 2>/dev/null || true
-    echo "codesign: $LABEL: attempt $attempt hit the ${BOUND}s bound (the timestamp server); its output so far:" >&2
     sed 's/^/    /' "$log" >&2 || true
     rc=timeout
   else
@@ -46,6 +48,5 @@ while :; do
     exit 1
   fi
   attempt=$((attempt + 1))
-  # A wedged server may clear; a short backoff before asking again.
   sleep 15
 done

@@ -162,6 +162,7 @@ jobs:
           keychain="$RUNNER_TEMP/signing.keychain-db"
           pass="$(uuidgen)"
           security create-keychain -p "$pass" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
           security default-keychain -s "$keychain"
           security unlock-keychain -p "$pass" "$keychain"
           printf '%s' "$MACOS_SIGNING_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
@@ -434,6 +435,7 @@ jobs:
           keychain="$RUNNER_TEMP/signing.keychain-db"
           pass="$(uuidgen)"
           security create-keychain -p "$pass" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
           security default-keychain -s "$keychain"
           security unlock-keychain -p "$pass" "$keychain"
           printf '%s' "$MACOS_SIGNING_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
@@ -514,12 +516,8 @@ jobs:
         timeout-minutes: 60
         run: ./tool/build_wasm_runner.sh --wasm-dart "$GITHUB_WORKSPACE/wasm.dart" --host "$GITHUB_WORKSPACE/host"
 
-      # codesign --timestamp with a bound: v0.10.23's release hung here for
-      # 2+ hours, twice — Apple's timestamp server wedged for this request
-      # while answering the add-on's codesign minutes earlier — and codesign
-      # has no useful timeout of its own. tool/ci/codesign_bounded.sh runs it
-      # in the background, kills it at 10 minutes and retries (3 attempts),
-      # so a wedged server costs the run half an hour, not the day.
+      # v0.10.23 stalled here after successfully signing the compiler add-on.
+      # Sample the first stall and allow up to three 10-minute attempts.
       - name: Codesign wasm runner (macOS)
         if: runner.os == 'macOS' && env.MACOS_SIGNING_P12 != ''
         timeout-minutes: 40
