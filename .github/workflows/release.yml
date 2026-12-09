@@ -852,3 +852,29 @@ jobs:
               exit 1
               ;;
           esac
+      # The compiler add-on, against the PUBLISHED release — the real
+      # first-run experience, signature and all: install.sh --wasm
+      # --with-compiler verifies the add-on asset under the signed manifest
+      # (minisign, the pinned key) and puts it in the bundle's lib/; then
+      # tool/ci/verify_wasm_compiler.py --allow-download runs the clean-machine
+      # flow from a bundle WITHOUT it: plugin_build asks, the host downloads
+      # from the URL it baked, verifies it, installs, compiles, mounts,
+      # answers greet__echo, unloads (linux-x64: the release job's runner).
+      # verify-wasm-bundle above proved the installed-library path before
+      # publishing; this proves the download path only a live release can.
+      - name: Verify the compiler add-on against the published release
+        if: github.event_name == 'push' || inputs.publish
+        run: |
+          dir="$RUNNER_TEMP/tina-wasm-installed"
+          bundle="$RUNNER_TEMP/tina-wasm-bundle"
+          sh install-check.sh --wasm --with-compiler --dir "$dir" --bundle-dir "$bundle" --version "${{ env.TAG }}"
+          test -L "$dir/tina-wasm-host" && test -x "$dir/tina-wasm-host"
+          test "$(readlink "$dir/tina-wasm-host")" = "$bundle/bin/tina-wasm-host"
+          lib="$(find "$bundle/lib" -name 'libtina_dart_compiler.*' | head -1)"
+          test -n "$lib" || { echo "installed wasm bundle is missing the compiler add-on at $bundle/lib" >&2; exit 1; }
+          echo "installed add-on: $lib ($(wc -c < "$lib") bytes)"
+          # And the download path from scratch, on this runner (no Dart, no
+          # Rust on the scrubbed PATH the script sets up).
+          ( cd assets && python3 "$GITHUB_WORKSPACE/tool/ci/verify_wasm_compiler.py" \
+              --host "$bundle/bin/tina-wasm-host" --tag "${{ env.TAG }}" --target linux-x64 \
+              --fixture "$GITHUB_WORKSPACE/host/testdata/wasm_author_slice/plugin" --allow-download )
