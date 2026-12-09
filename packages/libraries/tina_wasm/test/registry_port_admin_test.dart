@@ -400,8 +400,8 @@ void main() {
     expect(port.installs, 1, reason: contents.single);
     expect(port.compiles, hasLength(2), reason: 'the failure, then the retry');
     expect(asks, hasLength(2), reason: asks.join('\n'));
-    expect(asks.first, contains('Download the Dart compiler add-on (~14 MB)'));
-    expect(asks.first, contains('dart-embedder-3.14.0'));
+    expect(asks.first, contains('Download the Dart compiler add-on (Dart 3.14.0, ~14 MB)'));
+    expect(asks.first, contains('Dart 3.14.0'));
     expect(asks.last, contains('build ask'), reason: 'then the artifact consent');
     expect(port.loads.single.id, 'greet-plugin');
     expect(contents.single, contains('reloaded: fresh instance'));
