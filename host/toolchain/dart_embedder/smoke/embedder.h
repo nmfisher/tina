@@ -69,18 +69,23 @@ inline bool engine_start(char** error) {
 }
 
 // An AOT snapshot is an ELF/Mach-O shared object exporting the two snapshot
-// buffers; dlopen + dlsym, as the SDK's engine does.
+// buffers; dlopen + dlsym, as the SDK's engine does. The names go through
+// dlsym, so they are the ...CSymbol ones (dart_api.h): on Darwin dlsym adds
+// the leading underscore itself, and the object's symbol table carries
+// `_kDartSnapshotData` (what `nm` prints; the ...AsmSymbol spelling). On
+// ELF the two spellings are the same string.
 inline bool snapshot_load(const char* path, AotSnapshot* out, char** error) {
   out->library = ::dlopen(path, RTLD_NOW | RTLD_LOCAL);
   if (out->library == nullptr) {
     *error = smoke_error(std::string("dlopen ") + path + ": " + ::dlerror());
     return false;
   }
-  out->data = reinterpret_cast<const uint8_t*>(::dlsym(out->library, kSnapshotDataAsmSymbol));
-  out->text = reinterpret_cast<const uint8_t*>(::dlsym(out->library, kSnapshotTextAsmSymbol));
+  out->data = reinterpret_cast<const uint8_t*>(::dlsym(out->library, kSnapshotDataCSymbol));
+  out->text = reinterpret_cast<const uint8_t*>(::dlsym(out->library, kSnapshotTextCSymbol));
   if (out->data == nullptr || out->text == nullptr) {
     *error = smoke_error(std::string(path) + " exports no " + kSnapshotDataAsmSymbol + "/" +
-                         kSnapshotTextAsmSymbol);
+                         kSnapshotTextAsmSymbol + " (dlsym " + kSnapshotDataCSymbol + "/" +
+                         kSnapshotTextCSymbol + ")");
     return false;
   }
   return true;

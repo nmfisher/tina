@@ -240,10 +240,14 @@ for sym in Dart_Initialize Dart_CreateIsolateGroup Dart_LoadELF Dart_HandleMessa
   nm "$BUNDLE/lib/libdart_aot_embedder.a" 2>/dev/null | grep -Eq " T _?$sym\$" ||
     { echo "assemble_bundle: $sym is not defined by libdart_aot_embedder.a" >&2; exit 1; }
 done
-NM_TEXT="$(nm "$BUNDLE/lib/libdart_aot_embedder.a" 2>/dev/null | c++filt)"
+# Written to a file once and grepped from there: `printf | grep -q` closes
+# the pipe at the first match, and a BSD shell reports the writer's SIGPIPE
+# as "printf: write error: Broken pipe" (harmless, but noise in every macOS
+# log).
+nm "$BUNDLE/lib/libdart_aot_embedder.a" 2>/dev/null | c++filt > "$WORK/nm-dart.txt"
 # (ERE: the parentheses and stars of the signatures are literals.)
 for sym in 'dart::embedder::InitOnce\(char\*\*\)' 'dart::bin::DartUtils::SetupCoreLibraries\(bool, bool, bool, dart::bin::DartIoSettings const&\)'; do
-  printf '%s\n' "$NM_TEXT" | grep -Eq " [Tt] _?$sym\$" ||
+  grep -Eq " [Tt] _?$sym\$" "$WORK/nm-dart.txt" ||
     { echo "assemble_bundle: $sym is not defined by libdart_aot_embedder.a" >&2; exit 1; }
 done
 

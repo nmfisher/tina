@@ -164,13 +164,18 @@ void ensure_engine() {
       g_engine_error = std::string("dlopen of the dart2wasm snapshot: ") + ::dlerror();
       return;
     }
+    // dlsym takes the ...CSymbol names (dart_api.h): on Darwin it adds the
+    // leading underscore itself, and the snapshot's symbol table carries
+    // `_kDartSnapshotData` (the ...AsmSymbol spelling, what `nm` prints).
+    // On ELF the two spellings are the same string.
     g_snapshot_data =
-        reinterpret_cast<const uint8_t*>(::dlsym(g_snapshot_library, kSnapshotDataAsmSymbol));
+        reinterpret_cast<const uint8_t*>(::dlsym(g_snapshot_library, kSnapshotDataCSymbol));
     g_snapshot_text =
-        reinterpret_cast<const uint8_t*>(::dlsym(g_snapshot_library, kSnapshotTextAsmSymbol));
+        reinterpret_cast<const uint8_t*>(::dlsym(g_snapshot_library, kSnapshotTextCSymbol));
     if (g_snapshot_data == nullptr || g_snapshot_text == nullptr) {
       g_engine_error = std::string("the dart2wasm snapshot exports no ") + kSnapshotDataAsmSymbol +
-                       "/" + kSnapshotTextAsmSymbol;
+                       "/" + kSnapshotTextAsmSymbol + " (dlsym " + kSnapshotDataCSymbol + "/" +
+                       kSnapshotTextCSymbol + ")";
       return;
     }
     g_engine_ready = true;

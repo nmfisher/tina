@@ -307,8 +307,12 @@ being acquired by a hosted macOS runner — "capacity constraints") assembled
 the bundle with the awk fix (401 Dart + 714 third_party objects) and failed
 at the smoke's link: Apple's `-lc++` is `std::__1`, the archives are
 `std::__2` (see "Linking it"). The recipe now ships the toolchain's
-`libc++.a` and links it the reference way; the smoke, the crate build and
-its tests have still not run green on macOS.
+`libc++.a` and links it the reference way. The third run compiled and
+linked but found no SDK headers (`-isysroot=` is not this clang's
+spelling; now two arguments); the fourth compiled, linked, and ran the
+archive, and failed loading `hello.aot` through `dlsym` with the asm
+symbol name (see the macOS notes). The smoke, the crate build and its
+tests have still not run green on macOS.
 
 ## macOS notes (macos-arm64: written from the linux-x64 path, not built here)
 
@@ -330,6 +334,13 @@ its tests have still not run green on macOS.
   underscore and run the two C++ signatures through `c++filt` (Xcode CLT
   ships it); `ar rcs` is Apple's `ar`; the export list is
   `-exported_symbols_list`.
+- Snapshots are dlopen'd and their buffers found with `dlsym`, so the
+  smoke (and the add-on) look up `kSnapshotDataCSymbol`/`kSnapshotTextCSymbol`
+  — on Darwin dlsym prepends the underscore itself, while the symbol table
+  (what `nm` prints) carries `_kDartSnapshotData`/`_kDartSnapshotText`, the
+  `...AsmSymbol` spelling that is right for ELF. Looking up the asm name
+  through dlsym was the fourth macOS run's failure ("hello.aot exports no
+  _kDartSnapshotData/_kDartSnapshotText").
 - No `grep 'a$\|b$'`: macOS's regex(3) is TRE, which anchors `$` only at
   the end of the whole pattern or before `\)` — inside a `\|` alternation
   every other `$` is a literal, and those branches never match (BSD awk,
