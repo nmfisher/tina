@@ -147,3 +147,30 @@ install`, the engine's consented download and `install.sh --wasm
 (`<exe_dir>/../lib/`, then `~/.tina/lib/`); see `host/src/compiler_addon.rs`.
 On macOS the released dylib is signed with the host's identity (library
 validation under the hardened runtime refuses anything else).
+
+## Validation record: the release chain, run for real (linux-x64)
+
+`tool/ci/release_addon_dry_run.sh` runs the chain on one machine against a
+"release" served on loopback — the same steps release.yml, install.sh and
+verify_wasm_compiler.py run. 2026-12-09, 4 cores, PATH scrubbed for the
+verify steps:
+
+- add-on from the published deps bundle + the CIPD toolchain (the
+  release job's exact steps): 5 s, 40.9 MB, GLIBC_2.18 floor, the two
+  exports, crate tests 9/9;
+- host through `tool/build_wasm_runner.sh` with the bake env exported:
+  29 min cold; the binary carries the baked URL and digests;
+- `install.sh --wasm --with-compiler` from the loopback release: the
+  library lands in `<bundle>/lib/`, byte-identical, mode 755;
+- `verify_wasm_compiler.py`: 10/10 PASS in the default mode and 10/10 with
+  `--allow-download` (the first-run download from the baked URL, verified
+  against the bake, then compile → mount → `greet__echo` → unload), ~10 s
+  each; dart2wasm runs in-process on the add-on (1.1 s per compile);
+- fail closed both ways: a tampered `.gz` is refused by size and, at the
+  same size, by sha256 — nothing installed; a tampered installed library
+  is replaced by the verified download before anything runs.
+
+CI-only (untested here): macOS signing, notarization and the dlopen under
+hardened runtime; the CIPD fetch of the mac-arm64 clang package; the real
+first-run download from a live GitHub release; minisign-verified
+`--with-compiler` on a user machine.
