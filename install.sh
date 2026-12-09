@@ -26,6 +26,14 @@
 #                              binary; launcher tina-wasm-host) instead of
 #                              the native bundle. Ships for macos-arm64 and
 #                              linux-x64 only.
+#   --with-compiler            (with --wasm) also install the release's
+#                              Dart compiler add-on — the library the host
+#                              downloads on consent otherwise — into the
+#                              bundle's lib/, where it looks first. Verified
+#                              by sha256 here (the signed manifest when the
+#                              release has one) and again, by its own baked
+#                              digest, by the host before it ever loads it.
+#                              The default install carries zero compiler bytes.
 set -eu
 
 REPO='nmfisher/tina'
@@ -39,6 +47,7 @@ BUNDLE_DIR="${TINA_BUNDLE_DIR:-}"
 VERSION=''
 VERIFY_SIG=1
 WASM=0
+WITH_COMPILER=0
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'install.sh: %s\n' "$*" >&2; exit 1; }
@@ -50,9 +59,14 @@ while [ $# -gt 0 ]; do
     --version) [ $# -ge 2 ] || die '--version needs a value'; VERSION=$2; shift 2 ;;
     --insecure-checksum-only) VERIFY_SIG=0; shift ;;
     --wasm) WASM=1; shift ;;
+    --with-compiler) WITH_COMPILER=1; shift ;;
     *) die "unknown flag: $1 (see --help usage in the header)" ;;
   esac
 done
+# The add-on is the wasm host's: the native bundle compiles plugins with its
+# own Dart SDK and has nothing to download.
+[ "$WITH_COMPILER" = 0 ] || [ "$WASM" = 1 ] ||
+  die '--with-compiler installs the wasm host'"'"'s compiler add-on: pass --wasm as well'
 
 # --- variant: native tina (default) or the wasm runner -------------------------
 # Everything variant-dependent hangs off VARIANT so the default path stays
@@ -143,6 +157,14 @@ if [ "$WASM" = 1 ]; then
 fi
 ASSET="${VARIANT}-${TAG}-${OS_PART}-${ARCH_PART}.tar.gz"
 say "asset: $ASSET"
+if [ "$WITH_COMPILER" = 1 ]; then
+  # The add-on's name per platform (libtina_dart_compiler-<tag>-<target>.gz),
+  # as .github/workflows/release.yml publishes it.
+  case "$OS_PART" in linux) COMPILER_EXT=so ;; macos) COMPILER_EXT=dylib ;; esac
+  COMPILER_ASSET="libtina_dart_compiler-$TAG-$OS_PART-$ARCH_PART.$COMPILER_EXT.gz"
+  COMPILER_LIB="libtina_dart_compiler.$COMPILER_EXT"
+  say "compiler add-on: $COMPILER_ASSET"
+fi
 
 # --- download ----------------------------------------------------------------
 fetch "$RELEASE_URL/$ASSET"            "$TMP/$ASSET"
@@ -174,6 +196,26 @@ ACTUAL=$($SUM "$TMP/$ASSET" | awk '{print $1}')
 [ "$ACTUAL" = "$EXPECTED" ] ||
   die "checksum mismatch for $ASSET (expected $EXPECTED, got $ACTUAL)"
 say "checksum ok: $ASSET"
+
+# The compiler add-on, verified like the host asset: against the signed
+# manifest when the release has one (the manifest is verified below, before
+# anything is installed), else against its own sidecar. A release without
+# the add-on for this target is an error, not a silent skip.
+if [ "$WITH_COMPILER" = 1 ]; then
+  fetch "$RELEASE_URL/$COMPILER_ASSET" "$TMP/$COMPILER_ASSET"
+  if [ "$HAVE_MANIFEST" = 1 ]; then
+    LINE=$(grep " $COMPILER_ASSET\$" "$TMP/sha256sums.txt" || true)
+    [ -n "$LINE" ] || die "release $TAG has no $COMPILER_ASSET in sha256sums.txt"
+    EXPECTED=$(printf '%s\n' "$LINE" | awk '{print $1}')
+  else
+    fetch "$RELEASE_URL/$COMPILER_ASSET.sha256" "$TMP/$COMPILER_ASSET.sha256"
+    EXPECTED=$(awk '{print $1}' "$TMP/$COMPILER_ASSET.sha256")
+  fi
+  ACTUAL=$($SUM "$TMP/$COMPILER_ASSET" | awk '{print $1}')
+  [ "$ACTUAL" = "$EXPECTED" ] ||
+    die "checksum mismatch for $COMPILER_ASSET (expected $EXPECTED, got $ACTUAL)"
+  say "checksum ok: $COMPILER_ASSET"
+fi
 
 if [ "$VERIFY_SIG" = 1 ]; then
   [ "$HAVE_MANIFEST" = 1 ] ||
@@ -217,8 +259,11 @@ owned_bundle() {
 }
 
 # The wasm runner's bundle: same ownership discipline, much simpler shape —
-# the marker, bin/ with exactly one binary, nothing else. (The archive ships
-# a flat wasm-host/tina-wasm-host; the installer normalizes it to bin/.)
+# the marker, bin/ with exactly one binary, and (install.sh --with-compiler)
+# lib/ with exactly the compiler add-on under its platform name; nothing
+# else. (The archive ships a flat wasm-host/tina-wasm-host; the installer
+# normalizes it to bin/.) A re-install without --with-compiler replaces the
+# whole bundle, so the add-on leaves with it — the default stays compiler-free.
 owned_wasm_bundle() {
   [ -d "$1" ] && [ ! -L "$1" ] || return 1
   [ -f "$1/.tina-bundle" ] && [ ! -L "$1/.tina-bundle" ] || return 1
@@ -227,12 +272,15 @@ owned_wasm_bundle() {
     [ -e "$entry" ] || [ -L "$entry" ] || continue
     [ ! -L "$entry" ] || return 1
     case "$(basename "$entry")" in
-      bin)
+      bin|lib)
         [ -d "$entry" ] || return 1
         for f in "$entry"/* "$entry"/.[!.]* "$entry"/..?*; do
           [ -e "$f" ] || [ -L "$f" ] || continue
           [ -f "$f" ] && [ ! -L "$f" ] || return 1
-          [ "$(basename "$f")" = tina-wasm-host ] || return 1
+          case "$(basename "$entry")/$(basename "$f")" in
+            bin/tina-wasm-host|lib/libtina_dart_compiler.so|lib/libtina_dart_compiler.dylib) ;;
+            *) return 1 ;;
+          esac
         done
         ;;
       .*) [ -f "$entry" ] || return 1 ;;
@@ -299,6 +347,15 @@ if [ "$WASM" = 1 ]; then
   # Normalize the flat archive layout to the bundle shape (bin/ + marker).
   mkdir -p "$STAGE/bundle/bin"
   cp "$SOURCE/tina-wasm-host" "$STAGE/bundle/bin/tina-wasm-host"
+  if [ "$WITH_COMPILER" = 1 ]; then
+    # <bundle>/lib/ is the host's first discovery path (<exe_dir>/../lib):
+    # the add-on is found and verified (its own baked digest) on the next
+    # start, with nothing to download. gzip -dc: the asset is a plain .gz.
+    mkdir -p "$STAGE/bundle/lib"
+    gzip -dc "$TMP/$COMPILER_ASSET" > "$STAGE/bundle/lib/$COMPILER_LIB" ||
+      die "could not decompress $COMPILER_ASSET"
+    chmod 755 "$STAGE/bundle/lib/$COMPILER_LIB"
+  fi
   printf 'tina bundle root\n' > "$STAGE/bundle/.tina-bundle"
   owned_wasm_bundle "$STAGE/bundle" || die 'staged wasm bundle failed its own ownership check'
 else
@@ -322,6 +379,9 @@ DONE=1
 
 say "installed bundle: $BUNDLE_DIR"
 say "launcher: $INSTALL_DIR/$VARIANT -> $BUNDLE_DIR/bin/$VARIANT"
+if [ "$WITH_COMPILER" = 1 ]; then
+  say "compiler add-on: $BUNDLE_DIR/lib/$COMPILER_LIB (the host verifies it against its baked digest before loading)"
+fi
 if [ "$WASM" = 1 ]; then
   say 'Future updates: re-run this installer with --wasm (the sandboxed host does not self-update).'
 else
