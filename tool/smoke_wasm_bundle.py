@@ -226,13 +226,14 @@ def check_resume(cli, host, workspace, config, env, session):
         terminal.close()
 
 
-def check_provider_discovery(host, workspace, env, port):
+def check_provider_discovery(workspace, env, port):
     directory = Path(env['HOME']) / '.tina'
     directory.mkdir()
     config = directory / 'config'
     config.write_text('[default]\nprovider = "zai-coding-plan"\nmodel = "glm-fixture"\n'
+                      'plugins = ["tina/system-instruction", "tina/providers", "tina/chat-tui"]\n'
                       '[providers.zai-coding-plan]\napi_key = "fixture-key"\n')
-    terminal = Terminal([str(host)], env, 100, 28, cwd=workspace)
+    terminal = Terminal(['tina-wasm-host'], env, 100, 28, cwd=workspace)
     try:
         terminal.expect('Unknown provider "zai-coding-plan"')
         assert terminal.process.wait(timeout=8) == 1
@@ -249,15 +250,18 @@ def check_provider_discovery(host, workspace, env, port):
                             'api': f'http://127.0.0.1:{port}/coding/v4',
                             'models': {'glm-fixture': {'name': 'Fixture'}}}
     }))
-    terminal = Terminal([str(host)], env, 100, 28, cwd=workspace)
+    terminal = Terminal(['tina-wasm-host'], env, 100, 28, cwd=workspace)
     try:
         terminal.expect('glm-fixture')
         terminal.send('Test provider discovery\r')
         terminal.expect('Catalog provider replied')
         terminal.quit()
+    except AssertionError:
+        print(ANSI.sub(b'', terminal.output[-6000:]).decode(errors='replace'), file=sys.stderr)
+        raise
     finally:
         terminal.close()
-    print('PASS missing provider diagnostic and catalog-backed chat', flush=True)
+    print('PASS provider discovery and first turn through the PATH launcher', flush=True)
 
 
 def check_prompt_sections(queue, attached):
@@ -296,14 +300,22 @@ def main():
             '[providers.local]\nwire = "anthropic"\napi_key = "fixture-key"\n'
             f'base_url = "http://127.0.0.1:{server.server_port}/v1"\n'
             'models = ["smoke|Smoke model"]\n', encoding='utf-8')
-        env = {'PATH': os.defpath, 'HOME': str(home), 'TERM': 'xterm-256color',
+        # The installer puts only a symlink on PATH. Reproduce that layout
+        # for an unpacked archive, or use the actual post-install launcher.
+        launcher = args.host.absolute()
+        if launcher.name != 'tina-wasm-host' or not launcher.is_symlink():
+            launcher = root / 'bin' / 'tina-wasm-host'
+            launcher.parent.mkdir()
+            launcher.symlink_to(args.host.resolve())
+        env = {'PATH': str(launcher.parent) + os.pathsep + os.defpath,
+               'HOME': str(home), 'TERM': 'xterm-256color',
                'LANG': 'en_US.UTF-8'}
         server.system_prompts = Queue()
         server.anthropic_requests = Queue()
         worker = threading.Thread(target=server.serve_forever, daemon=True)
         worker.start()
         try:
-            check_provider_discovery(args.host.resolve(), workspace, env, server.server_port)
+            check_provider_discovery(workspace, env, server.server_port)
             check_prompt_sections(server.system_prompts, attached=False)
             session = check_engine(args.host.resolve(), workspace, config, store, env, server.anthropic_requests)
             check_prompt_sections(server.system_prompts, attached=True)

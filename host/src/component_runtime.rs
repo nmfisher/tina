@@ -30,7 +30,8 @@ impl Instance {
                 && filename.ends_with(".component.wasm"),
             "expected an installed component filename"
         );
-        let path = std::env::current_exe()?.with_file_name(path);
+        // On macOS current_exe can name the installer's symlink on PATH.
+        let path = std::env::current_exe()?.canonicalize()?.with_file_name(path);
         wasmtime::ensure!(
             fs::symlink_metadata(&path)?.is_file(),
             "expected a regular component file"
