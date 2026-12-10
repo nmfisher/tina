@@ -1239,7 +1239,7 @@ impl CompileService {
                         core_module: &core_bytes,
                         abi_json: &abi_bytes,
                         runtime_helpers: &helpers,
-                        STANDARD_WORLD,
+                        world: STANDARD_WORLD,
                     },
                 )
                 .map_err(|detail| CompileFailure {
