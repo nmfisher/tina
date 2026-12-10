@@ -1,0 +1,43 @@
+// Generated component entry points call these default lifecycle operations.
+import 'package:wasm_components/wasm_components.dart' show Borrowed, Result;
+import 'package:tina_engine_2/component_hooks.dart';
+import '../../component.dart' as plugin;
+import 'tina_plugin_probe.dart' as wit;
+
+class CatalogPlugin implements wit.Plugin {
+  const CatalogPlugin(this.hooks);
+  final ComponentHooks hooks;
+
+  @override
+  wit.PluginInputAction onInput({required String text}) =>
+      switch (hooks.onInput(text)) {
+        Proceed() => const wit.PluginInputAction.proceed(),
+        RewriteInput(:final text) => wit.PluginInputAction.rewrite(text),
+        CancelInput(:final reason) => wit.PluginInputAction.cancel(reason),
+        ConfirmInput(:final operation, :final target, :final reason, :final ifDenied) =>
+          wit.PluginInputAction.confirm((operation: operation, target: target,
+              reason: reason, ifDenied: ifDenied)),
+      };
+
+  @override
+  ({String id, String description}) describe() =>
+      (id: plugin.id, description: plugin.description);
+
+  @override
+  Result<String, wit.PluginPluginError> run({
+    required Borrowed<wit.ServiceTypesService> service,
+    required String input,
+  }) => Result.ok(hooks.onPrompt());
+
+  @override
+  List<({String name, String description, String inputSchema})> listTools() => const [];
+
+  @override
+  Result<String, wit.PluginPluginError> executeTool({
+    required String name,
+    required String argsJson,
+  }) => const Result.error(wit.PluginPluginError.failed('No tools'));
+
+  @override
+  void releasePlugin() {}
+}

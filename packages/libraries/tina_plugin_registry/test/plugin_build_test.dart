@@ -108,7 +108,7 @@ void main() {
     File('${source.path}/wit/plugin.wit').writeAsStringSync('world x;');
     Link('${source.path}/leaked.txt').createSync('/etc/hostname');
     final compiler = trustedWasmCompiler(
-      dartExecutable: '/bin/false',
+      dartExecutable: 'false',
       environment: {'TINA_WASM_DART_HOME': root.path},
     );
     await expectLater(
@@ -116,6 +116,18 @@ void main() {
       throwsA(isA<PluginBuildException>()
           .having((e) => e.message, 'message', contains('pub get'))),
     );
+  });
+
+  test('builds a package with portable hooks and no bin entry point', () async {
+    File('${source.path}/lib/component.dart')
+      ..createSync(recursive: true)
+      ..writeAsStringSync("String prompt() => 'Hello';");
+    Directory('${source.path}/bin').deleteSync(recursive: true);
+    final service = PluginBuildService(cache: cache, compiler: succeed([1, 2]));
+
+    final result = await service.build(source, 'my-plugin');
+    expect(File(result.componentPath).readAsBytesSync(), [1, 2]);
+    expect(File('${source.path}/bin/main.dart').existsSync(), isFalse);
   });
 
   test('a source dir without an entry point is a clean error', () async {

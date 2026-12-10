@@ -1,6 +1,6 @@
 /// The wasm engine's plugin registry: the portable subset of the
 /// first-party set, registered exactly as the native catalog registers
-/// its members — the same plugin classes (system instructions, provider
+/// its members — the bundled system instruction and portable classes (provider
 /// policy, mode controls, approvals channel, session controls), with
 /// `tina/tools` provided by the portable file-tools plugin.
 library;
@@ -14,7 +14,7 @@ import 'package:tina_context/tina_context.dart'
         contextResponseReserveSetting,
         defaultContextBudgetTokens,
         defaultContextResponseReserveTokens;
-import 'package:tina_grok_guard/tina_grok_guard.dart' show grokGuardDefinition;
+import 'package:tina_grok_guard/tina_grok_guard.dart' show GrokGuardPlugin, grokGuardDefinition;
 import 'package:tina_tasks/tina_tasks.dart' show TasksPlugin;
 import 'package:tina_chat/tina_chat.dart'
     show ChatPlugin, terminalAlertsSetting;
@@ -23,11 +23,12 @@ import 'package:tina_mode/tina_mode.dart';
 import 'package:tina_plugin_registry/build_flow.dart' show LocalPluginBuild;
 import 'package:tina_tools/tina_tools.dart' as tt;
 import 'package:tina_session_controls/tina_session_controls.dart';
-import 'package:tina_system_instruction/tina_system_instruction.dart';
+import 'package:tina_engine_2/tina_engine_2.dart' show AgentPlugin, TurnContext;
 
 import 'package:tina_core/src/command.dart' show Command;
 import 'package:tina/src/session_context.dart';
 
+import 'installed_component.dart';
 import 'portable_tools_plugin.dart';
 import 'plugin_admin.dart';
 import 'registry_port.dart';
@@ -83,12 +84,8 @@ PluginRegistry<SessionPluginContext> wasmEngineRegistry({
   /// /plugins status. Null keeps status as it was.
   PluginArtifactOrigin? pluginArtifact,
 
-  /// The host's dynamic registry (`tina:plugin-admin/registry`), from the
-  /// component's generated imports. When present — with the mode-policy
-  /// capability in the context — the admin plugin's build tool compiles
-  /// through the host's trusted service instead of falling back to the
-  /// front end.
-  PluginRegistryPort? pluginRegistryPort,
+  required ComponentRuntime componentRuntime,
+  required PluginRegistryPort pluginRegistryPort,
 }) {
   // One lease book shared by the prompt adapter and the /plugins command:
   // the manager is the single writer, the adapter derives its lease from
@@ -116,8 +113,8 @@ PluginRegistry<SessionPluginContext> wasmEngineRegistry({
               'Saves conversations in the preopened store, resumes sessions.',
         ),
       PluginDefinition<SessionPluginContext>(
-        'tina/system-instruction',
-        (_) => const SystemInstructionPlugin(),
+        systemInstructionArtifact.id,
+        (_) => _SystemInstructionComponent(InstalledComponent(componentRuntime, systemInstructionArtifact)),
         description: 'Supplies the agent identity and base instructions for conversations.',
       ),
       PluginDefinition<SessionPluginContext>(
@@ -201,7 +198,10 @@ PluginRegistry<SessionPluginContext> wasmEngineRegistry({
       // runs its in-memory shape here: the experimental file mirror is a
       // native-only slice (dart:io + the console viewer); budgets and
       // observation are served unchanged.
-      grokGuardDefinition<SessionPluginContext>(),
+      grokGuardDefinition<SessionPluginContext>(create: (approvals) {
+        final component = InstalledComponent(componentRuntime, grokGuardArtifact);
+        return GrokGuardPlugin(approvals, inputHook: component.onInput, onClose: component.close);
+      }),
       PluginDefinition<SessionPluginContext>(
         'tina/token-rate-tui',
         (_) =>
@@ -329,4 +329,26 @@ PluginRegistry<SessionPluginContext> wasmEngineRegistry({
       ),
     ],
   );
+}
+
+/// Dispatch the bundled component at the same point in the prompt as the
+/// native system instruction. The admin plugin dispatches user mounts later.
+final class _SystemInstructionComponent extends AgentPlugin {
+  const _SystemInstructionComponent(this.component);
+  final InstalledComponent component;
+
+  @override
+  String get id => component.artifact.id;
+
+  @override
+  int get order => 5;
+
+  @override
+  Future<void> onPrompt(TurnContext c) async {
+    final section = await component.prompt();
+    if (!c.cancelled) c.promptSections.add(section);
+  }
+
+  @override
+  void closeSession() => component.close();
 }

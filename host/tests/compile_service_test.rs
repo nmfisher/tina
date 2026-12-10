@@ -862,6 +862,29 @@ fn the_committed_bindings_pin_the_current_standard_world() {
     assert!(!manifest.is_empty());
 }
 
+#[test]
+fn current_and_released_sources_compile_with_their_own_plugin_abi() {
+    let root = scratch("input-hook");
+    let source = plugin_source(&root);
+    let mut config = service_config(&root, std::time::Duration::from_secs(10));
+    config.bindings_dir = None;
+    config.componentize_bin = Some(fake_aot_bundle(&root));
+    let service = CompileService::new(config);
+    let output = root.join("greet.component.wasm");
+    let wit = source.join("wit/plugin.wit");
+    for (wit_bytes, has_input_hook) in [
+        (include_bytes!("../testdata/wasm_author_slice/plugin/wit/plugin.wit").as_slice(), false),
+        (include_bytes!("../testdata/plugin_probe/plugin.wit").as_slice(), true),
+    ] {
+        std::fs::write(&wit, wit_bytes).unwrap();
+        service.compile(&source, &output).expect("standard compile");
+        let bindings = std::fs::read_to_string(root.join("work/package/lib/src/generated/tina_plugin_probe.dart")).unwrap();
+        assert_eq!(bindings.contains("onInput("), has_input_hook);
+    }
+    assert!(!read_invocations(&root).contains("wasm_tools witgen"));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 /// The containment check fails CLOSED: a path that cannot be
 /// canonicalized is not provably inside the root, and a `..`-laden path
 /// must never slip the lexical starts_with check via a raw-path fallback

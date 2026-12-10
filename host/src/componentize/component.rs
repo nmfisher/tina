@@ -182,6 +182,8 @@ impl ComponentBuilder {
     }
 
     fn export(&mut self, name: &str, sort: Sort, index: u32) {
+        // A component export introduces another index for the exported item.
+        sort.next(&mut self.counters);
         self.definitions.push(Definition::Export {
             name: name.to_owned(),
             sort,
@@ -1055,4 +1057,29 @@ fn write_uleb(out: &mut Vec<u8>, value: u32) {
 fn write_name(out: &mut Vec<u8>, name: &str) {
     write_uleb(out, name.len() as u32);
     out.extend_from_slice(name.as_bytes());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ComponentBuilder, Sort};
+    use wasmtime::component::{Component, types::ComponentItem};
+    use wasmtime::Engine;
+
+    #[test]
+    fn a_second_export_refers_to_its_own_instance() {
+        let mut builder = ComponentBuilder::new();
+        let first = builder.instance(vec![]);
+        builder.export("first", Sort::ComponentInstance, first);
+        let second = builder.instance(vec![("child".into(), Sort::ComponentInstance, first)]);
+        builder.export("second", Sort::ComponentInstance, second);
+
+        let engine = Engine::default();
+        let component = Component::new(&engine, builder.finish()).unwrap();
+        let ty = component.component_type();
+        let export = ty.get_export(&engine, "second").unwrap();
+        let ComponentItem::ComponentInstance(instance) = export.ty else {
+            panic!("expected an exported interface");
+        };
+        assert!(instance.exports(&engine).any(|(name, _)| name == "child"));
+    }
 }

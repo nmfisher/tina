@@ -45,8 +45,8 @@ dependencies:
     path: ../../tina_tui
   tina_settings:
     path: ../../../packages/libraries/tina_settings
-  tina_system_instruction:
-    path: ../../../packages/plugins/tina_system_instruction
+  tina_engine_2:
+    path: ../../tina_engine_2
   tina_tasks:
     path: ../../../packages/plugins/tina_tasks
   tina_tools:

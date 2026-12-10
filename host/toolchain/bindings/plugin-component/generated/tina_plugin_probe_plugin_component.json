@@ -50,14 +50,14 @@
           "result": 8
         },
         "execute-tool": {
-          "exported_name": "component_4",
+          "exported_name": "component_5",
           "options": {
             "uses_memory": true,
             "uses_strings": true,
             "uses_realloc": true,
             "is_async": false,
             "uses_callback": false,
-            "post_return": "component_4_postreturn"
+            "post_return": "component_5_postreturn"
           },
           "parameters": [
             {
@@ -69,23 +69,41 @@
               "type": "string"
             }
           ],
-          "result": 12
+          "result": 14
         },
         "list-tools": {
-          "exported_name": "component_3",
+          "exported_name": "component_4",
           "options": {
             "uses_memory": true,
             "uses_strings": true,
             "uses_realloc": true,
             "is_async": false,
             "uses_callback": false,
-            "post_return": "component_3_postreturn"
+            "post_return": "component_4_postreturn"
           },
           "parameters": [],
-          "result": 13
+          "result": 15
+        },
+        "on-input": {
+          "exported_name": "component_2",
+          "options": {
+            "uses_memory": true,
+            "uses_strings": true,
+            "uses_realloc": true,
+            "is_async": false,
+            "uses_callback": false,
+            "post_return": "component_2_postreturn"
+          },
+          "parameters": [
+            {
+              "name": "text",
+              "type": "string"
+            }
+          ],
+          "result": 11
         },
         "release-plugin": {
-          "exported_name": "component_2",
+          "exported_name": "component_3",
           "options": {
             "uses_memory": false,
             "uses_strings": false,
@@ -109,14 +127,14 @@
           "parameters": [
             {
               "name": "service",
-              "type": 11
+              "type": 13
             },
             {
               "name": "input",
               "type": "string"
             }
           ],
-          "result": 12
+          "result": 14
         }
       }
     }
@@ -227,7 +245,7 @@
             "name": "create",
             "kind": "freestanding",
             "params": [],
-            "result": 17
+            "result": 19
           }
         },
         "docs": {
@@ -267,7 +285,9 @@
           "service-error": 7,
           "descriptor": 8,
           "plugin-error": 9,
-          "tool": 10
+          "confirmation": 10,
+          "input-action": 11,
+          "tool": 12
         },
         "functions": {
           "run": {
@@ -276,20 +296,31 @@
             "params": [
               {
                 "name": "service",
-                "type": 11
+                "type": 13
               },
               {
                 "name": "input",
                 "type": "string"
               }
             ],
-            "result": 12
+            "result": 14
           },
           "describe": {
             "name": "describe",
             "kind": "freestanding",
             "params": [],
             "result": 8
+          },
+          "on-input": {
+            "name": "on-input",
+            "kind": "freestanding",
+            "params": [
+              {
+                "name": "text",
+                "type": "string"
+              }
+            ],
+            "result": 11
           },
           "release-plugin": {
             "name": "release-plugin",
@@ -303,7 +334,7 @@
             "name": "list-tools",
             "kind": "freestanding",
             "params": [],
-            "result": 13
+            "result": 15
           },
           "execute-tool": {
             "name": "execute-tool",
@@ -318,7 +349,7 @@
                 "type": "string"
               }
             ],
-            "result": 12
+            "result": 14
           }
         },
         "docs": {
@@ -329,13 +360,13 @@
       {
         "name": "token-owner",
         "types": {
-          "token": 14
+          "token": 16
         },
         "functions": {
           "[constructor]token": {
             "name": "[constructor]token",
             "kind": {
-              "constructor": 14
+              "constructor": 16
             },
             "params": [
               {
@@ -343,7 +374,7 @@
                 "type": "u32"
               }
             ],
-            "result": 18
+            "result": 20
           },
           "inspect": {
             "name": "inspect",
@@ -351,7 +382,7 @@
             "params": [
               {
                 "name": "value",
-                "type": 15
+                "type": 17
               }
             ],
             "result": "u32"
@@ -365,7 +396,7 @@
       {
         "name": "token-relay",
         "types": {
-          "token": 16
+          "token": 18
         },
         "functions": {
           "relay": {
@@ -374,10 +405,10 @@
             "params": [
               {
                 "name": "value",
-                "type": 19
+                "type": 21
               }
             ],
-            "result": 19
+            "result": 21
           }
         },
         "docs": {
@@ -514,6 +545,65 @@
         }
       },
       {
+        "name": "confirmation",
+        "kind": {
+          "record": {
+            "fields": [
+              {
+                "name": "operation",
+                "type": "string"
+              },
+              {
+                "name": "target",
+                "type": "string"
+              },
+              {
+                "name": "reason",
+                "type": "string"
+              },
+              {
+                "name": "if-denied",
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "owner": {
+          "interface": 3
+        }
+      },
+      {
+        "name": "input-action",
+        "kind": {
+          "variant": {
+            "cases": [
+              {
+                "name": "proceed",
+                "type": null
+              },
+              {
+                "name": "rewrite",
+                "type": "string"
+              },
+              {
+                "name": "cancel",
+                "type": "string"
+              },
+              {
+                "name": "confirm",
+                "type": 10
+              }
+            ]
+          }
+        },
+        "owner": {
+          "interface": 3
+        },
+        "docs": {
+          "contents": "Effects the Dart session can apply during AgentPlugin.onInput."
+        }
+      },
+      {
         "name": "tool",
         "kind": {
           "record": {
@@ -562,7 +652,7 @@
       {
         "name": null,
         "kind": {
-          "list": 10
+          "list": 12
         },
         "owner": null
       },
@@ -577,7 +667,7 @@
         "name": null,
         "kind": {
           "handle": {
-            "borrow": 14
+            "borrow": 16
           }
         },
         "owner": null
@@ -585,7 +675,7 @@
       {
         "name": "token",
         "kind": {
-          "type": 14
+          "type": 16
         },
         "owner": {
           "interface": 5
@@ -604,7 +694,7 @@
         "name": null,
         "kind": {
           "handle": {
-            "own": 14
+            "own": 16
           }
         },
         "owner": null
@@ -613,7 +703,7 @@
         "name": null,
         "kind": {
           "handle": {
-            "own": 16
+            "own": 18
           }
         },
         "owner": null

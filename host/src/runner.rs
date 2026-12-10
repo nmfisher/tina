@@ -934,6 +934,7 @@ pub fn build_linker(
     plugin_admin: &std::sync::Arc<crate::plugin_registry_admin::MultiPluginRegistry>,
 ) -> Result<Linker<HostState>> {
     let mut linker = Linker::new(engine);
+    crate::component_runtime::add_to_linker(&mut linker)?;
     {
         let mut root = linker.root();
         let mut collector = root.instance("wasmdart:tests/result-collector")?;

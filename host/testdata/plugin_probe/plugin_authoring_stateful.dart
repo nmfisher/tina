@@ -1,3 +1,4 @@
+import 'probe_plugin.dart';
 import 'package:wasm_components/wasm_components.dart'
     show Borrowed, ErrorResult, OkResult, Result;
 
@@ -7,7 +8,7 @@ import 'package:issue85_plugin_probe/src/generated/tina_plugin_probe_plugin_comp
 
 /// Same generated WIT surface as the first compiled guest, with a per-instance
 /// counter to prove that a reloaded plugin gets fresh Dart state.
-final class StatefulEchoPlugin implements wit.Plugin {
+final class StatefulEchoPlugin extends ProbePlugin {
   StatefulEchoPlugin(this._engineService);
 
   final wit.EngineService _engineService;

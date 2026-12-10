@@ -83,8 +83,7 @@ digest() {
 host() {
   set -a; . "$REL/$ASSET.bake.env"; set +a
   export CARGO_TARGET_DIR="$WORK/cargo-target"
-  "$REPO/tool/build_wasm_runner.sh" --wasm-dart "${WASM_DART:-$HOME/wasm.dart}" --host "$REPO/host"
-  cp "$WORK/cargo-target/release/tina-wasm-host" "$REL/tina-wasm-host"
+  "$REPO/tool/build_wasm_runner.sh" --out "$REL" --wasm-dart "${WASM_DART:-$HOME/wasm.dart}" --host "$REPO/host"
   strings "$REL/tina-wasm-host" | grep -q "127.0.0.1:$PORT/$TAG/$ASSET.gz" &&
     echo "baked: the URL is in the binary"
   ( cd "$REPO" && git checkout -- packages/libraries/tina_wasm/pubspec.lock )
@@ -94,7 +93,7 @@ serve() { ( cd "$WORK/release" && exec python3 -m http.server "$PORT" --bind 127
 
 install() {
   mkdir -p "$WORK/pkg/wasm-host"
-  cp "$REL/tina-wasm-host" "$WORK/pkg/wasm-host/tina-wasm-host"
+  cp "$REL/tina-wasm-host" "$REL/system-instruction.component.wasm" "$REL/grok-guard.component.wasm" "$WORK/pkg/wasm-host/"
   tar -czf "$REL/tina-wasm-host-$TAG-linux-x64.tar.gz" -C "$WORK/pkg" wasm-host
   ( cd "$REL" && sha256sum -- *.tar.gz libtina_dart_compiler-*.gz > sha256sums.txt )
   sed "s#https://github.com/\$REPO/releases/download/\$VERSION#http://127.0.0.1:$PORT/\$VERSION#" \
@@ -108,7 +107,8 @@ verify() {
   fixture="$REPO/host/testdata/wasm_author_slice/plugin"
   ( cd "$REL" && python3 "$REPO/tool/ci/verify_wasm_compiler.py" --host "$REL/tina-wasm-host" \
       --tag "$TAG" --target linux-x64 --fixture "$fixture" )
-  rm -rf "$WORK/consent"; mkdir -p "$WORK/consent/bin"; cp "$REL/tina-wasm-host" "$WORK/consent/bin/"
+  rm -rf "$WORK/consent"; mkdir -p "$WORK/consent/bin"
+  cp "$REL/tina-wasm-host" "$REL/system-instruction.component.wasm" "$REL/grok-guard.component.wasm" "$WORK/consent/bin/"
   ( cd "$REL" && python3 "$REPO/tool/ci/verify_wasm_compiler.py" --host "$WORK/consent/bin/tina-wasm-host" \
       --tag "$TAG" --target linux-x64 --fixture "$fixture" --allow-download )
 }

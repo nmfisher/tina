@@ -363,6 +363,7 @@ struct ActivePlugin {
     /// against the additive WIT change; absent on legacy artifacts, which
     /// then unload with a warning instead.
     release: Option<Func>,
+    instance: wasmtime::component::Instance,
     /// The optional tool-provision exports (v0.2.0 evolution). Absent on
     /// artifacts that provide no tools.
     list_tools: Option<Func>,
@@ -443,6 +444,19 @@ impl PluginBoundary {
     }
 
     pub fn load(&mut self, bytes: &[u8], policy: PluginPolicy) -> Result<PluginId> {
+        self.load_component(bytes, policy, false)
+    }
+
+    /// The application selects additional exported interfaces by name. The
+    /// import boundary and per-store limits are the same as for user mounts.
+    pub(crate) fn open_installed(&mut self, bytes: &[u8]) -> Result<PluginId> {
+        self.load_component(bytes, PluginPolicy {
+            allow_engine_service_import: true,
+            allow_engine_service_call: false,
+        }, true)
+    }
+
+    fn load_component(&mut self, bytes: &[u8], policy: PluginPolicy, installed: bool) -> Result<PluginId> {
         verify_embedder_abi(bytes)?;
         let component = match self.cached() {
             Some(cache) => cache
@@ -452,7 +466,7 @@ impl PluginBoundary {
                 Component::new(&self.engine, bytes).context("compiling plugin component")?
             }
         };
-        validate_probe_component(&self.engine, &component, policy)?;
+        validate_probe_component(&self.engine, &component, policy, installed)?;
         let reuse_slot = self.free_slots.last().copied();
         let slot = reuse_slot.unwrap_or(self.next_slot);
         let next_slot = if reuse_slot.is_none() {
@@ -642,6 +656,7 @@ impl PluginBoundary {
                 store,
                 run,
                 describe,
+                instance,
                 release,
                 list_tools,
                 execute_tool,
@@ -650,6 +665,31 @@ impl PluginBoundary {
             },
         );
         Ok(handle)
+    }
+
+    /// Invoke a synchronous export of an installed component without granting
+    /// it host services. None supplies the existing per-instance service borrow.
+    pub(crate) fn invoke_export(
+        &mut self, handle: PluginId, interface: &str, name: &str, args: Vec<Option<String>>,
+    ) -> Result<Val> {
+        let ticks = self.limits.call_ticks();
+        let plugin = self.active_mut(handle)?;
+        let instance = plugin.instance;
+        let store = &mut plugin.store;
+        let interface = instance.get_export_index(&mut *store, None, interface)
+            .ok_or_else(|| wasmtime::Error::msg(format!("missing interface {interface}")))?;
+        let export = instance.get_export_index(&mut *store, Some(&interface), name)
+            .and_then(|index| instance.get_func(&mut *store, &index))
+            .ok_or_else(|| wasmtime::Error::msg(format!("missing function {name}")))?;
+        let params: Vec<_> = args.into_iter().map(|arg| match arg {
+            Some(text) => Val::String(text),
+            None => Val::Resource(plugin.proxy.clone()),
+        }).collect();
+        store.set_epoch_deadline(ticks);
+        let mut results = [Val::Bool(false)];
+        export.call(store, &params, &mut results)?;
+        let [result] = results;
+        Ok(result)
     }
 
     /// The tools the plugin declares (its optional list-tools export).
@@ -1065,6 +1105,7 @@ fn validate_probe_component(
     engine: &Engine,
     component: &Component,
     policy: PluginPolicy,
+    installed: bool,
 ) -> Result<()> {
     use ComponentItem as Item;
     let ty = component.component_type();
@@ -1147,12 +1188,17 @@ fn validate_probe_component(
     }
 
     let exports: Vec<_> = ty.exports(engine).collect();
-    validate_export_names(&exports.iter().map(|(name, _)| *name).collect::<Vec<_>>())?;
-    let mut plugin_members = interface_members(engine, &exports[0].1)?;
-    // The optional members (additive evolution): `release-plugin` and the
-    // tool-provision pair. Legacy artifacts do not export them (unload
-    // with a warning / provide no tools); newer artifacts must expose the
-    // exact shapes validated below.
+    if !installed {
+        validate_export_names(&exports.iter().map(|(name, _)| *name).collect::<Vec<_>>())?;
+    }
+    let (_, plugin) = exports.iter().find(|(name, _)| *name == PLUGIN_INTERFACE)
+        .ok_or_else(|| wasmtime::Error::msg("missing plugin interface"))?;
+    let mut plugin_members = interface_members(engine, plugin)?;
+    if let Some(member) = plugin_members.remove("on-input") {
+        validate_input_hook(&member)?;
+        plugin_members.remove("input-action");
+        plugin_members.remove("confirmation");
+    }
     let release_member = plugin_members.remove("release-plugin");
     let list_tools_member = plugin_members.remove("list-tools");
     let execute_tool_member = plugin_members.remove("execute-tool");
@@ -1256,7 +1302,7 @@ fn allowed_names(
 
 fn validate_export_names(names: &[&str]) -> Result<()> {
     wasmtime::ensure!(
-        names.len() == 1 && names[0] == PLUGIN_INTERFACE,
+        names == [PLUGIN_INTERFACE],
         "unsupported plugin export set or world version"
     );
     Ok(())
@@ -1267,6 +1313,26 @@ fn require_func(item: &ComponentItem, name: &str) -> Result<ComponentFunc> {
         ComponentItem::ComponentFunc(func) => Ok(func.clone()),
         _ => wasmtime::bail!("{name} must be a function"),
     }
+}
+
+fn validate_input_hook(member: &ComponentItem) -> Result<()> {
+    let hook = require_func(member, "on-input")?;
+    let results: Vec<_> = hook.results().collect();
+    let [Type::Variant(action)] = results.as_slice() else {
+        wasmtime::bail!("on-input must return input-action")
+    };
+    let cases: Vec<_> = action.cases().collect();
+    wasmtime::ensure!(
+        !hook.async_() && hook.params().eq([("text", Type::String)])
+            && cases.len() == 4 && cases[0].name == "proceed" && cases[0].ty.is_none()
+            && cases[1].name == "rewrite" && cases[1].ty == Some(Type::String)
+            && cases[2].name == "cancel" && cases[2].ty == Some(Type::String)
+            && cases[3].name == "confirm" && matches!(&cases[3].ty, Some(Type::Record(r))
+                if r.fields().map(|f| (f.name, f.ty)).eq(
+                    ["operation", "target", "reason", "if-denied"].map(|n| (n, Type::String)))),
+        "unsupported plugin.on-input signature"
+    );
+    Ok(())
 }
 
 fn validate_call_signature(
@@ -1622,7 +1688,7 @@ mod tests {
         let engine = engine()?;
         let component =
             Component::new(&engine, bytes).context("negative fixture must be a valid component")?;
-        let error = validate_probe_component(&engine, &component, allow_call()).unwrap_err();
+        let error = validate_probe_component(&engine, &component, allow_call(), false).unwrap_err();
         assert!(
             error.to_string().contains(expected),
             "expected {expected:?}, got {error}"

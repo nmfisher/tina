@@ -44,6 +44,23 @@ interface plugin {
 
   describe: func() -> descriptor;
 
+  record confirmation {
+    operation: string,
+    target: string,
+    reason: string,
+    if-denied: string,
+  }
+
+  /// Effects the Dart session can apply during AgentPlugin.onInput.
+  variant input-action {
+    proceed,
+    rewrite(string),
+    cancel(string),
+    confirm(confirmation),
+  }
+
+  on-input: func(text: string) -> input-action;
+
   /// Additive lifecycle member (v0.1.0 evolution): the host invokes this
   /// exactly once while draining an instance, before its Store is dropped.
   /// Artifacts built before this member exist unload with a host warning.

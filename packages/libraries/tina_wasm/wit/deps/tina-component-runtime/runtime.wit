@@ -1,0 +1,12 @@
+package tina:component-runtime@0.1.0;
+
+/// Execution capability of the trusted application shell.
+interface runtime {
+  resource instance;
+  /// A component installed alongside the executable. No service grants.
+  open: async func(artifact: string) -> result<own<instance>, string>;
+  /// The caller selects the export. A missing argument value passes the inert
+  /// service borrow required by the base plugin ABI. Returns JSON-encoded WIT data.
+  invoke: async func(target: borrow<instance>, interface-name: string,
+    function-name: string, arguments: list<option<string>>) -> result<string, string>;
+}

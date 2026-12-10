@@ -16,7 +16,7 @@
 //! ```text
 //! tina-wasm-host --internal-compile --source <plugin dir> --output <component> \
 //!     --result <json> [--custom] [--compiler-lib <lib>] [--work-root <dir>] \
-//!     [--componentize-bin <bin>] [--bindings-dir <dir>] [--allow-custom-wit]
+//!     [--dart-sdk <sdk> --wasm-home <checkout>] [--componentize-bin <bin>] [--bindings-dir <dir>] [--allow-custom-wit]
 //! ```
 //! `--custom` is the consented custom-world path (the registry gates it before
 //! the parent ever spawns); the dev-only options are forwarded so the A/B
@@ -206,6 +206,8 @@ pub fn internal_compile_main(args: &[String]) -> i32 {
 }
 
 fn run_internal_compile(args: &[String]) -> Result<i32, String> {
+    let mut dart_sdk = PathBuf::new();
+    let mut wasm_home = PathBuf::new();
     let mut source = None;
     let mut output = None;
     let mut result = None;
@@ -221,6 +223,8 @@ fn run_internal_compile(args: &[String]) -> Result<i32, String> {
             args.next().cloned().ok_or_else(|| format!("{name} needs a value"))
         };
         match arg.as_str() {
+            "--dart-sdk" => dart_sdk = value("--dart-sdk")?.into(),
+            "--wasm-home" => wasm_home = value("--wasm-home")?.into(),
             "--source" => source = Some(value("--source")?),
             "--output" => output = Some(value("--output")?),
             "--result" => result = Some(value("--result")?),
@@ -236,9 +240,12 @@ fn run_internal_compile(args: &[String]) -> Result<i32, String> {
     let source = source.ok_or("--source is required")?;
     let output = output.ok_or("--output is required")?;
     let result = result.ok_or("--result is required")?;
+    if dart_sdk.as_os_str().is_empty() != wasm_home.as_os_str().is_empty() {
+        return Err("--dart-sdk and --wasm-home must be supplied together".into());
+    }
     let config = CompileServiceConfig {
-        dart_sdk: PathBuf::new(),
-        wasm_home: PathBuf::new(),
+        dart_sdk,
+        wasm_home,
         work_root: PathBuf::from(work_root.unwrap_or_else(|| {
             std::env::temp_dir().join("tina-plugin-builds").join("build").to_string_lossy().into_owned()
         })),

@@ -12,9 +12,17 @@ import 'package:tina_engine_2/tina_engine_2.dart'
     show AgentLoop, Input, ScriptedProvider, scriptedReply;
 import 'package:test/test.dart';
 import 'package:tina_wasm/src/engine_registry.dart';
+import 'package:tina_wasm/src/installed_component.dart';
 import 'package:tina_wasm/src/plugin_admin.dart';
 import 'package:tina_wasm/src/plugin_manager.dart';
 import 'package:tina_wasm/src/remote_prompt_plugin.dart';
+import 'package:tina_wasm/src/registry_port.dart';
+
+final class _Registry implements PluginRegistryPort, ComponentRuntime {
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnsupportedError('Unexpected registry call: ${invocation.memberName}');
+}
 
 final class _RecordingBridge implements PromptPluginHostBridge {
   final opened = <String>[];
@@ -56,10 +64,14 @@ final class _CaptureTerminal implements Terminal {
 void main() {
   test('the registry carries the admin without the remote-prompt opt-in',
       () {
+    final port = _Registry();
     final registry = wasmEngineRegistry(
+      componentRuntime: port,
+      pluginRegistryPort: port,
       remotePromptHost: _RecordingBridge(),
     );
 
+    expect(registry.ids, containsAll([systemInstructionArtifact.id, grokGuardArtifact.id]));
     expect(registry.ids, contains(WasmPluginAdminPlugin.pluginId));
     expect(registry.ids, isNot(contains(RemotePromptPlugin.pluginId)),
         reason: 'the remote-prompt extension itself stays opt-in');
@@ -68,6 +80,8 @@ void main() {
   test('with the remote-prompt plugin selected, both plugins are carried',
       () {
     final registry = wasmEngineRegistry(
+      componentRuntime: _Registry(),
+      pluginRegistryPort: _Registry(),
       remotePromptHost: _RecordingBridge(),
       includeRemotePromptPlugin: true,
     );

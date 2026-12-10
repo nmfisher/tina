@@ -79,6 +79,54 @@ and `--env` provider credentials. `tool/engine_exit_test.sh` drives one
 full agent turn (provider call, `write` tool call, file edit) against
 both engines and requires PASS on both.
 
+## Plugin source packages
+
+`packages/plugins/tina_system_instruction` and `packages/plugins/tina_grok_guard`
+each ship from one Dart package. Each package owns its pubspec, native plugin
+class, and portable hooks in `lib/component.dart`. The native class calls the
+hooks directly. For a Wasm build the component compiler supplies the WIT
+bindings and entry point in its temporary build directory. Both targets share the Dart hook declarations in
+`package:tina_engine_2/component_hooks.dart`. Packages that provide
+`wit/plugin.wit` use their explicit component entry point in `bin/`. The release script
+and `tina plugin build <package-dir>` both take the original package directory.
+
+The system instruction supplies the prompt hook. The guard supplies the input
+hook. Both compile against the standard `plugin-component` world.
+Approval and message delivery belong to the session.
+
+## Bundled system instruction
+
+`tool/build_wasm_runner.sh` builds `system-instruction.component.wasm` and
+`grok-guard.component.wasm` alongside `tina-wasm-host`. Copy all three files
+when moving the runner. The default
+`tina/system-instruction` catalog entry opens the component on its first prompt
+and reuses the instance on subsequent turns. It runs with no grants and supplies
+the same first prompt section as the native plugin.
+
+## Bundled input guard
+
+The catalog calls `tina/grok-guard` before sending each input to the provider.
+Its standard `plugin.on-input(text)` hook requests confirmation for a
+case-insensitive match on “grok” and otherwise returns `proceed`. Tina delivers that question through the
+selected approval channel. A denial, cancellation, or component failure stops
+the turn before a provider request. A headless client can answer over the pipes
+protocol. The Dart adapter chooses the artifact and export, verifies the component's
+descriptor, and holds its instance until the plugin closes. Only the configured
+guard receives message text. Both Wasm front ends use the same adapter.
+
+The shell provides `tina:component-runtime/runtime` to open an installed artifact
+and invoke a named export on an owned instance. Each instance has its own limited
+Wasmtime Store. The dynamic plugin admin handles user mounts separately.
+
+Plugin authors use the shared [plugin WIT](../../../host/testdata/plugin_probe/plugin.wit).
+The default `plugin-component` world exports the lifecycle interface.
+The standard plugin interface includes `on-input(text) -> input-action`.
+The session applies the returned action to the current turn. A rewrite preserves
+the input ID and origin. Cancellation stops the turn. A confirmation uses the
+session approval channel and carries the reason to use if declined. Components
+built against the released ABI can still load without this hook.
+Implementing the interface alone does not grant access to messages.
+
 ## Opt-in Wasm prompt plugin
 
 The engine can mount `tina/wasm-prompt`, a live `AgentPlugin` adapter for one host-selected component. Add these flags to the normal engine runner arguments:

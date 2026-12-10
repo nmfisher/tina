@@ -18,7 +18,9 @@ import 'session_context.dart';
 
 export 'session_context.dart';
 import 'package:tina_shell/tina_shell.dart';
-import 'package:tina_system_instruction/tina_system_instruction.dart';
+import 'package:tina_system_instruction/tina_system_instruction.dart'
+    show SystemInstructionPlugin;
+import 'package:tina_system_instruction/component.dart' as systemInstruction;
 import 'package:tina_persistence/tina_persistence.dart';
 import 'package:tina_channel/tina_channel.dart';
 // The CONDITIONAL store seam, not `tina_channel_sqlite.dart`: this
@@ -149,10 +151,9 @@ String _classifierModel(SessionPluginContext c) {
 /// Required host plugins also carry metadata, without becoming optional features.
 List<PluginDefinition<SessionPluginContext>> basePluginDefinitions() => [
   PluginDefinition(
-    'tina/system-instruction',
+    systemInstruction.id,
     (_) => const SystemInstructionPlugin(),
-    description:
-        'Supplies the agent identity and base instructions for conversations.',
+    description: systemInstruction.description,
   ),
   PluginDefinition(
     'tina/providers',
@@ -184,8 +185,6 @@ Map<String, String> pluginDescriptions(
   PluginRegistry<SessionPluginContext> registry,
 ) => {
   for (final id in registry.ids) id: registry.definition(id).description,
-  for (final definition in basePluginDefinitions())
-    definition.id: definition.description,
 };
 
 /// This catalog alone grants first-party names. Extension registration on

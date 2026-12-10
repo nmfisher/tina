@@ -33,6 +33,7 @@ import 'package:tina_wasm/src/preloaded_app_io.dart';
 import 'package:tina_wasm/src/portable_tools_plugin.dart';
 import 'package:tina_wasm/src/plugin_admin.dart';
 import 'package:tina_wasm/src/wit_registry_port.dart';
+import 'package:tina_wasm/src/wit_component_runtime.dart';
 import 'package:tina_wasm/src/remote_prompt_plugin.dart';
 import 'package:tina_wasm/src/wasm_prompt_bridge.dart';
 import 'package:tina_wasm/src/wasm_persistence_plugin.dart';
@@ -47,8 +48,8 @@ Future<void> _stdoutQueue = Future.value();
 void main(List<String> arguments) {
   root.engineProbeComponent((imports) {
     return (
-      unnamedExport30: _TestedModule(imports),
-      unnamedExport19: const _Run(),
+      unnamedExport31: _TestedModule(imports),
+      unnamedExport20: const _Run(),
     );
   });
 }
@@ -186,6 +187,7 @@ final class _TestedModule implements tests.TestedModule {
         osSandbox: false,
         approvalChannel: 'tina/approvals-stream',
         registry: wasmEngineRegistry(
+          componentRuntime: WitComponentRuntime(_imports.componentRuntimeRuntime),
           pluginRegistryPort: WitPluginRegistryPort(
             _imports.pluginAdminRegistry,
           ),

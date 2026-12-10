@@ -1,35 +1,42 @@
+import 'dart:async';
+
 import 'package:tina_engine_2/tina_engine_2.dart';
+import 'package:tina_engine_2/component_hooks.dart';
+import 'package:tina_approvals/input_action.dart';
 import 'package:tina_host/tina_host.dart';
 import 'package:tina_approvals/tina_approvals.dart';
 
-PluginDefinition<C> grokGuardDefinition<C>() => PluginDefinition.dependingOn<C,
-        ApprovalRequester>('tina/grok-guard',
+import 'component.dart' as component;
+
+PluginDefinition<C> grokGuardDefinition<C>({
+  GrokGuardPlugin Function(ApprovalRequester)? create,
+}) => PluginDefinition.dependingOn<C,
+        ApprovalRequester>(GrokGuardPlugin.pluginId,
     dependency: approvalRequester,
     live: true,
-    create: (_, approvals) => GrokGuardPlugin(approvals),
-    description:
-        'Asks for Yes/No confirmation before sending a message containing grok. No cancels the message.');
+    create: (_, approvals) => create?.call(approvals) ?? GrokGuardPlugin(approvals),
+    description: component.description);
 
 /// Policy only: the selected approval channel owns the question's UI.
 final class GrokGuardPlugin extends AgentPlugin {
-  GrokGuardPlugin(this.approvals);
+  GrokGuardPlugin(this.approvals, {FutureOr<InputAction> Function(String)? inputHook, this.onClose})
+      : inputHook = inputHook ?? component.hooks.onInput;
   final ApprovalRequester approvals;
-  static const question =
-      'Your message contains grok, this is a no-no. Are you sure you want to proceed?';
+  final FutureOr<InputAction> Function(String) inputHook;
+  final void Function()? onClose;
   @override
-  String get id => 'tina/grok-guard';
+  void closeSession() => onClose?.call();
+
+  static const question = component.question;
+  @override
+  String get id => pluginId;
+  static const pluginId = component.id;
 
   @override
   Future<void> onInput(TurnContext context) async {
-    if (!context.input.text.toLowerCase().contains('grok')) return;
     try {
-      final decision = await approvals.request(
-          operation: 'Send message?',
-          target: 'user input',
-          reason: question,
-          kind: ApprovalKind.confirmation);
-      if (decision != ApprovalDecision.allow)
-        context.cancel('message declined');
+      final action = await inputHook(context.input.text);
+      await applyInputAction(action, context, approvals);
     } catch (_) {
       context.cancel('message confirmation unavailable');
     }

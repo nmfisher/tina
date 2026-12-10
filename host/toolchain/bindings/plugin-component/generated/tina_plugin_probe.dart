@@ -61,6 +61,39 @@ final class PluginPluginErrorService extends PluginPluginError {
   const PluginPluginErrorService(this.payload) : super._();
 }
 
+/// Effects the Dart session can apply during AgentPlugin.onInput.
+sealed class PluginInputAction {
+  const PluginInputAction._();
+  const factory PluginInputAction.proceed() = PluginInputActionProceed;
+  const factory PluginInputAction.rewrite(String payload) =
+      PluginInputActionRewrite;
+  const factory PluginInputAction.cancel(String payload) =
+      PluginInputActionCancel;
+  const factory PluginInputAction.confirm(
+    ({String operation, String target, String reason, String ifDenied}) payload,
+  ) = PluginInputActionConfirm;
+}
+
+final class PluginInputActionProceed extends PluginInputAction {
+  const PluginInputActionProceed() : super._();
+}
+
+final class PluginInputActionRewrite extends PluginInputAction {
+  final String payload;
+  const PluginInputActionRewrite(this.payload) : super._();
+}
+
+final class PluginInputActionCancel extends PluginInputAction {
+  final String payload;
+  const PluginInputActionCancel(this.payload) : super._();
+}
+
+final class PluginInputActionConfirm extends PluginInputAction {
+  final ({String operation, String target, String reason, String ifDenied})
+  payload;
+  const PluginInputActionConfirm(this.payload) : super._();
+}
+
 /// Minimal lifecycle-shaped probe surface. This is not the production
 /// projection of every AgentPlugin hook.
 abstract interface class Plugin {
@@ -69,6 +102,7 @@ abstract interface class Plugin {
     required String input,
   });
   ({String id, String description}) describe();
+  PluginInputAction onInput({required String text});
 
   /// Additive lifecycle member (v0.1.0 evolution): the host invokes this
   /// exactly once while draining an instance, before its Store is dropped.

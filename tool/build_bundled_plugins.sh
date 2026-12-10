@@ -1,0 +1,28 @@
+#!/bin/sh
+# Build the two catalog-managed components with the release toolchain.
+set -eu
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+runner=${1:?expected runner, Dart executable, wasm.dart checkout and output directory}
+dart=${2:?missing Dart executable}
+wasm_home=${3:?missing wasm.dart checkout}
+output_dir=${4:?missing component output directory}
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' 0
+# DART may be a Flutter launcher or a symlink to the SDK executable.
+cat > "$scratch/sdk.dart" <<'DART'
+import 'dart:io';
+void main() => stdout.write(File(Platform.resolvedExecutable).parent.parent.path);
+DART
+sdk=$("$dart" "$scratch/sdk.dart")
+build_plugin() {
+  name=$1
+  src="$ROOT/packages/plugins/tina_$name"
+  filename=$(printf '%s' "$name" | tr '_' '-')
+  "$runner" --internal-compile --dart-sdk "$sdk" --wasm-home "$wasm_home" \
+    --source "$src" --output "$output_dir/$filename.component.wasm" \
+    --result "$scratch/result.json" --work-root "$scratch/work"
+  jq -e '.ok' "$scratch/result.json" >/dev/null || { cat "$scratch/result.json" >&2; exit 1; }
+}
+
+build_plugin system_instruction
+build_plugin grok_guard

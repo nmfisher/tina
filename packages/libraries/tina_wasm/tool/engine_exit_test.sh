@@ -28,7 +28,7 @@ set -e
 cd "$(dirname "$0")/.."
 PKG="$PWD"
 # The host crate, in this checkout since the wasm.dart split.
-HOST="$PKG/../../host"
+HOST="$PKG/../../../host"
 
 # --- toolchain capture -----------------------------------------------------
 # The driver and the engine-component build run on the pinned SDK
@@ -159,6 +159,9 @@ if [ -z "$RUNNER" ]; then
       cargo build -p tina-wasm-host )
   fi
   RUNNER="$RUNNER_TARGET/debug/tina-wasm-host"
+  sh "$PKG/../../../tool/build_bundled_plugins.sh" "$RUNNER" "$DART" \
+    "$(dirname "$(dirname "$WASM_TOOLS_ROOT")")" \
+    "$RUNNER_TARGET/debug"
 fi
 if [ ! -x "$RUNNER" ]; then
   echo "no tina-wasm-host binary found; set RUNNER= or build one:" >&2

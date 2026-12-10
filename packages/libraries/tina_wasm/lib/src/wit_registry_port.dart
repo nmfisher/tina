@@ -10,6 +10,7 @@ import 'package:wasm_components/wasm_components.dart'
 
 import 'package:tina_wasm/src/components/tina_plugin_admin.dart' as wit;
 import 'package:tina_wasm/src/registry_port.dart';
+import 'installed_component.dart';
 
 /// The port over the generated host import.
 final class WitPluginRegistryPort implements PluginRegistryPort {
@@ -80,6 +81,9 @@ final class WitPluginRegistryPort implements PluginRegistryPort {
     required String artifact,
     required List<String> grants,
   }) async {
+    if (id == systemInstructionArtifact.id || id == grokGuardArtifact.id) {
+      return const RegistryOutcome.failed(RegistryFailure.denied);
+    }
     final result = await _registry.load(
       id: id,
       artifact: artifact,

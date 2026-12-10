@@ -74,9 +74,9 @@ pub const EMBEDDER_ABI_SECTION: &[u8] = b"tina.embedder-abi";
 /// The stamp payload version the loader accepts.
 pub const EMBEDDER_ABI_VERSION: u32 = 1;
 
-/// The witgen world every compile targets — the standard world's name,
-/// and the name the consented custom-world path generates under as well.
+/// Standard plugin world, including the optional-on-load input hook.
 pub const STANDARD_WORLD: &str = "plugin-component";
+const LEGACY_STANDARD_WIT_HASH: &str = "f647edb21333ce9c5ccc9373ef88bd07a6dbce4c1ec86702187d0cc7a2676231";
 
 /// The SDK's precompiled `wasm_standalone` platform summary, relative to
 /// the SDK root. dart2wasm 3.14 accepts `--platform <dill> --standalone`
@@ -347,11 +347,13 @@ impl std::fmt::Display for CompileFailure {
 /// CARGO_MANIFEST_DIR path must not leak into shipped binaries, and user
 /// machines have no repo checkout. Materialized into the work root at
 /// compile time when no config bindings_dir overrides them.
+const PACKAGE_BINDINGS: (&str, &[u8]) = (
+    "generated/tina_plugin_probe.dart",
+    include_bytes!("../toolchain/bindings/plugin-component/generated/tina_plugin_probe.dart"),
+);
+
 const EMBEDDED_BINDINGS: &[(&str, &[u8])] = &[
-    (
-        "generated/tina_plugin_probe.dart",
-        include_bytes!("../toolchain/bindings/plugin-component/generated/tina_plugin_probe.dart"),
-    ),
+    PACKAGE_BINDINGS,
     (
         "generated/tina_plugin_probe_plugin_component.dart",
         include_bytes!("../toolchain/bindings/plugin-component/generated/tina_plugin_probe_plugin_component.dart"),
@@ -366,11 +368,24 @@ const EMBEDDED_BINDINGS: &[(&str, &[u8])] = &[
     ),
 ];
 
+// The released authoring fixture preserves the generated Dart for the original ABI.
+const LEGACY_BINDINGS: &[(&str, &[u8])] = &[
+    ("generated/tina_plugin_probe.dart", include_bytes!("../testdata/wasm_author_slice/plugin/lib/src/generated/tina_plugin_probe.dart")),
+    ("generated/tina_plugin_probe_plugin_component.dart", include_bytes!("../testdata/wasm_author_slice/plugin/lib/src/generated/tina_plugin_probe_plugin_component.dart")),
+    ("generated/tina_plugin_probe_plugin_component.json", include_bytes!("../toolchain/bindings/plugin-component/legacy/tina_plugin_probe_plugin_component.json")),
+    ("world.sha256", LEGACY_STANDARD_WIT_HASH.as_bytes()),
+];
+
 /// Materializes the embedded bindings under [root] (idempotent) and
 /// returns the bindings directory they land in.
-fn materialize_embedded_bindings(root: &Path) -> Result<PathBuf, String> {
-    let dir = root.join("embedded-bindings");
-    for (relative, bytes) in EMBEDDED_BINDINGS {
+fn materialize_embedded_bindings(root: &Path, legacy: bool) -> Result<PathBuf, String> {
+    let (directory, files) = if legacy {
+        ("plugin-component-legacy", LEGACY_BINDINGS)
+    } else {
+        (STANDARD_WORLD, EMBEDDED_BINDINGS)
+    };
+    let dir = root.join("embedded-bindings").join(directory);
+    for (relative, bytes) in files {
         let target = dir.join(relative);
         if matches!(std::fs::read(&target), Ok(existing) if existing == *bytes) {
             continue;
@@ -640,10 +655,31 @@ impl CompileService {
             std::fs::remove_dir_all(&work)
                 .map_err(|e| CompileFailure { compiler_missing: false, custom_world_required: false, step: "stage", detail: e.to_string() })?;
         }
-        copy_dir(source_dir, &work)
+        copy_dir(source_dir, &work, true)
             .map_err(|e| CompileFailure { compiler_missing: false, custom_world_required: false, step: "stage", detail: e.to_string() })?;
         std::fs::create_dir_all(work.join("lib/src/generated"))
             .map_err(|e| CompileFailure { compiler_missing: false, custom_world_required: false, step: "stage", detail: e.to_string() })?;
+
+        let pubspec_text = std::fs::read_to_string(work.join("pubspec.yaml")).map_err(|e| {
+            CompileFailure { compiler_missing: false,
+                custom_world_required: false,
+                step: "package-config",
+                detail: format!("reading pubspec.yaml: {e}"),
+            }
+        })?;
+        let pubspec = crate::package_config::parse_pubspec(&pubspec_text);
+        // A dual-target package supplies portable hooks, and its native library
+        // owns session integration. Only compiler glue is generated in scratch.
+        let portable = work.join("lib/component.dart").is_file() && !work.join("wit/plugin.wit").is_file();
+        if portable {
+            let name = pubspec.name.as_deref().filter(|name| !name.is_empty() &&
+                name.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_'))
+                .ok_or_else(|| CompileFailure { compiler_missing: false, custom_world_required: false,
+                    step: "stage", detail: "expected a Dart package name in pubspec.yaml".into() })?;
+            stage_component_entry(&work, name).map_err(|e| CompileFailure {
+                compiler_missing: false, custom_world_required: false, step: "stage", detail: e.to_string(),
+            })?;
+        }
 
         // Entry discovery in the STAGED package: bin/main.dart by
         // convention, else the single .dart file in bin/. No
@@ -704,14 +740,6 @@ impl CompileService {
         //    (the resolver executes no plugin code) stays as the fallback
         //    for pubspecs beyond that shape, and for the custom-world path,
         //    whose witgen run needs wasm_tools in the resolution.
-        let pubspec_text = std::fs::read_to_string(work.join("pubspec.yaml")).map_err(|e| {
-            CompileFailure { compiler_missing: false,
-                custom_world_required: false,
-                step: "package-config",
-                detail: format!("reading pubspec.yaml: {e}"),
-            }
-        })?;
-        let pubspec = crate::package_config::parse_pubspec(&pubspec_text);
         let resolution = crate::package_config::plan(&pubspec);
         let pub_get_reason = match (&resolution, force_witgen) {
             (_, true) => Some(
@@ -719,6 +747,9 @@ impl CompileService {
                  resolve"
                     .to_owned(),
             ),
+            // The portable export library can use this package and the standard
+            // runtime. Native dependencies in the same manifest aren't Wasm imports.
+            (_, false) if portable && !pubspec.exotic => None,
             (crate::package_config::Resolution::PubGet { reason }, false) => {
                 Some(reason.clone())
             }
@@ -742,7 +773,9 @@ impl CompileService {
                 .unwrap_or_default();
                 let wasm_components_version =
                     crate::package_config::parse_pubspec(&wasm_components_pubspec).language_version;
-                let packages = [
+                let meta = packages.join("meta");
+                let engine = packages.join("tina_engine_2");
+                let mut packages = vec![
                     crate::package_config::PackageRoot {
                         name: crate::package_config::WASM_COMPONENTS,
                         root: &wasm_components_root,
@@ -750,10 +783,22 @@ impl CompileService {
                     },
                     crate::package_config::PackageRoot {
                         name: crate::package_config::META,
-                        root: &packages.join("meta"),
+                        root: &meta,
                         language_version: Some(META_LANGUAGE_VERSION.into()),
                     },
                 ];
+                if portable {
+                    // Only this dependency-free engine library crosses the component boundary.
+                    let lib = engine.join("lib");
+                    std::fs::create_dir_all(&lib).and_then(|_| std::fs::write(
+                        lib.join("component_hooks.dart"),
+                        include_bytes!("../../packages/tina_engine_2/lib/component_hooks.dart"),
+                    )).map_err(|e| CompileFailure { compiler_missing: false, custom_world_required: false,
+                        step: "package-config", detail: e.to_string() })?;
+                    packages.push(crate::package_config::PackageRoot {
+                        name: "tina_engine_2", root: &engine, language_version: Some("3.6".into()),
+                    });
+                }
                 let json = crate::package_config::render(&pubspec, &packages, env!("CARGO_PKG_VERSION"))
                     .map_err(|e| CompileFailure { compiler_missing: false,
                         custom_world_required: false,
@@ -778,7 +823,7 @@ impl CompileService {
                 ));
                 eprintln!(
                     "tina-wasm-host: plugin compile: package_config.json generated \
-                     in-process ({} + wasm_components + meta)",
+                     in-process ({})",
                     pubspec.name.as_deref().unwrap_or("<unnamed>")
                 );
             }
@@ -830,28 +875,22 @@ impl CompileService {
             step: "stage",
             detail: format!("reading wit/plugin.wit: {e}"),
         })?;
-        let bindings_dir: Option<PathBuf> = match &self.config.bindings_dir {
-            Some(dir) => Some(dir.clone()),
-            None => materialize_embedded_bindings(&self.config.work_root)
-                .map_err(|e| CompileFailure { compiler_missing: false,
-                    custom_world_required: false,
-                    step: "stage-bindings",
-                    detail: e,
-                })
-                .ok(),
-        };
         let bindings = if force_witgen {
             None
         } else {
-            bindings_dir.as_ref().and_then(|dir| {
-                let pin = std::fs::read(dir.join("world.sha256")).ok()?;
-                let pin = String::from_utf8(pin).ok()?;
-                let pin = pin.trim().to_owned();
-                let digest = Sha256::digest(&pinned_wit);
-                let hash: String =
-                    digest.iter().map(|byte| format!("{byte:02x}")).collect();
-                (pin == hash).then_some(dir.clone())
-            })
+            let hash = hex(&Sha256::digest(&pinned_wit));
+            let bindings_dir = match &self.config.bindings_dir {
+                Some(dir) => dir.clone(),
+                None => materialize_embedded_bindings(&self.config.work_root, hash == LEGACY_STANDARD_WIT_HASH)
+                    .map_err(|detail| CompileFailure {
+                        compiler_missing: false,
+                        custom_world_required: false,
+                        step: "stage-bindings",
+                        detail,
+                    })?,
+            };
+            let pin = std::fs::read_to_string(bindings_dir.join("world.sha256")).unwrap_or_default();
+            (pin.trim() == hash).then_some(bindings_dir)
         };
         let abi_json = match bindings {
             Some(dir) => {
@@ -874,7 +913,15 @@ impl CompileService {
                         let target = work.join("lib/src/generated").join(
                             path.file_name().expect("binding has a file name"),
                         );
-                        std::fs::copy(&path, &target).map_err(|e| {
+                        let copy = if portable {
+                            // Bindgen emits modern Dart independently of the native
+                            // library's minimum SDK in its pubspec.
+                            std::fs::read_to_string(&path).and_then(|code|
+                                std::fs::write(&target, format!("// @dart = 3.14\n{code}")))
+                        } else {
+                            std::fs::copy(&path, &target).map(|_| ())
+                        };
+                        copy.map_err(|e| {
                             CompileFailure { compiler_missing: false,
                                 custom_world_required: false,
                                 step: "stage-bindings",
@@ -970,7 +1017,7 @@ impl CompileService {
                     "--output".into(),
                     work.join("generated").to_string_lossy().into_owned(),
                     "--world".into(),
-                    "plugin-component".into(),
+                    STANDARD_WORLD.into(),
                 ], &work))?;
                 for file in std::fs::read_dir(work.join("generated"))
                     .map_err(|e| CompileFailure { compiler_missing: false,
@@ -1358,10 +1405,25 @@ pub(crate) fn run_with_timeout(
     Ok(std::process::Output { status, stdout, stderr })
 }
 
-fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
+fn stage_component_entry(work: &Path, name: &str) -> std::io::Result<()> {
+    let bin = work.join("bin");
+    std::fs::create_dir_all(&bin)?;
+    let main = include_str!("../toolchain/bindings/plugin-component/main.dart.in");
+    std::fs::write(bin.join("main.dart"), main.replace("PACKAGE_NAME", name))?;
+    std::fs::write(work.join("lib/src/generated/catalog_plugin.dart"),
+        include_str!("../toolchain/bindings/catalog_plugin.dart.in"))?;
+    std::fs::create_dir_all(work.join("wit"))?;
+    std::fs::write(work.join("wit/plugin.wit"), include_bytes!("../testdata/plugin_probe/plugin.wit"))?;
+    Ok(())
+}
+
+fn copy_dir(from: &Path, to: &Path, package_root: bool) -> std::io::Result<()> {
     std::fs::create_dir_all(to)?;
     for entry in std::fs::read_dir(from)? {
         let entry = entry?;
+        if package_root && matches!(entry.file_name().to_str(), Some(".dart_tool" | "build" | ".git")) {
+            continue;
+        }
         // Symlinks are refused, not followed: a guest package could point
         // one at an arbitrary host path and launder its contents into the
         // build inputs.
@@ -1375,7 +1437,7 @@ fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
         let target = to.join(entry.file_name());
         if entry.file_type()?.is_dir() {
             std::fs::create_dir_all(&target)?;
-            copy_dir(&entry.path(), &target)?;
+            copy_dir(&entry.path(), &target, false)?;
         } else {
             std::fs::copy(entry.path(), &target)?;
         }
