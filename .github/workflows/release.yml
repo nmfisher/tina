@@ -646,6 +646,8 @@ jobs:
     name: verify wasm bundle (${{ matrix.target }})
     needs: [build, build-wasm-runner]
     runs-on: ${{ matrix.runner }}
+    env:
+      TARGET: ${{ matrix.target }}
     timeout-minutes: 10
     strategy:
       fail-fast: false
@@ -664,8 +666,6 @@ jobs:
         with:
           name: tina-wasm-host-${{ env.TAG }}-${{ matrix.target }}
       - name: Check approval, protected files and resume with the packaged binaries
-        env:
-          TARGET: ${{ matrix.target }}
         run: |
           tar -xzf "tina-$TAG-$TARGET.tar.gz"
           tar -xzf "tina-wasm-host-$TAG-$TARGET.tar.gz"
