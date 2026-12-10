@@ -9,7 +9,7 @@ import 'input_policy.dart';
 PluginDefinition<C> grokGuardDefinition<C>({
   FutureOr<String?> Function(String) inspectInput = grokGuardConfirmation,
 }) => PluginDefinition.dependingOn<C,
-        ApprovalRequester>('tina/grok-guard',
+        ApprovalRequester>(GrokGuardPlugin.pluginId,
     dependency: approvalRequester,
     live: true,
     create: (_, approvals) => GrokGuardPlugin(approvals, inspectInput: inspectInput),
@@ -23,7 +23,8 @@ final class GrokGuardPlugin extends AgentPlugin {
   final FutureOr<String?> Function(String) inspectInput;
   static const question = grokGuardQuestion;
   @override
-  String get id => 'tina/grok-guard';
+  String get id => pluginId;
+  static const pluginId = 'tina/grok-guard';
 
   @override
   Future<void> onInput(TurnContext context) async {

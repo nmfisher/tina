@@ -18,6 +18,18 @@ import 'package:tina_wasm/src/remote_prompt_plugin.dart';
 import 'package:tina_wasm/src/registry_port.dart';
 
 final class _Registry implements PluginRegistryPort {
+  final bundled = <String, (String, bool, bool)>{};
+
+  @override
+  void declareBundled({
+    required String id,
+    required String artifact,
+    required bool prompt,
+    required bool input,
+  }) {
+    bundled[id] = (artifact, prompt, input);
+  }
+
   @override
   dynamic noSuchMethod(Invocation invocation) =>
       throw UnsupportedError('Unexpected registry call: ${invocation.memberName}');
@@ -63,11 +75,16 @@ final class _CaptureTerminal implements Terminal {
 void main() {
   test('the registry carries the admin without the remote-prompt opt-in',
       () {
+    final port = _Registry();
     final registry = wasmEngineRegistry(
-      pluginRegistryPort: _Registry(),
+      pluginRegistryPort: port,
       remotePromptHost: _RecordingBridge(),
     );
 
+    expect(port.bundled, {
+      'tina/system-instruction': ('system-instruction.component.wasm', true, false),
+      'tina/grok-guard': ('grok-guard.component.wasm', false, true),
+    });
     expect(registry.ids, contains(WasmPluginAdminPlugin.pluginId));
     expect(registry.ids, isNot(contains(RemotePromptPlugin.pluginId)),
         reason: 'the remote-prompt extension itself stays opt-in');

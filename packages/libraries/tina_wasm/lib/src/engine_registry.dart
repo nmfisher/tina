@@ -14,7 +14,7 @@ import 'package:tina_context/tina_context.dart'
         contextResponseReserveSetting,
         defaultContextBudgetTokens,
         defaultContextResponseReserveTokens;
-import 'package:tina_grok_guard/tina_grok_guard.dart' show grokGuardDefinition;
+import 'package:tina_grok_guard/tina_grok_guard.dart' show GrokGuardPlugin, grokGuardDefinition;
 import 'package:tina_tasks/tina_tasks.dart' show TasksPlugin;
 import 'package:tina_chat/tina_chat.dart'
     show ChatPlugin, terminalAlertsSetting;
@@ -94,6 +94,18 @@ PluginRegistry<SessionPluginContext> wasmEngineRegistry({
   // plugin then owns it alone and it stays idle (nothing attached) until
   // an extension opens a lease.
   final promptManager = PluginManager(bridge: remotePromptHost);
+  PluginDefinition<SessionPluginContext> bundled(
+    PluginDefinition<SessionPluginContext> definition, {
+    required String artifact,
+    bool prompt = false,
+    bool input = false,
+  }) {
+    pluginRegistryPort.declareBundled(
+      id: definition.id, artifact: artifact, prompt: prompt, input: input,
+    );
+    return definition;
+  }
+
   return PluginRegistry<SessionPluginContext>(
     requiredCapabilities: [modelAccess],
     definitions: [
@@ -112,10 +124,14 @@ PluginRegistry<SessionPluginContext> wasmEngineRegistry({
           description:
               'Saves conversations in the preopened store, resumes sessions.',
         ),
-      PluginDefinition<SessionPluginContext>(
-        _SystemInstructionComponent.pluginId,
-        (_) => _SystemInstructionComponent(pluginRegistryPort),
-        description: 'Supplies the agent identity and base instructions for conversations.',
+      bundled(
+        PluginDefinition<SessionPluginContext>(
+          _SystemInstructionComponent.pluginId,
+          (_) => _SystemInstructionComponent(pluginRegistryPort),
+          description: 'Supplies the agent identity and base instructions for conversations.',
+        ),
+        artifact: _SystemInstructionComponent.artifact,
+        prompt: true,
       ),
       PluginDefinition<SessionPluginContext>(
         'tina/providers',
@@ -198,11 +214,14 @@ PluginRegistry<SessionPluginContext> wasmEngineRegistry({
       // runs its in-memory shape here: the experimental file mirror is a
       // native-only slice (dart:io + the console viewer); budgets and
       // observation are served unchanged.
-      grokGuardDefinition<SessionPluginContext>(
-        inspectInput: (text) => pluginRegistryPort.onInput(
-          id: 'tina/grok-guard',
-          text: text,
+      bundled(
+        grokGuardDefinition<SessionPluginContext>(
+          inspectInput: (text) => pluginRegistryPort.onInput(
+            id: GrokGuardPlugin.pluginId, text: text,
+          ),
         ),
+        artifact: 'grok-guard.component.wasm',
+        input: true,
       ),
       PluginDefinition<SessionPluginContext>(
         'tina/token-rate-tui',
@@ -339,6 +358,7 @@ final class _SystemInstructionComponent extends AgentPlugin {
   const _SystemInstructionComponent(this.registry);
 
   static const pluginId = 'tina/system-instruction';
+  static const artifact = 'system-instruction.component.wasm';
   final PluginRegistryPort registry;
 
   @override
@@ -359,7 +379,7 @@ final class _SystemInstructionComponent extends AgentPlugin {
     } on PluginBuildViaRegistryException catch (error) {
       throw StateError(
         'Could not run $id (${error.label}). Check that '
-        'system-instruction.component.wasm is installed beside tina-wasm-host.',
+        '$artifact is installed beside tina-wasm-host.',
       );
     }
   }

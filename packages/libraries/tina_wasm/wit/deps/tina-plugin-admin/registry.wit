@@ -122,6 +122,11 @@ interface registry {
   /// for the model. None proceeds; some asks for a one-turn confirmation.
   on-input: async func(id: string, text: string) -> result<option<string>, error>;
 
+  /// The trusted session catalog declares its bundled components before mounting
+  /// plugins. This reserves the id and authorizes hooks without opening the file.
+  flags bundled-hooks { prompt, input }
+  declare-bundled: func(id: string, artifact: string, hooks: bundled-hooks) -> result<_, error>;
+
   /// Local-trust consent, hash-keyed (plugin-registry design §9): consent
   /// is asked once per artifact hash and remembered durably by the host.
   consented: func(artifact-hash: string) -> bool;

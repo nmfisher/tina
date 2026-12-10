@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use tina_wasm_host::plugin_loader::{PluginCallFrame, PluginLimits};
-use tina_wasm_host::plugin_registry_admin::MultiPluginRegistry;
+use tina_wasm_host::plugin_registry_admin::{BundledHooks, MultiPluginRegistry, RegistryError};
 
 static UNIQUE: AtomicU64 = AtomicU64::new(0);
 
@@ -53,18 +53,6 @@ fn load_reload_unload_list_with_per_plugin_generations() {
     std::fs::write(&artifact, fixture_component()).expect("fixture artifact");
 
     let registry = registry(&root);
-    assert!(matches!(
-        registry.load("tina/system-instruction", &artifact, &[], "local"),
-        Err(tina_wasm_host::plugin_registry_admin::RegistryError::Denied)
-    ));
-    assert!(matches!(
-        registry.load("tina/grok-guard", &artifact, &[], "local"),
-        Err(tina_wasm_host::plugin_registry_admin::RegistryError::Denied)
-    ));
-    assert!(matches!(
-        registry.on_input("greet", "private input".into()),
-        Err(tina_wasm_host::plugin_registry_admin::RegistryError::Denied)
-    ));
     let view = registry
         .load("greet", &artifact, &["session.read-context".into()], "local")
         .expect("the committed fixture loads");
@@ -103,6 +91,41 @@ fn load_reload_unload_list_with_per_plugin_generations() {
         Err(tina_wasm_host::plugin_registry_admin::RegistryError::Failed)
     ));
     std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn catalog_ids_and_hooks_control_dispatch() {
+    let root = tempfile::tempdir().unwrap();
+    let registry = registry(root.path());
+    let source = root.path().join("user.component.wasm");
+    std::fs::write(&source, fixture_component()).unwrap();
+    registry.load("user", &source, &[], "local").unwrap();
+
+    let prompt = BundledHooks { prompt: true, input: false };
+    let input = BundledHooks { prompt: false, input: true };
+    let executable = std::env::current_exe().unwrap();
+    let sidecar = tempfile::Builder::new().suffix(".component.wasm")
+        .tempfile_in(executable.parent().unwrap()).unwrap();
+    std::fs::write(sidecar.path(), fixture_component()).unwrap();
+    let filename = sidecar.path().file_name().unwrap().to_str().unwrap();
+    let id = "example/greet";
+    registry.declare_bundled(id, filename, prompt).unwrap();
+    registry.declare_bundled(id, filename, prompt).expect("catalog can be rebuilt");
+    assert!(registry.prompt(id, frame("catalog")).unwrap().starts_with("Hello,"));
+    assert!(matches!(registry.declare_bundled(id, filename, input), Err(RegistryError::Denied)));
+    assert!(matches!(registry.declare_bundled(id, "other.component.wasm", prompt), Err(RegistryError::Denied)));
+    assert!(matches!(registry.declare_bundled("user", filename, input), Err(RegistryError::Denied)));
+    assert!(matches!(registry.load(id, &source, &[], "local"), Err(RegistryError::Denied)));
+    for name in ["user", id, "unknown"] {
+        assert!(matches!(registry.on_input(name, "private input".into()), Err(RegistryError::Denied)));
+    }
+    let inspector = "example/inspector";
+    assert!(matches!(registry.declare_bundled(inspector, "../outside.component.wasm", input), Err(RegistryError::Denied)));
+    registry.declare_bundled(inspector, "missing.component.wasm", input).unwrap();
+    assert!(matches!(registry.prompt(inspector, frame("s")), Err(RegistryError::Denied)));
+    // A declared hook proceeds to the lazy open and reports the missing file.
+    assert!(matches!(registry.on_input(inspector, "text".into()), Err(RegistryError::Failed)));
+    assert_eq!(registry.list().unwrap().len(), 1, "only the user mount is listed");
 }
 
 #[test]

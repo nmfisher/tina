@@ -96,9 +96,12 @@ fn grant_admission(grant: &str) -> GrantAdmission {
 /// Registry capacity: each entry owns an engine + boundary; a bound keeps
 /// a runaway loader from exhausting the machine.
 const MAX_ENTRIES: usize = 8;
-const SYSTEM_INSTRUCTION_ID: &str = "tina/system-instruction";
 
-const GROK_GUARD_ID: &str = "tina/grok-guard";
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct BundledHooks {
+    pub prompt: bool,
+    pub input: bool,
+}
 
 struct BundledPlugin {
     runtime: TinaPluginRuntime,
@@ -138,22 +141,18 @@ impl Drop for BundledPlugin {
 }
 
 struct BundledSlot {
-    id: &'static str,
-    filename: &'static str,
+    filename: String,
+    hooks: BundledHooks,
     instance: Mutex<Option<BundledPlugin>>,
 }
 
 impl BundledSlot {
-    fn new(id: &'static str, filename: &'static str) -> Self {
-        Self { id, filename, instance: Mutex::new(None) }
-    }
-
-    fn call<T>(&self, hook: impl FnOnce(&BundledPlugin) -> Result<T, RegistryError>) -> Result<T, RegistryError> {
+    fn call<T>(&self, id: &str, hook: impl FnOnce(&BundledPlugin) -> Result<T, RegistryError>) -> Result<T, RegistryError> {
         let mut slot = self.instance.lock().map_err(|_| RegistryError::Failed)?;
         let plugin = match slot.as_ref() {
             Some(plugin) => plugin,
-            None => slot.insert(BundledPlugin::open(self.id, self.filename).map_err(|error| {
-                eprintln!("tina-wasm-host: {}: {error}", self.id);
+            None => slot.insert(BundledPlugin::open(id, &self.filename).map_err(|error| {
+                eprintln!("tina-wasm-host: {id}: {error}");
                 RegistryError::Failed
             })?),
         };
@@ -283,8 +282,7 @@ impl ConsentStore {
 pub struct MultiPluginRegistry {
     // Catalog-managed, so the admin's iteration over user mounts cannot
     // dispatch it a second time. Instantiate only when the catalog selects it.
-    system_instruction: BundledSlot,
-    grok_guard: BundledSlot,
+    bundled: Mutex<BTreeMap<String, Arc<BundledSlot>>>,
     entries: Mutex<BTreeMap<String, Entry>>,
     consent: ConsentStore,
     compile: Mutex<Option<CompileService>>,
@@ -331,8 +329,7 @@ impl MultiPluginRegistry {
         allowed_artifact_roots
             .push(PathBuf::from(home).join(".tina/plugins"));
         Self {
-            system_instruction: BundledSlot::new(SYSTEM_INSTRUCTION_ID, "system-instruction.component.wasm"),
-            grok_guard: BundledSlot::new(GROK_GUARD_ID, "grok-guard.component.wasm"),
+            bundled: Mutex::new(BTreeMap::new()),
             entries: Mutex::new(BTreeMap::new()),
             consent: ConsentStore::open(consent_file),
             compile: Mutex::new(compile.clone().map(CompileService::new)),
@@ -340,6 +337,46 @@ impl MultiPluginRegistry {
             addon: Mutex::new(None),
             allowed_artifact_roots,
         }
+    }
+
+    /// Called only by the engine catalog. Mountable plugins have no registry import.
+    pub fn declare_bundled(
+        &self,
+        id: &str,
+        filename: &str,
+        hooks: BundledHooks,
+    ) -> Result<(), RegistryError> {
+        if id.is_empty()
+            || id.contains("__")
+            || !filename.ends_with(".component.wasm")
+            || Path::new(filename).file_name().and_then(|name| name.to_str()) != Some(filename)
+            || filename.contains('\\')
+        {
+            return Err(RegistryError::Denied);
+        }
+        // Share load's lock order. A user mount and a catalog declaration
+        // racing for the same id cannot both acquire it.
+        let entries = self.entries.lock().map_err(|_| RegistryError::Failed)?;
+        if entries.contains_key(id) {
+            return Err(RegistryError::Denied);
+        }
+        let mut catalog = self.bundled.lock().map_err(|_| RegistryError::Failed)?;
+        if let Some(slot) = catalog.get(id) {
+            if slot.filename != filename || slot.hooks != hooks {
+                return Err(RegistryError::Denied);
+            }
+            return Ok(());
+        }
+        catalog.insert(id.to_owned(), Arc::new(BundledSlot {
+            filename: filename.to_owned(),
+            hooks,
+            instance: Mutex::new(None),
+        }));
+        Ok(())
+    }
+
+    fn bundled_slot(&self, id: &str) -> Result<Option<Arc<BundledSlot>>, RegistryError> {
+        Ok(self.bundled.lock().map_err(|_| RegistryError::Failed)?.get(id).cloned())
     }
 
     /// The compiler add-on: what this host expects and where it lives.
@@ -696,9 +733,6 @@ impl MultiPluginRegistry {
         grants: &[String],
         origin: &str,
     ) -> Result<PluginEntry, RegistryError> {
-        if matches!(id, SYSTEM_INSTRUCTION_ID | GROK_GUARD_ID) {
-            return Err(RegistryError::Denied);
-        }
         if id.is_empty() || id.contains("__") {
             eprintln!(
                 "tina-wasm-host: plugin load: id {id:?} is not a valid registry \
@@ -780,6 +814,9 @@ impl MultiPluginRegistry {
         // the mount and the insert: two concurrent load() calls with the
         // same id must not both pass the duplicate check (TOCTOU).
         let mut entries = self.entries.lock().map_err(|_| RegistryError::Failed)?;
+        if self.bundled_slot(id)?.is_some() {
+            return Err(RegistryError::Denied);
+        }
         if entries.len() >= MAX_ENTRIES {
             return Err(RegistryError::Failed);
         }
@@ -930,8 +967,11 @@ impl MultiPluginRegistry {
         id: &str,
         frame: PluginCallFrame,
     ) -> Result<String, RegistryError> {
-        if id == SYSTEM_INSTRUCTION_ID {
-            return self.system_instruction.call(|plugin| {
+        if let Some(slot) = self.bundled_slot(id)? {
+            if !slot.hooks.prompt {
+                return Err(RegistryError::Denied);
+            }
+            return slot.call(id, |plugin| {
                 plugin.runtime.on_prompt(&plugin.lease, frame).map_err(RegistryError::from)
             });
         }
@@ -946,15 +986,15 @@ impl MultiPluginRegistry {
         runtime.on_prompt(&lease, frame).map_err(RegistryError::from)
     }
 
-    /// Explicitly limit input text to the catalog's guard. Ordinary mounted
-    /// plugins do not gain access to messages by implementing the export.
+    /// Only a catalog entry authorized for input receives message text.
     pub fn on_input(&self, id: &str, text: String) -> Result<Option<String>, RegistryError> {
-        if id != GROK_GUARD_ID {
+        let slot = self.bundled_slot(id)?.ok_or(RegistryError::Denied)?;
+        if !slot.hooks.input {
             return Err(RegistryError::Denied);
         }
-        self.grok_guard.call(|plugin| {
+        slot.call(id, |plugin| {
             plugin.runtime.on_input(&plugin.lease, text).map_err(|error| {
-                eprintln!("tina-wasm-host: {GROK_GUARD_ID}: {error}");
+                eprintln!("tina-wasm-host: {id}: {error}");
                 RegistryError::Failed
             })
         })

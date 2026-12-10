@@ -18,6 +18,23 @@ final class WitPluginRegistryPort implements PluginRegistryPort {
   final wit.Registry _registry;
 
   @override
+  void declareBundled({
+    required String id,
+    required String artifact,
+    required bool prompt,
+    required bool input,
+  }) {
+    final result = _outcome(_registry.declareBundled(
+      id: id,
+      artifact: artifact,
+      hooks: wit.RegistryBundledHooks(0).withPrompt(prompt).withInput(input),
+    ));
+    if (!result.ok) {
+      throw StateError('Could not declare bundled plugin $id (${result.failure!.label}).');
+    }
+  }
+
+  @override
   Future<RegistryCompile> compile(String sourceDir) async {
     final result = await _registry.compile(sourceDir: sourceDir);
     return switch (result) {

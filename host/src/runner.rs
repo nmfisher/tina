@@ -1140,6 +1140,25 @@ pub fn build_linker(
         use wasmtime::component::Val;
         let mut root = linker.root();
         let mut registry_linker = root.instance("tina:plugin-admin/registry@0.1.0")?;
+        let catalog = plugin_admin.clone();
+        registry_linker.func_new("declare-bundled", move |_store, _ty, params, results| {
+            let [Val::String(id), Val::String(artifact), Val::Flags(flags)] = params else {
+                wasmtime::bail!("unexpected registry.declare-bundled arguments");
+            };
+            let mut hooks = crate::plugin_registry_admin::BundledHooks { prompt: false, input: false };
+            for flag in flags {
+                match flag.as_str() {
+                    "prompt" => hooks.prompt = true,
+                    "input" => hooks.input = true,
+                    _ => wasmtime::bail!("unknown bundled hook {flag}"),
+                }
+            }
+            results[0] = match catalog.declare_bundled(id, artifact, hooks) {
+                Ok(()) => Val::Result(Ok(None)),
+                Err(error) => registry_error_val(error),
+            };
+            Ok(())
+        })?;
         let admin = plugin_admin.clone();
         registry_linker.func_new_concurrent(
             "compile",
