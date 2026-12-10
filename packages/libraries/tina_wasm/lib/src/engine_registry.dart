@@ -200,7 +200,7 @@ PluginRegistry<SessionPluginContext> wasmEngineRegistry({
       // observation are served unchanged.
       grokGuardDefinition<SessionPluginContext>(create: (approvals) {
         final component = InstalledComponent(componentRuntime, grokGuardArtifact);
-        return GrokGuardPlugin(approvals, inspectInput: component.inspect, onClose: component.close);
+        return GrokGuardPlugin(approvals, inputHook: component.onInput, onClose: component.close);
       }),
       PluginDefinition<SessionPluginContext>(
         'tina/token-rate-tui',

@@ -1,3 +1,7 @@
+import 'package:tina_engine_2/component_hooks.dart';
+
+const hooks = ComponentHooks(onPrompt: prompt);
+
 const id = 'tina/system-instruction';
 const description = 'Supplies the agent identity and base instructions for conversations.';
 

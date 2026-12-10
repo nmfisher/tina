@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:test/test.dart';
+import 'package:tina_engine_2/component_hooks.dart';
 import 'package:tina_wasm/src/installed_component.dart';
 
 final class _Runtime implements ComponentRuntime {
@@ -35,7 +36,7 @@ final class _Instance implements ComponentInstance {
     }
     expect(
       (interface, function, arguments.single),
-      (inspectionInterface, 'on-input', 'test'),
+      (pluginInterface, 'on-input', 'test'),
     );
     inspections++;
     return await answer();
@@ -47,24 +48,61 @@ final class _Instance implements ComponentInstance {
 
 void main() {
   test(
+    'standard input hook decodes unchanged, rewritten and cancelled input',
+    () async {
+      Object? answer = {'proceed': null};
+      final runtime = _Runtime()
+        ..create = () => _Instance(grokGuardArtifact.id, () => answer);
+      final plugin = InstalledComponent(runtime, grokGuardArtifact);
+      addTearDown(plugin.close);
+      expect(await plugin.onInput('test'), isA<Proceed>());
+      answer = {'rewrite': 'new'};
+      expect(
+        await plugin.onInput('test'),
+        isA<RewriteInput>().having((a) => a.text, 'text', 'new'),
+      );
+      answer = {'cancel': 'blocked'};
+      expect(
+        await plugin.onInput('test'),
+        isA<CancelInput>().having((a) => a.reason, 'reason', 'blocked'),
+      );
+    },
+  );
+
+  test(
     'checks identity before sending input and reopens after an invalid reply',
     () async {
       final runtime = _Runtime();
       final guard = InstalledComponent(runtime, grokGuardArtifact);
-      runtime.create = () => _Instance('wrong', () => {'none': true});
-      await expectLater(guard.inspect('test'), throwsStateError);
+      runtime.create = () => _Instance('wrong', () => {'proceed': null});
+      await expectLater(guard.onInput('test'), throwsStateError);
       expect(runtime.instances.single.inspections, 0);
       expect(runtime.instances.single.closes, 1);
 
       runtime.create = () =>
           _Instance(grokGuardArtifact.id, () => 'untagged reply');
-      await expectLater(guard.inspect('test'), throwsStateError);
+      await expectLater(guard.onInput('test'), throwsStateError);
       expect(runtime.instances.last.closes, 1);
 
-      runtime.create = () =>
-          _Instance(grokGuardArtifact.id, () => {'some': 'OK?'});
-      expect(await guard.inspect('test'), 'OK?');
-      expect(await guard.inspect('test'), 'OK?');
+      runtime.create = () => _Instance(
+        grokGuardArtifact.id,
+        () => {
+          'confirm': {
+            'operation': 'Send?',
+            'target': 'text',
+            'reason': 'OK?',
+            'if-denied': 'denied',
+          },
+        },
+      );
+      expect(
+        await guard.onInput('test'),
+        isA<ConfirmInput>().having((a) => a.reason, 'reason', 'OK?'),
+      );
+      expect(
+        await guard.onInput('test'),
+        isA<ConfirmInput>().having((a) => a.reason, 'reason', 'OK?'),
+      );
       expect(runtime.instances.length, 3);
       expect(runtime.instances.last.descriptions, 1);
       guard.close();
@@ -84,12 +122,12 @@ void main() {
           return reply.future;
         });
       final guard = InstalledComponent(runtime, grokGuardArtifact);
-      final first = expectLater(guard.inspect('test'), throwsStateError);
-      final second = expectLater(guard.inspect('test'), throwsStateError);
+      final first = expectLater(guard.onInput('test'), throwsStateError);
+      final second = expectLater(guard.onInput('test'), throwsStateError);
       await entered.future;
       guard.close();
       expect(runtime.instances.single.closes, 0);
-      reply.complete({'none': true});
+      reply.complete({'proceed': null});
       await Future.wait([first, second]);
       expect(runtime.instances.single.inspections, 1);
       expect(runtime.instances.single.closes, 1);

@@ -234,13 +234,86 @@ i2.WasmVoid _component_1$postreturn(i2.WasmI32 p0) {
 }
 
 @pragma('wasm:export', r'component_2')
-i2.WasmVoid _component_2() {
-  _unnamedExport3.releasePlugin();
+i2.WasmI32 _component_2(i2.WasmI32 p0, i2.WasmI32 p1) {
+  final tmp0 = _unnamedExport3.onInput(text: i0.AllocatedString.read(p0, p1));
+  var tmp1 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(36));
+  switch (tmp0) {
+    case i1.PluginInputActionProceed():
+      i0.memory.storeInt8(tmp1.toIntUnsigned(), const i2.WasmI32(0), offset: 0);
+
+    case i1.PluginInputActionRewrite(payload: final value):
+      i0.memory.storeInt8(tmp1.toIntUnsigned(), const i2.WasmI32(1), offset: 0);
+      final tmp2 = i0.AllocatedString.allocateUtf16(value);
+      i0.memory.storeInt32(tmp1.toIntUnsigned(), tmp2.packedLength, offset: 8);
+      i0.memory.storeInt32(tmp1.toIntUnsigned(), tmp2.ptr, offset: 4);
+
+    case i1.PluginInputActionCancel(payload: final value):
+      i0.memory.storeInt8(tmp1.toIntUnsigned(), const i2.WasmI32(2), offset: 0);
+      final tmp3 = i0.AllocatedString.allocateUtf16(value);
+      i0.memory.storeInt32(tmp1.toIntUnsigned(), tmp3.packedLength, offset: 8);
+      i0.memory.storeInt32(tmp1.toIntUnsigned(), tmp3.ptr, offset: 4);
+
+    case i1.PluginInputActionConfirm(payload: final value):
+      i0.memory.storeInt8(tmp1.toIntUnsigned(), const i2.WasmI32(3), offset: 0);
+      final tmp4 = i0.AllocatedString.allocateUtf16(value.operation);
+      i0.memory.storeInt32(tmp1.toIntUnsigned(), tmp4.packedLength, offset: 8);
+      i0.memory.storeInt32(tmp1.toIntUnsigned(), tmp4.ptr, offset: 4);
+      final tmp5 = i0.AllocatedString.allocateUtf16(value.target);
+      i0.memory.storeInt32(tmp1.toIntUnsigned(), tmp5.packedLength, offset: 16);
+      i0.memory.storeInt32(tmp1.toIntUnsigned(), tmp5.ptr, offset: 12);
+      final tmp6 = i0.AllocatedString.allocateUtf16(value.reason);
+      i0.memory.storeInt32(tmp1.toIntUnsigned(), tmp6.packedLength, offset: 24);
+      i0.memory.storeInt32(tmp1.toIntUnsigned(), tmp6.ptr, offset: 20);
+      final tmp7 = i0.AllocatedString.allocateUtf16(value.ifDenied);
+      i0.memory.storeInt32(tmp1.toIntUnsigned(), tmp7.packedLength, offset: 32);
+      i0.memory.storeInt32(tmp1.toIntUnsigned(), tmp7.ptr, offset: 28);
+  }
+  return tmp1;
+}
+
+@pragma('wasm:export', r'component_2_postreturn')
+i2.WasmVoid _component_2$postreturn(i2.WasmI32 p0) {
+  final tmp0 = i0.memory.loadUint8(p0.toIntUnsigned(), offset: 0);
+  switch (tmp0) {
+    case 0:
+      break;
+    case 1:
+      final tmp1 = i0.memory.loadInt32(p0.toIntUnsigned(), offset: 4);
+      final tmp2 = i0.memory.loadInt32(p0.toIntUnsigned(), offset: 8);
+      i0.AllocatedString(tmp1, tmp2).free();
+      break;
+    case 2:
+      final tmp3 = i0.memory.loadInt32(p0.toIntUnsigned(), offset: 4);
+      final tmp4 = i0.memory.loadInt32(p0.toIntUnsigned(), offset: 8);
+      i0.AllocatedString(tmp3, tmp4).free();
+      break;
+    case 3:
+      final tmp5 = i0.memory.loadInt32(p0.toIntUnsigned(), offset: 4);
+      final tmp6 = i0.memory.loadInt32(p0.toIntUnsigned(), offset: 8);
+      i0.AllocatedString(tmp5, tmp6).free();
+      final tmp7 = i0.memory.loadInt32(p0.toIntUnsigned(), offset: 12);
+      final tmp8 = i0.memory.loadInt32(p0.toIntUnsigned(), offset: 16);
+      i0.AllocatedString(tmp7, tmp8).free();
+      final tmp9 = i0.memory.loadInt32(p0.toIntUnsigned(), offset: 20);
+      final tmp10 = i0.memory.loadInt32(p0.toIntUnsigned(), offset: 24);
+      i0.AllocatedString(tmp9, tmp10).free();
+      final tmp11 = i0.memory.loadInt32(p0.toIntUnsigned(), offset: 28);
+      final tmp12 = i0.memory.loadInt32(p0.toIntUnsigned(), offset: 32);
+      i0.AllocatedString(tmp11, tmp12).free();
+      break;
+  }
+  i0.dartFree(p0, const i2.WasmI32(36), const i2.WasmI32(4));
   return i2.WasmVoid();
 }
 
 @pragma('wasm:export', r'component_3')
-i2.WasmI32 _component_3() {
+i2.WasmVoid _component_3() {
+  _unnamedExport3.releasePlugin();
+  return i2.WasmVoid();
+}
+
+@pragma('wasm:export', r'component_4')
+i2.WasmI32 _component_4() {
   final tmp0 = _unnamedExport3.listTools();
   var tmp1 = i0.mallocAligned(const i2.WasmI32(4), const i2.WasmI32(8));
 
@@ -283,8 +356,8 @@ i2.WasmI32 _component_3() {
   return tmp1;
 }
 
-@pragma('wasm:export', r'component_3_postreturn')
-i2.WasmVoid _component_3$postreturn(i2.WasmI32 p0) {
+@pragma('wasm:export', r'component_4_postreturn')
+i2.WasmVoid _component_4$postreturn(i2.WasmI32 p0) {
   final tmp0 = i0.memory.loadInt32(p0.toIntUnsigned(), offset: 0);
   final tmp1 = i0.memory.loadInt32(p0.toIntUnsigned(), offset: 4);
 
@@ -311,8 +384,8 @@ i2.WasmVoid _component_3$postreturn(i2.WasmI32 p0) {
   return i2.WasmVoid();
 }
 
-@pragma('wasm:export', r'component_4')
-i2.WasmI32 _component_4(
+@pragma('wasm:export', r'component_5')
+i2.WasmI32 _component_5(
   i2.WasmI32 p0,
   i2.WasmI32 p1,
   i2.WasmI32 p2,
@@ -387,8 +460,8 @@ i2.WasmI32 _component_4(
   return tmp1;
 }
 
-@pragma('wasm:export', r'component_4_postreturn')
-i2.WasmVoid _component_4$postreturn(i2.WasmI32 p0) {
+@pragma('wasm:export', r'component_5_postreturn')
+i2.WasmVoid _component_5$postreturn(i2.WasmI32 p0) {
   final tmp0 = i0.memory.loadUint8(p0.toIntUnsigned(), offset: 0);
   switch (tmp0) {
     case 0:

@@ -85,13 +85,13 @@ both engines and requires PASS on both.
 each ship from one Dart package. Each package owns its pubspec, native plugin
 class, and portable hooks in `lib/component.dart`. The native class calls the
 hooks directly. For a Wasm build the component compiler supplies the WIT
-bindings and entry point in its temporary build directory. These two hook
-libraries use only Dart core and their own package. Packages that provide
+bindings and entry point in its temporary build directory. Both targets share the Dart hook declarations in
+`package:tina_engine_2/component_hooks.dart`. Packages that provide
 `wit/plugin.wit` use their explicit component entry point in `bin/`. The release script
 and `tina plugin build <package-dir>` both take the original package directory.
 
-The system instruction exports `prompt()`. The guard exports
-`inspectInput(text)` and selects the input-inspection interface in `wit/world`.
+The system instruction supplies the prompt hook. The guard supplies the input
+hook. Both compile against the standard `plugin-component` world.
 Approval and message delivery belong to the session.
 
 ## Bundled system instruction
@@ -106,8 +106,8 @@ the same first prompt section as the native plugin.
 ## Bundled input guard
 
 The catalog calls `tina/grok-guard` before sending each input to the provider.
-Its `input-inspection.on-input(text) -> option<string>` export returns a question
-for a case-insensitive match on “grok”. Tina delivers that question through the
+Its standard `plugin.on-input(text)` hook requests confirmation for a
+case-insensitive match on “grok” and otherwise returns `proceed`. Tina delivers that question through the
 selected approval channel. A denial, cancellation, or component failure stops
 the turn before a provider request. A headless client can answer over the pipes
 protocol. The Dart adapter chooses the artifact and export, verifies the component's
@@ -120,8 +120,11 @@ Wasmtime Store. The dynamic plugin admin handles user mounts separately.
 
 Plugin authors use the shared [plugin WIT](../../../host/testdata/plugin_probe/plugin.wit).
 The default `plugin-component` world exports the lifecycle interface.
-To also export `input-inspection`, place `input-inspector-component` in
-`wit/world` beside `wit/plugin.wit`. The host ships bindings for both worlds.
+The standard plugin interface includes `on-input(text) -> input-action`.
+The session applies the returned action to the current turn. A rewrite preserves
+the input ID and origin. Cancellation stops the turn. A confirmation uses the
+session approval channel and carries the reason to use if declined. Components
+built against the released ABI can still load without this hook.
 Implementing the interface alone does not grant access to messages.
 
 ## Opt-in Wasm prompt plugin

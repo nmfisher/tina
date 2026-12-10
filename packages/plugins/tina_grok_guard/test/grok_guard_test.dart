@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:test/test.dart';
+import 'package:tina_engine_2/component_hooks.dart';
+import 'package:tina_approvals/input_action.dart';
 import 'package:tina_engine_2/tina_engine_2.dart';
 import 'package:tina_approvals/tina_approvals.dart';
 import 'package:tina_grok_guard/tina_grok_guard.dart';
@@ -48,6 +50,18 @@ void main() {
         provider: provider, plugins: [approvals, GrokGuardPlugin(approvals)]);
   });
   tearDown(() => approvals.closeSession());
+  test('rewriting preserves input identity and cancellation wins over later actions', () async {
+    final context = TurnContext(CancelToken(),
+        input: const Input('old', id: 'turn', human: true),
+        messages: [], promptSections: [], pinnedTools: []);
+    await applyInputAction(const RewriteInput('new'), context, approvals);
+    expect((context.input.text, context.input.id, context.input.human), ('new', 'turn', true));
+    await applyInputAction(const CancelInput('stop'), context, approvals);
+    await applyInputAction(const RewriteInput('too late'), context, approvals);
+    expect(context.cancelled, isTrue);
+    expect(context.input.text, 'new');
+  });
+
   test('ordinary input goes straight through', () async {
     expect((await loop.runTurn(const Input('hello', id: '1'))).stopReason,
         StopReason.complete);

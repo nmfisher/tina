@@ -6,7 +6,7 @@ compile).
 
 ## Pinned snapshot
 
-- Both worlds are defined in `host/testdata/plugin_probe/plugin.wit`, in
+- The plugin world is defined in `host/testdata/plugin_probe/plugin.wit`, in
   package `tina:plugin-probe@0.1.0`.
 - `world.sha256` pins the shared WIT. The compiler also accepts the previous
   WIT for the lifecycle world. The authoring fixture in
@@ -34,19 +34,14 @@ dart --packages=.dart_tool/package_config.json run \
   --output /tmp/bindgen-std --world plugin-component
 cp /tmp/bindgen-std/tina_plugin_probe* \
    <tina>/host/toolchain/bindings/plugin-component/generated/
-dart --packages=.dart_tool/package_config.json run \
-  pkg/wasm_tools/bin/wasm_tools.dart witgen \
-  --input <tina>/host/testdata/plugin_probe/plugin.wit \
-  --output /tmp/bindgen-inspector --world input-inspector-component
-cp /tmp/bindgen-inspector/tina_plugin_probe_input_inspector_component.* \
-   <tina>/host/toolchain/bindings/input-inspector-component/generated/
 sha256sum <tina>/host/testdata/plugin_probe/plugin.wit \
   | cut -d' ' -f1 > <tina>/host/toolchain/bindings/plugin-component/world.sha256
 ```
 
-Both worlds share the package interface bindings and the WIT pin. The
-`wit/world` file in the plugin source selects the inspector world. Omitting
-the file selects the default lifecycle world.
+All catalog plugins use the standard world. Its `plugin` interface includes
+`on-input`. The compiler selects the original bindings for sources pinned to
+the released WIT using its SHA-256. The released Dart bindings live with the
+authoring fixture and the matching ABI JSON lives in `legacy/`.
 
 A unit test pins `world.sha256` against the source WIT — changing the
 WIT without regenerating fails the suite.

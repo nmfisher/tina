@@ -34,7 +34,6 @@ const ABI_VERSION: u32 = EMBEDDER_ABI_VERSION;
 const SERVICE_TYPES: &str = "tina:plugin-probe/service-types@0.1.0";
 const ENGINE_SERVICE: &str = "tina:plugin-probe/engine-service@0.1.0";
 const PLUGIN_INTERFACE: &str = PLUGIN_WORLD_VERSION;
-const INPUT_INSPECTION: &str = "tina:plugin-probe/input-inspection@0.1.0";
 
 static NEXT_LOADER_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -1195,10 +1194,10 @@ fn validate_probe_component(
     let (_, plugin) = exports.iter().find(|(name, _)| *name == PLUGIN_INTERFACE)
         .ok_or_else(|| wasmtime::Error::msg("missing plugin interface"))?;
     let mut plugin_members = interface_members(engine, plugin)?;
-    if !installed && let Some((_, inspector)) = exports.iter().find(|(name, _)| *name == INPUT_INSPECTION) {
-        let members = interface_members(engine, inspector)?;
-        exact_names(&members, &["on-input"], INPUT_INSPECTION)?;
-        validate_input_hook(&members["on-input"])?;
+    if let Some(member) = plugin_members.remove("on-input") {
+        validate_input_hook(&member)?;
+        plugin_members.remove("input-action");
+        plugin_members.remove("confirmation");
     }
     let release_member = plugin_members.remove("release-plugin");
     let list_tools_member = plugin_members.remove("list-tools");
@@ -1303,7 +1302,7 @@ fn allowed_names(
 
 fn validate_export_names(names: &[&str]) -> Result<()> {
     wasmtime::ensure!(
-        matches!(names, [PLUGIN_INTERFACE] | [PLUGIN_INTERFACE, INPUT_INSPECTION] | [INPUT_INSPECTION, PLUGIN_INTERFACE]),
+        names == [PLUGIN_INTERFACE],
         "unsupported plugin export set or world version"
     );
     Ok(())
@@ -1318,11 +1317,20 @@ fn require_func(item: &ComponentItem, name: &str) -> Result<ComponentFunc> {
 
 fn validate_input_hook(member: &ComponentItem) -> Result<()> {
     let hook = require_func(member, "on-input")?;
+    let results: Vec<_> = hook.results().collect();
+    let [Type::Variant(action)] = results.as_slice() else {
+        wasmtime::bail!("on-input must return input-action")
+    };
+    let cases: Vec<_> = action.cases().collect();
     wasmtime::ensure!(
         !hook.async_() && hook.params().eq([("text", Type::String)])
-            && matches!(hook.results().collect::<Vec<_>>().as_slice(),
-                [Type::Option(option)] if option.ty() == Type::String),
-        "on-input must be func(text: string) -> option<string>"
+            && cases.len() == 4 && cases[0].name == "proceed" && cases[0].ty.is_none()
+            && cases[1].name == "rewrite" && cases[1].ty == Some(Type::String)
+            && cases[2].name == "cancel" && cases[2].ty == Some(Type::String)
+            && cases[3].name == "confirm" && matches!(&cases[3].ty, Some(Type::Record(r))
+                if r.fields().map(|f| (f.name, f.ty)).eq(
+                    ["operation", "target", "reason", "if-denied"].map(|n| (n, Type::String)))),
+        "unsupported plugin.on-input signature"
     );
     Ok(())
 }

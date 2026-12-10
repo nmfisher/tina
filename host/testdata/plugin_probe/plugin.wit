@@ -44,6 +44,23 @@ interface plugin {
 
   describe: func() -> descriptor;
 
+  record confirmation {
+    operation: string,
+    target: string,
+    reason: string,
+    if-denied: string,
+  }
+
+  /// Effects the Dart session can apply during AgentPlugin.onInput.
+  variant input-action {
+    proceed,
+    rewrite(string),
+    cancel(string),
+    confirm(confirmation),
+  }
+
+  on-input: func(text: string) -> input-action;
+
   /// Additive lifecycle member (v0.1.0 evolution): the host invokes this
   /// exactly once while draining an instance, before its Store is dropped.
   /// Artifacts built before this member exist unload with a host warning.
@@ -78,18 +95,6 @@ world engine {
 world plugin-component {
   import engine-service;
   export plugin;
-}
-
-/// The host may send a turn's text to a configured input inspector.
-interface input-inspection {
-  /// None proceeds. Some requests one confirmation through the session's approval channel.
-  on-input: func(text: string) -> option<string>;
-}
-
-/// Plugins opt into this world when they implement input inspection.
-world input-inspector-component {
-  include plugin-component;
-  export input-inspection;
 }
 
 /// Resource owner used by the guest-to-guest round-trip probe.

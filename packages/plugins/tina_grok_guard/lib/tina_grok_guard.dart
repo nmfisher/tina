@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:tina_engine_2/tina_engine_2.dart';
+import 'package:tina_engine_2/component_hooks.dart';
+import 'package:tina_approvals/input_action.dart';
 import 'package:tina_host/tina_host.dart';
 import 'package:tina_approvals/tina_approvals.dart';
 
@@ -17,9 +19,10 @@ PluginDefinition<C> grokGuardDefinition<C>({
 
 /// Policy only: the selected approval channel owns the question's UI.
 final class GrokGuardPlugin extends AgentPlugin {
-  GrokGuardPlugin(this.approvals, {this.inspectInput = component.inspectInput, this.onClose});
+  GrokGuardPlugin(this.approvals, {FutureOr<InputAction> Function(String)? inputHook, this.onClose})
+      : inputHook = inputHook ?? component.hooks.onInput;
   final ApprovalRequester approvals;
-  final FutureOr<String?> Function(String) inspectInput;
+  final FutureOr<InputAction> Function(String) inputHook;
   final void Function()? onClose;
   @override
   void closeSession() => onClose?.call();
@@ -32,16 +35,8 @@ final class GrokGuardPlugin extends AgentPlugin {
   @override
   Future<void> onInput(TurnContext context) async {
     try {
-      final confirmation = await inspectInput(context.input.text);
-      if (context.cancelled || confirmation == null) return;
-      final decision = await approvals.request(
-          operation: 'Send message?',
-          target: 'user input',
-          reason: confirmation,
-          whenCancelled: context.whenCancelled,
-          kind: ApprovalKind.confirmation);
-      if (decision != ApprovalDecision.allow)
-        context.cancel('message declined');
+      final action = await inputHook(context.input.text);
+      await applyInputAction(action, context, approvals);
     } catch (_) {
       context.cancel('message confirmation unavailable');
     }

@@ -118,21 +118,6 @@ void main() {
     );
   });
 
-  test('rejects an unknown WIT world before starting the compiler', () async {
-    final wit = Directory('${source.path}/wit')..createSync();
-    File('${wit.path}/plugin.wit').writeAsStringSync('world x;');
-    File('${wit.path}/world').writeAsStringSync('typo');
-    final compiler = trustedWasmCompiler(
-      dartExecutable: 'false',
-      environment: {'TINA_WASM_DART_HOME': root.path},
-    );
-    await expectLater(
-      compiler(source, File('${root.path}/out.wasm')),
-      throwsA(isA<PluginBuildException>()
-          .having((e) => e.message, 'message', contains('world "typo"'))),
-    );
-  });
-
   test('builds a package with portable hooks and no bin entry point', () async {
     File('${source.path}/lib/component.dart')
       ..createSync(recursive: true)

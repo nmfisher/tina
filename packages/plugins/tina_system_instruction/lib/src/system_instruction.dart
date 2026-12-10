@@ -18,5 +18,5 @@ final class SystemInstructionPlugin extends AgentPlugin {
   final int order;
 
   @override
-  void onPrompt(TurnContext c) => c.promptSections.add(component.prompt());
+  void onPrompt(TurnContext c) => c.promptSections.add(component.hooks.onPrompt());
 }

@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:tina_engine_2/component_hooks.dart';
+
 abstract interface class ComponentRuntime {
   Future<ComponentInstance> open(String artifact);
 }
@@ -14,7 +16,6 @@ abstract interface class ComponentInstance {
 }
 
 const pluginInterface = 'tina:plugin-probe/plugin@0.1.0';
-const inspectionInterface = 'tina:plugin-probe/input-inspection@0.1.0';
 
 typedef ComponentArtifact = ({String id, String filename});
 const systemInstructionArtifact = (
@@ -78,13 +79,29 @@ final class InstalledComponent {
     return result;
   }
 
-  Future<String?> inspect(String text) =>
-      call(inspectionInterface, 'on-input', [text], (value) {
-        if (value case {'none': true}) return null;
-        if (value case {'some': final String question}
-            when question.trim().isNotEmpty)
-          return question;
-        throw StateError('Invalid confirmation question from ${artifact.id}');
+  Future<InputAction> onInput(String text) =>
+      call(pluginInterface, 'on-input', [text], (value) {
+        return switch (value) {
+          {'proceed': null} => const Proceed(),
+          {'rewrite': final String text} => RewriteInput(text),
+          {'cancel': final String reason} => CancelInput(reason),
+          {
+            'confirm': {
+              'operation': final String operation,
+              'target': final String target,
+              'reason': final String reason,
+              'if-denied': final String ifDenied,
+            },
+          }
+              when reason.trim().isNotEmpty =>
+            ConfirmInput(
+              operation: operation,
+              target: target,
+              reason: reason,
+              ifDenied: ifDenied,
+            ),
+          _ => throw StateError('Invalid on-input result from ${artifact.id}'),
+        };
       });
 
   Future<String> prompt() =>

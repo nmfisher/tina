@@ -69,6 +69,7 @@ if [[ ! -f "$plugin_source" ]]; then
   exit 1
 fi
 cp "$plugin_source" "$work/package/bin/plugin_authoring.dart"
+cp "$fixture/probe_plugin.dart" "$work/package/bin/"
 # Sibling Dart sources imported by the plugin source (relative imports).
 for extra in ${ISSUE85_PLUGIN_EXTRA_SOURCES:-}; do
   cp "$extra" "$work/package/bin/"

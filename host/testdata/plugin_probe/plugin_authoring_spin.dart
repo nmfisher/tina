@@ -1,3 +1,4 @@
+import 'probe_plugin.dart';
 import 'package:wasm_components/wasm_components.dart'
     show Borrowed, Result;
 
@@ -9,7 +10,7 @@ import 'package:issue85_plugin_probe/src/generated/tina_plugin_probe_plugin_comp
 /// cancellation and the trap/retire path of the plugin boundary. The
 /// accumulating loop cannot be optimized away and its unbounded list growth
 /// also exercises allocation during a live guest call.
-final class SpinPlugin implements wit.Plugin {
+final class SpinPlugin extends ProbePlugin {
   @override
   Result<String, wit.PluginPluginError> run({
     required Borrowed<wit.ServiceTypesService> service,

@@ -1,3 +1,4 @@
+import 'probe_plugin.dart';
 import 'package:wasm_components/wasm_components.dart'
     show Borrowed, ErrorResult, OkResult, Result;
 
@@ -12,7 +13,7 @@ import 'package:issue85_plugin_probe/src/generated/tina_plugin_probe_plugin_comp
 /// session model that parks the synchronous `run` until the host's epoch
 /// deadline interrupts the call — revoking the lease and discarding the
 /// Store, so the next attach starts a fresh counter.
-final class StatefulProofPlugin implements wit.Plugin {
+final class StatefulProofPlugin extends ProbePlugin {
   StatefulProofPlugin(this._engineService);
 
   /// The broker answers as JSON: `{"session_id":...,"model":...}`. Setting
