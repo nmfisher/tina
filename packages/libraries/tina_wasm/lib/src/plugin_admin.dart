@@ -414,7 +414,7 @@ final class WasmPluginAdminPlugin extends AgentPlugin {
             'type': 'string',
             'description':
                 'path of the plugin source directory '
-                '(the one containing bin/<name>.dart or bin/main.dart)',
+                '(the package containing lib/component.dart or bin/<name>.dart)',
           },
         },
         'required': ['source_dir'],

@@ -16,16 +16,7 @@ DART
 sdk=$("$dart" "$scratch/sdk.dart")
 build_plugin() {
   name=$1
-  shared_source=$2
-  src="$scratch/$name"
-  mkdir -p "$src/bin" "$src/lib" "$src/wit"
-  cp "$ROOT/host/plugins/$name/bin/main.dart" "$src/bin/"
-  cp "$ROOT/host/plugins/$name/pubspec.yaml" "$src/"
-  cp "$shared_source" "$src/lib/"
-  cp "$ROOT/host/testdata/plugin_probe/plugin.wit" "$src/wit/plugin.wit"
-  if [ -f "$ROOT/host/plugins/$name/wit/world" ]; then
-    cp "$ROOT/host/plugins/$name/wit/world" "$src/wit/world"
-  fi
+  src="$ROOT/packages/plugins/tina_$name"
   filename=$(printf '%s' "$name" | tr '_' '-')
   "$runner" --internal-compile --dart-sdk "$sdk" --wasm-home "$wasm_home" \
     --source "$src" --output "$output_dir/$filename.component.wasm" \
@@ -33,5 +24,5 @@ build_plugin() {
   jq -e '.ok' "$scratch/result.json" >/dev/null || { cat "$scratch/result.json" >&2; exit 1; }
 }
 
-build_plugin system_instruction "$ROOT/packages/plugins/tina_system_instruction/lib/instruction_text.dart"
-build_plugin grok_guard "$ROOT/packages/plugins/tina_grok_guard/lib/input_policy.dart"
+build_plugin system_instruction
+build_plugin grok_guard

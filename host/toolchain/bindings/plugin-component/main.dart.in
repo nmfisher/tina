@@ -1,0 +1,5 @@
+import 'package:PACKAGE_NAME/component.dart' as plugin;
+import 'package:PACKAGE_NAME/src/generated/catalog_plugin.dart';
+import 'package:PACKAGE_NAME/src/generated/tina_plugin_probe_plugin_component.dart';
+
+void main() => pluginComponentComponent((_) => CatalogPlugin(plugin.prompt));

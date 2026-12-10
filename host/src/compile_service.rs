@@ -677,10 +677,32 @@ impl CompileService {
             std::fs::remove_dir_all(&work)
                 .map_err(|e| CompileFailure { compiler_missing: false, custom_world_required: false, step: "stage", detail: e.to_string() })?;
         }
-        copy_dir(source_dir, &work)
+        copy_dir(source_dir, &work, true)
             .map_err(|e| CompileFailure { compiler_missing: false, custom_world_required: false, step: "stage", detail: e.to_string() })?;
         std::fs::create_dir_all(work.join("lib/src/generated"))
             .map_err(|e| CompileFailure { compiler_missing: false, custom_world_required: false, step: "stage", detail: e.to_string() })?;
+
+        let pubspec_text = std::fs::read_to_string(work.join("pubspec.yaml")).map_err(|e| {
+            CompileFailure { compiler_missing: false,
+                custom_world_required: false,
+                step: "package-config",
+                detail: format!("reading pubspec.yaml: {e}"),
+            }
+        })?;
+        let pubspec = crate::package_config::parse_pubspec(&pubspec_text);
+        let world = selected_world(&work)?;
+        // A dual-target package supplies portable hooks, and its native library
+        // owns session integration. Only compiler glue is generated in scratch.
+        let portable = work.join("lib/component.dart").is_file() && !work.join("wit/plugin.wit").is_file();
+        if portable {
+            let name = pubspec.name.as_deref().filter(|name| !name.is_empty() &&
+                name.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_'))
+                .ok_or_else(|| CompileFailure { compiler_missing: false, custom_world_required: false,
+                    step: "stage", detail: "expected a Dart package name in pubspec.yaml".into() })?;
+            stage_component_entry(&work, world, name).map_err(|e| CompileFailure {
+                compiler_missing: false, custom_world_required: false, step: "stage", detail: e.to_string(),
+            })?;
+        }
 
         // Entry discovery in the STAGED package: bin/main.dart by
         // convention, else the single .dart file in bin/. No
@@ -741,14 +763,6 @@ impl CompileService {
         //    (the resolver executes no plugin code) stays as the fallback
         //    for pubspecs beyond that shape, and for the custom-world path,
         //    whose witgen run needs wasm_tools in the resolution.
-        let pubspec_text = std::fs::read_to_string(work.join("pubspec.yaml")).map_err(|e| {
-            CompileFailure { compiler_missing: false,
-                custom_world_required: false,
-                step: "package-config",
-                detail: format!("reading pubspec.yaml: {e}"),
-            }
-        })?;
-        let pubspec = crate::package_config::parse_pubspec(&pubspec_text);
         let resolution = crate::package_config::plan(&pubspec);
         let pub_get_reason = match (&resolution, force_witgen) {
             (_, true) => Some(
@@ -756,6 +770,9 @@ impl CompileService {
                  resolve"
                     .to_owned(),
             ),
+            // The portable export library can use this package and the standard
+            // runtime. Native dependencies in the same manifest aren't Wasm imports.
+            (_, false) if portable && !pubspec.exotic => None,
             (crate::package_config::Resolution::PubGet { reason }, false) => {
                 Some(reason.clone())
             }
@@ -861,7 +878,6 @@ impl CompileService {
         // pre-generated bindings — witgen and its native bindgen asset
         // leave the runtime path entirely. Anything else is a custom
         // world: refused here, served by `compile-custom` (consent-gated).
-        let world = selected_world(&work)?;
         let source_wit = work.join("wit/plugin.wit");
         let pinned_wit = std::fs::read(&source_wit).map_err(|e| CompileFailure { compiler_missing: false,
             custom_world_required: false,
@@ -908,7 +924,15 @@ impl CompileService {
                         let target = work.join("lib/src/generated").join(
                             path.file_name().expect("binding has a file name"),
                         );
-                        std::fs::copy(&path, &target).map_err(|e| {
+                        let copy = if portable {
+                            // Bindgen emits modern Dart independently of the native
+                            // library's minimum SDK in its pubspec.
+                            std::fs::read_to_string(&path).and_then(|code|
+                                std::fs::write(&target, format!("// @dart = 3.14\n{code}")))
+                        } else {
+                            std::fs::copy(&path, &target).map(|_| ())
+                        };
+                        copy.map_err(|e| {
                             CompileFailure { compiler_missing: false,
                                 custom_world_required: false,
                                 step: "stage-bindings",
@@ -1395,10 +1419,29 @@ pub(crate) fn run_with_timeout(
     Ok(std::process::Output { status, stdout, stderr })
 }
 
-fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
+fn stage_component_entry(work: &Path, world: &str, name: &str) -> std::io::Result<()> {
+    let bin = work.join("bin");
+    std::fs::create_dir_all(&bin)?;
+    let main = if world == INPUT_INSPECTOR_WORLD {
+        include_str!("../toolchain/bindings/input-inspector-component/main.dart.in")
+    } else {
+        include_str!("../toolchain/bindings/plugin-component/main.dart.in")
+    };
+    std::fs::write(bin.join("main.dart"), main.replace("PACKAGE_NAME", name))?;
+    std::fs::write(work.join("lib/src/generated/catalog_plugin.dart"),
+        include_str!("../toolchain/bindings/catalog_plugin.dart.in"))?;
+    std::fs::create_dir_all(work.join("wit"))?;
+    std::fs::write(work.join("wit/plugin.wit"), include_bytes!("../testdata/plugin_probe/plugin.wit"))?;
+    Ok(())
+}
+
+fn copy_dir(from: &Path, to: &Path, package_root: bool) -> std::io::Result<()> {
     std::fs::create_dir_all(to)?;
     for entry in std::fs::read_dir(from)? {
         let entry = entry?;
+        if package_root && matches!(entry.file_name().to_str(), Some(".dart_tool" | "build" | ".git")) {
+            continue;
+        }
         // Symlinks are refused, not followed: a guest package could point
         // one at an arbitrary host path and launder its contents into the
         // build inputs.
@@ -1412,7 +1455,7 @@ fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
         let target = to.join(entry.file_name());
         if entry.file_type()?.is_dir() {
             std::fs::create_dir_all(&target)?;
-            copy_dir(&entry.path(), &target)?;
+            copy_dir(&entry.path(), &target, false)?;
         } else {
             std::fs::copy(entry.path(), &target)?;
         }

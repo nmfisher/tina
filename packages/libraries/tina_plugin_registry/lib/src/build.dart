@@ -50,7 +50,7 @@ typedef PluginCompiler = Future<PluginCompileOutcome> Function(
 /// the caller turns that into a [PluginBuildException] naming the fix.
 String? locateDart({Map<String, String>? environment}) {
   final path = (environment ?? Platform.environment)['PATH'] ?? '';
-  for (final dir in path.split(Platform.pathSeparator)) {
+  for (final dir in path.split(Platform.isWindows ? ';' : ':')) {
     if (dir.isEmpty) continue;
     for (final name in const ['dart', 'dart.exe']) {
       final candidate = File('$dir${Platform.pathSeparator}$name');
@@ -84,7 +84,8 @@ String? locateWasmHome({Map<String, String>? environment}) {
 /// plugin-supplied hook code never executes (that hole is why the host
 /// service exists).
 ///
-/// Requires the plugin-package layout the pipeline understands:
+/// A package with portable hooks in `lib/component.dart` uses the same
+/// component compiler as the bundled release. Explicit WIT programs supply
 /// `pubspec.yaml`, `bin/<entry>.dart`, `wit/plugin.wit` (world
 /// plugin-component by default), and optionally a world name in `wit/world`.
 PluginCompiler trustedWasmCompiler({
@@ -106,11 +107,16 @@ PluginCompiler trustedWasmCompiler({
           'no wasm.dart checkout found — the plugin pipeline needs '
           'pkg/wasm_tools (set TINA_WASM_DART_HOME to the checkout)');
     }
+    if (_hasPortableEntry(source)) {
+      final host = (environment ?? Platform.environment)['TINA_WASM_HOST'];
+      return _compilePortable(source, output, dart, home,
+          host == null || host.isEmpty ? 'tina-wasm-host' : host);
+    }
     final entry = _entryPoint(source);
     if (entry == null) {
       throw PluginBuildException(
           'no plugin entry point in ${source.path}: expected '
-          'bin/<name>.dart (or bin/main.dart)');
+          'lib/component.dart or bin/<name>.dart');
     }
     final wit = File('${source.path}${Platform.pathSeparator}wit'
         '${Platform.pathSeparator}plugin.wit');
@@ -294,6 +300,50 @@ PluginCompiler trustedWasmCompiler({
   };
 }
 
+bool _hasPortableEntry(Directory source) =>
+    File.fromUri(source.uri.resolve('lib/component.dart')).existsSync() &&
+    !File.fromUri(source.uri.resolve('wit/plugin.wit')).existsSync();
+
+Future<PluginCompileOutcome> _compilePortable(Directory source, File output,
+    String dart, String wasmHome, String host) async {
+  final scratch = await Directory.systemTemp.createTemp('tina-component-');
+  try {
+    // Platform.resolvedExecutable also handles SDK launchers such as Flutter's.
+    final probe = File.fromUri(scratch.uri.resolve('sdk.dart'));
+    await probe.writeAsString("import 'dart:io';\n"
+        "void main() => stdout.write(File(Platform.resolvedExecutable).parent.parent.path);");
+    final sdk = await Process.run(dart, [probe.path]);
+    if (sdk.exitCode != 0) {
+      throw PluginBuildException('could not locate the Dart SDK',
+          stderr: sdk.stderr.toString());
+    }
+    final result = File.fromUri(scratch.uri.resolve('result.json'));
+    final run = await Process.run(host, [
+      '--internal-compile',
+      '--dart-sdk', sdk.stdout.toString().trim(),
+      '--wasm-home', wasmHome,
+      '--source', source.absolute.path,
+      '--output', output.absolute.path,
+      '--work-root', scratch.path,
+      '--result', result.path,
+    ]);
+    if (run.exitCode != 0 || !await result.exists()) {
+      throw PluginBuildException('component compiler failed (exit ${run.exitCode})',
+          stderr: run.stderr.toString());
+    }
+    final report = jsonDecode(await result.readAsString()) as Map;
+    if (report['ok'] != true) {
+      throw PluginBuildException("plugin compilation failed at ${report['step']}",
+          stderr: report['detail'].toString());
+    }
+    return PluginCompileOutcome(exitCode: 0, outputBytes: await output.readAsBytes());
+  } on ProcessException catch (error) {
+    throw PluginBuildException('could not run ${error.executable}: ${error.message}');
+  } finally {
+    await scratch.delete(recursive: true);
+  }
+}
+
 Future<void> _copyDir(Directory from, Directory to) async {
   await to.create(recursive: true);
   await for (final entry in from.list()) {
@@ -364,10 +414,10 @@ final class PluginBuildService {
       throw const PluginBuildException(
           'no compiler configured for plugin builds in this composition');
     }
-    if (_entryPoint(source) == null) {
+    if (!_hasPortableEntry(source) && _entryPoint(source) == null) {
       throw PluginBuildException(
           'no plugin entry point in ${source.path}: expected '
-          'bin/<name>.dart (or bin/main.dart)');
+          'lib/component.dart or bin/<name>.dart');
     }
     final staging = Directory.systemTemp.createTempSync('tina-plugin-build-');
     try {

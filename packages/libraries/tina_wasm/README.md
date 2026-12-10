@@ -79,6 +79,21 @@ and `--env` provider credentials. `tool/engine_exit_test.sh` drives one
 full agent turn (provider call, `write` tool call, file edit) against
 both engines and requires PASS on both.
 
+## Plugin source packages
+
+`packages/plugins/tina_system_instruction` and `packages/plugins/tina_grok_guard`
+each ship from one Dart package. Each package owns its pubspec, native plugin
+class, and portable hooks in `lib/component.dart`. The native class calls the
+hooks directly. For a Wasm build the component compiler supplies the WIT
+bindings and entry point in its temporary build directory. These two hook
+libraries use only Dart core and their own package. Packages that provide
+`wit/plugin.wit` use their explicit component entry point in `bin/`. The release script
+and `tina plugin build <package-dir>` both take the original package directory.
+
+The system instruction exports `prompt()`. The guard exports
+`inspectInput(text)` and selects the input-inspection interface in `wit/world`.
+Approval and message delivery belong to the session.
+
 ## Bundled system instruction
 
 `tool/build_wasm_runner.sh` builds `system-instruction.component.wasm` and

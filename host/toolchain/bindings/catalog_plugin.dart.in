@@ -1,0 +1,31 @@
+// Generated component entry points call these default lifecycle operations.
+import 'package:wasm_components/wasm_components.dart' show Borrowed, Result;
+import '../../component.dart' as plugin;
+import 'tina_plugin_probe.dart' as wit;
+
+class CatalogPlugin implements wit.Plugin {
+  const CatalogPlugin([this.prompt]);
+  final String Function()? prompt;
+
+  @override
+  ({String id, String description}) describe() =>
+      (id: plugin.id, description: plugin.description);
+
+  @override
+  Result<String, wit.PluginPluginError> run({
+    required Borrowed<wit.ServiceTypesService> service,
+    required String input,
+  }) => Result.ok(prompt?.call() ?? '');
+
+  @override
+  List<({String name, String description, String inputSchema})> listTools() => const [];
+
+  @override
+  Result<String, wit.PluginPluginError> executeTool({
+    required String name,
+    required String argsJson,
+  }) => const Result.error(wit.PluginPluginError.failed('No tools'));
+
+  @override
+  void releasePlugin() {}
+}

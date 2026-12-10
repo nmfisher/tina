@@ -133,6 +133,18 @@ void main() {
     );
   });
 
+  test('builds a package with portable hooks and no bin entry point', () async {
+    File('${source.path}/lib/component.dart')
+      ..createSync(recursive: true)
+      ..writeAsStringSync("String prompt() => 'Hello';");
+    Directory('${source.path}/bin').deleteSync(recursive: true);
+    final service = PluginBuildService(cache: cache, compiler: succeed([1, 2]));
+
+    final result = await service.build(source, 'my-plugin');
+    expect(File(result.componentPath).readAsBytesSync(), [1, 2]);
+    expect(File('${source.path}/bin/main.dart').existsSync(), isFalse);
+  });
+
   test('a source dir without an entry point is a clean error', () async {
     Directory('${source.path}/bin').deleteSync(recursive: true);
     final service =
