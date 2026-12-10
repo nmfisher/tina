@@ -86,7 +86,7 @@ String? locateWasmHome({Map<String, String>? environment}) {
 ///
 /// Requires the plugin-package layout the pipeline understands:
 /// `pubspec.yaml`, `bin/<entry>.dart`, `wit/plugin.wit` (world
-/// plugin-component) — see host/testdata/wasm_author_slice/plugin.
+/// plugin-component by default), and optionally a world name in `wit/world`.
 PluginCompiler trustedWasmCompiler({
   String? dartExecutable,
   String? wasmHome,
@@ -137,6 +137,13 @@ PluginCompiler trustedWasmCompiler({
       // The guest package builds in its OWN scratch copy: pub get +
       // generated bindings never touch the source dir.
       await _copyDir(source, work);
+      final selection = File.fromUri(work.uri.resolve('wit/world'));
+      final world = selection.existsSync()
+          ? selection.readAsStringSync().trim()
+          : 'plugin-component';
+      if (world != 'plugin-component' && world != 'input-inspector-component') {
+        throw PluginBuildException('Unsupported plugin world "$world"');
+      }
       File('${work.path}${Platform.pathSeparator}pubspec_overrides.yaml')
           .writeAsStringSync('dependency_overrides:\n'
               '  wasm_components:\n'
@@ -173,7 +180,7 @@ PluginCompiler trustedWasmCompiler({
         '--output',
         '${work.path}${Platform.pathSeparator}generated',
         '--world',
-        'plugin-component',
+        world,
       ]);
       final generated =
           Directory('${work.path}${Platform.pathSeparator}generated');

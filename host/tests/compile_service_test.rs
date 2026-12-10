@@ -862,6 +862,35 @@ fn the_committed_bindings_pin_the_current_standard_world() {
     assert!(!manifest.is_empty());
 }
 
+#[test]
+fn inspector_and_legacy_sources_select_their_embedded_bindings() {
+    let root = scratch("inspection-world");
+    let source = plugin_source(&root);
+    let mut config = service_config(&root, std::time::Duration::from_secs(10));
+    config.bindings_dir = None;
+    config.componentize_bin = Some(fake_aot_bundle(&root));
+    let service = CompileService::new(config);
+    let output = root.join("greet.component.wasm");
+    let wit = source.join("wit/plugin.wit");
+    let selection = source.join("wit/world");
+
+    std::fs::write(&wit, include_bytes!("../testdata/wasm_author_slice/plugin/wit/plugin.wit")).unwrap();
+    service.compile(&source, &output).expect("pre-inspection source still compiles");
+    std::fs::write(&selection, "input-inspector-component\n").unwrap();
+    assert!(service.compile(&source, &output).unwrap_err().custom_world_required);
+
+    std::fs::write(&wit, include_bytes!("../testdata/plugin_probe/plugin.wit")).unwrap();
+    service.compile(&source, &output).expect("inspector uses the standard compiler");
+    let log = read_invocations(&root);
+    assert!(log.contains("tina_plugin_probe_plugin_component.json"), "{log}");
+    assert!(log.contains("tina_plugin_probe_input_inspector_component.json"), "{log}");
+    assert!(!log.contains("wasm_tools witgen"), "{log}");
+
+    std::fs::write(selection, "typo").unwrap();
+    assert_eq!(service.compile(&source, &output).unwrap_err().step, "stage-bindings");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 /// The containment check fails CLOSED: a path that cannot be
 /// canonicalized is not provably inside the root, and a `..`-laden path
 /// must never slip the lexical starts_with check via a raw-path fallback

@@ -6,15 +6,12 @@ compile).
 
 ## Pinned snapshot
 
-- Source WIT: `host/testdata/plugin_probe/plugin.wit`
-  (package `tina:plugin-probe@0.1.0`, world `plugin-component` — the
-  same file `testdata/wasm_author_slice/plugin/wit/plugin.wit` copies).
-  This is the world the host's admission validator admits; when it
-  evolves (session.wit work), regenerate and re-pin.
-- Pin: `world.sha256` = sha256 of the source WIT file. The compile
-  service byte-compares the plugin source's `wit/plugin.wit` against
-  this pin; a match uses these bindings, a mismatch routes to the
-  consent-gated custom-world fallback (`compile-custom`).
+- Both worlds are defined in `host/testdata/plugin_probe/plugin.wit`, in
+  package `tina:plugin-probe@0.1.0`.
+- `world.sha256` pins the shared WIT. The compiler also accepts the previous
+  WIT for the lifecycle world. The authoring fixture in
+  `host/testdata/wasm_author_slice/plugin/wit/plugin.wit` exercises that
+  compatibility. Other source hashes use the custom-world fallback.
 - The ABI json is also the in-process componentizer's input
   (`host/src/componentize.rs` reads the world, the imports/exports and
   their canonical options from it), so regenerating the bindings is
@@ -35,12 +32,21 @@ dart --packages=.dart_tool/package_config.json run \
   pkg/wasm_tools/bin/wasm_tools.dart witgen \
   --input <tina>/host/testdata/plugin_probe/plugin.wit \
   --output /tmp/bindgen-std --world plugin-component
-cp /tmp/bindgen-std/tina_plugin_probe*.dart \
-   /tmp/bindgen-std/tina_plugin_probe_plugin_component.json \
-   <tina>/host/toolchain/bindings/plugin-component/
+cp /tmp/bindgen-std/tina_plugin_probe* \
+   <tina>/host/toolchain/bindings/plugin-component/generated/
+dart --packages=.dart_tool/package_config.json run \
+  pkg/wasm_tools/bin/wasm_tools.dart witgen \
+  --input <tina>/host/testdata/plugin_probe/plugin.wit \
+  --output /tmp/bindgen-inspector --world input-inspector-component
+cp /tmp/bindgen-inspector/tina_plugin_probe_input_inspector_component.* \
+   <tina>/host/toolchain/bindings/input-inspector-component/generated/
 sha256sum <tina>/host/testdata/plugin_probe/plugin.wit \
   | cut -d' ' -f1 > <tina>/host/toolchain/bindings/plugin-component/world.sha256
 ```
+
+Both worlds share the package interface bindings and the WIT pin. The
+`wit/world` file in the plugin source selects the inspector world. Omitting
+the file selects the default lifecycle world.
 
 A unit test pins `world.sha256` against the source WIT — changing the
 WIT without regenerating fails the suite.

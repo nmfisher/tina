@@ -140,8 +140,12 @@ if [[ "$precompiled" == yes ]]; then
 }
 EOF
 fi
+world=plugin-component
+if [[ -f wit/world ]]; then
+  world=$(<wit/world)
+fi
 step "witgen" dart --packages=.dart_tool/package_config.json run "$tool" \
-  witgen --input wit/plugin.wit --output generated --world plugin-component
+  witgen --input wit/plugin.wit --output generated --world "$world"
 cp generated/*.dart lib/src/generated/
 step "compile" dart --packages=.dart_tool/package_config.json run "$tool" \
   compile --output "$work/plugin.component.wasm" --hooks-include-dev-dependencies \

@@ -80,6 +80,18 @@ world plugin-component {
   export plugin;
 }
 
+/// The host may send a turn's text to a configured input inspector.
+interface input-inspection {
+  /// None proceeds. Some requests one confirmation through the session's approval channel.
+  on-input: func(text: string) -> option<string>;
+}
+
+/// Plugins opt into this world when they implement input inspection.
+world input-inspector-component {
+  include plugin-component;
+  export input-inspection;
+}
+
 /// Resource owner used by the guest-to-guest round-trip probe.
 interface token-owner {
   resource token {

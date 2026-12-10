@@ -91,10 +91,17 @@ the same first prompt section as the native plugin.
 ## Bundled input guard
 
 The catalog calls `tina/grok-guard` before sending each input to the provider.
-Its optional Wasm export `on-input(text) -> option<string>` returns a question
+Its `input-inspection.on-input(text) -> option<string>` export returns a question
 for a case-insensitive match on “grok”. Tina delivers that question through the
 selected approval channel. A denial, cancellation, or component failure stops
-the turn before a provider request. Only the bundled guard receives input text.
+the turn before a provider request. A headless client can answer over the pipes
+protocol. Only the catalog-selected guard receives input text.
+
+Plugin authors use the shared [plugin WIT](../../../host/testdata/plugin_probe/plugin.wit).
+The default `plugin-component` world exports the lifecycle interface.
+To also export `input-inspection`, place `input-inspector-component` in
+`wit/world` beside `wit/plugin.wit`. The host ships bindings for both worlds.
+Implementing the interface alone does not grant access to messages.
 
 ## Opt-in Wasm prompt plugin
 

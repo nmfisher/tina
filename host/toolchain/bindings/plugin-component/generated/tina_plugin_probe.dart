@@ -82,6 +82,12 @@ abstract interface class Plugin {
   });
 }
 
+/// The host may send a turn's text to a configured input inspector.
+abstract interface class InputInspection {
+  /// None proceeds. Some requests one confirmation through the session's approval channel.
+  i0.Option<String> onInput({required String text});
+}
+
 final class TokenOwnerToken {}
 
 /// Resource owner used by the guest-to-guest round-trip probe.

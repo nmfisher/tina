@@ -175,12 +175,43 @@
         }
       },
       {
-        "name": "token-source",
-        "imports": {},
+        "name": "input-inspector-component",
+        "imports": {
+          "interface-0": {
+            "interface": {
+              "id": 0
+            }
+          },
+          "interface-2": {
+            "interface": {
+              "id": 2
+            }
+          }
+        },
         "exports": {
           "interface-4": {
             "interface": {
               "id": 4
+            }
+          },
+          "interface-3": {
+            "interface": {
+              "id": 3
+            }
+          }
+        },
+        "package": 0,
+        "docs": {
+          "contents": "Plugins opt into this world when they implement input inspection."
+        }
+      },
+      {
+        "name": "token-source",
+        "imports": {},
+        "exports": {
+          "interface-5": {
+            "interface": {
+              "id": 5
             }
           }
         },
@@ -189,16 +220,16 @@
       {
         "name": "token-relay-component",
         "imports": {
-          "interface-4": {
+          "interface-5": {
             "interface": {
-              "id": 4
+              "id": 5
             }
           }
         },
         "exports": {
-          "interface-5": {
+          "interface-6": {
             "interface": {
-              "id": 5
+              "id": 6
             }
           }
         },
@@ -227,7 +258,7 @@
             "name": "create",
             "kind": "freestanding",
             "params": [],
-            "result": 17
+            "result": 18
           }
         },
         "docs": {
@@ -327,15 +358,39 @@
         "package": 0
       },
       {
+        "name": "input-inspection",
+        "types": {},
+        "functions": {
+          "on-input": {
+            "name": "on-input",
+            "kind": "freestanding",
+            "params": [
+              {
+                "name": "text",
+                "type": "string"
+              }
+            ],
+            "result": 14,
+            "docs": {
+              "contents": "None proceeds. Some requests one confirmation through the session's approval channel."
+            }
+          }
+        },
+        "docs": {
+          "contents": "The host may send a turn's text to a configured input inspector."
+        },
+        "package": 0
+      },
+      {
         "name": "token-owner",
         "types": {
-          "token": 14
+          "token": 15
         },
         "functions": {
           "[constructor]token": {
             "name": "[constructor]token",
             "kind": {
-              "constructor": 14
+              "constructor": 15
             },
             "params": [
               {
@@ -343,7 +398,7 @@
                 "type": "u32"
               }
             ],
-            "result": 18
+            "result": 19
           },
           "inspect": {
             "name": "inspect",
@@ -351,7 +406,7 @@
             "params": [
               {
                 "name": "value",
-                "type": 15
+                "type": 16
               }
             ],
             "result": "u32"
@@ -365,7 +420,7 @@
       {
         "name": "token-relay",
         "types": {
-          "token": 16
+          "token": 17
         },
         "functions": {
           "relay": {
@@ -374,10 +429,10 @@
             "params": [
               {
                 "name": "value",
-                "type": 19
+                "type": 20
               }
             ],
-            "result": 19
+            "result": 20
           }
         },
         "docs": {
@@ -567,17 +622,24 @@
         "owner": null
       },
       {
+        "name": null,
+        "kind": {
+          "option": "string"
+        },
+        "owner": null
+      },
+      {
         "name": "token",
         "kind": "resource",
         "owner": {
-          "interface": 4
+          "interface": 5
         }
       },
       {
         "name": null,
         "kind": {
           "handle": {
-            "borrow": 14
+            "borrow": 15
           }
         },
         "owner": null
@@ -585,10 +647,10 @@
       {
         "name": "token",
         "kind": {
-          "type": 14
+          "type": 15
         },
         "owner": {
-          "interface": 5
+          "interface": 6
         }
       },
       {
@@ -604,7 +666,7 @@
         "name": null,
         "kind": {
           "handle": {
-            "own": 14
+            "own": 15
           }
         },
         "owner": null
@@ -613,7 +675,7 @@
         "name": null,
         "kind": {
           "handle": {
-            "own": 16
+            "own": 17
           }
         },
         "owner": null
@@ -627,14 +689,16 @@
           "service-factory": 1,
           "engine-service": 2,
           "plugin": 3,
-          "token-owner": 4,
-          "token-relay": 5
+          "input-inspection": 4,
+          "token-owner": 5,
+          "token-relay": 6
         },
         "worlds": {
           "engine": 0,
           "plugin-component": 1,
-          "token-source": 2,
-          "token-relay-component": 3
+          "input-inspector-component": 2,
+          "token-source": 3,
+          "token-relay-component": 4
         }
       }
     ]

@@ -34,6 +34,7 @@ const ABI_VERSION: u32 = EMBEDDER_ABI_VERSION;
 const SERVICE_TYPES: &str = "tina:plugin-probe/service-types@0.1.0";
 const ENGINE_SERVICE: &str = "tina:plugin-probe/engine-service@0.1.0";
 const PLUGIN_INTERFACE: &str = PLUGIN_WORLD_VERSION;
+const INPUT_INSPECTION: &str = "tina:plugin-probe/input-inspection@0.1.0";
 
 static NEXT_LOADER_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -602,8 +603,10 @@ impl PluginBoundary {
         let run_index = instance
             .get_export_index(&mut store, Some(&export), "run")
             .ok_or_else(|| wasmtime::Error::msg("missing run export"))?;
+        // Older bundled guards exported on-input on the lifecycle interface.
+        let inspection = component.get_export_index(None, INPUT_INSPECTION);
         let on_input = instance
-            .get_export_index(&mut store, Some(&export), "on-input")
+            .get_export_index(&mut store, Some(inspection.as_ref().unwrap_or(&export)), "on-input")
             .and_then(|index| instance.get_func(&mut store, &index));
         let release_index = instance.get_export_index(&mut store, Some(&export), "release-plugin");
         let list_tools_index =
@@ -1179,20 +1182,16 @@ fn validate_probe_component(
 
     let exports: Vec<_> = ty.exports(engine).collect();
     validate_export_names(&exports.iter().map(|(name, _)| *name).collect::<Vec<_>>())?;
-    let mut plugin_members = interface_members(engine, &exports[0].1)?;
-    // The optional members (additive evolution): `release-plugin` and the
-    // tool-provision pair. Legacy artifacts do not export them (unload
-    // with a warning / provide no tools); newer artifacts must expose the
-    // exact shapes validated below.
-    if let Some(member) = plugin_members.remove("on-input") {
-        let hook = require_func(&member, "plugin.on-input")?;
-        wasmtime::ensure!(
-            !hook.async_()
-                && hook.params().eq([("text", Type::String)])
-                && matches!(hook.results().collect::<Vec<_>>().as_slice(),
-                    [Type::Option(option)] if option.ty() == Type::String),
-            "plugin.on-input must be func(text: string) -> option<string>"
-        );
+    let (_, plugin) = exports.iter().find(|(name, _)| *name == PLUGIN_INTERFACE).unwrap();
+    let mut plugin_members = interface_members(engine, plugin)?;
+    let legacy_hook = plugin_members.remove("on-input");
+    if let Some((_, inspector)) = exports.iter().find(|(name, _)| *name == INPUT_INSPECTION) {
+        wasmtime::ensure!(legacy_hook.is_none(), "ambiguous on-input exports");
+        let members = interface_members(engine, inspector)?;
+        exact_names(&members, &["on-input"], INPUT_INSPECTION)?;
+        validate_input_hook(&members["on-input"])?;
+    } else if let Some(member) = legacy_hook {
+        validate_input_hook(&member)?;
     }
     let release_member = plugin_members.remove("release-plugin");
     let list_tools_member = plugin_members.remove("list-tools");
@@ -1297,7 +1296,7 @@ fn allowed_names(
 
 fn validate_export_names(names: &[&str]) -> Result<()> {
     wasmtime::ensure!(
-        names.len() == 1 && names[0] == PLUGIN_INTERFACE,
+        matches!(names, [PLUGIN_INTERFACE] | [PLUGIN_INTERFACE, INPUT_INSPECTION] | [INPUT_INSPECTION, PLUGIN_INTERFACE]),
         "unsupported plugin export set or world version"
     );
     Ok(())
@@ -1308,6 +1307,17 @@ fn require_func(item: &ComponentItem, name: &str) -> Result<ComponentFunc> {
         ComponentItem::ComponentFunc(func) => Ok(func.clone()),
         _ => wasmtime::bail!("{name} must be a function"),
     }
+}
+
+fn validate_input_hook(member: &ComponentItem) -> Result<()> {
+    let hook = require_func(member, "on-input")?;
+    wasmtime::ensure!(
+        !hook.async_() && hook.params().eq([("text", Type::String)])
+            && matches!(hook.results().collect::<Vec<_>>().as_slice(),
+                [Type::Option(option)] if option.ty() == Type::String),
+        "on-input must be func(text: string) -> option<string>"
+    );
+    Ok(())
 }
 
 fn validate_call_signature(

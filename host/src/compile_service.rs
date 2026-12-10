@@ -74,9 +74,30 @@ pub const EMBEDDER_ABI_SECTION: &[u8] = b"tina.embedder-abi";
 /// The stamp payload version the loader accepts.
 pub const EMBEDDER_ABI_VERSION: u32 = 1;
 
-/// The witgen world every compile targets — the standard world's name,
-/// and the name the consented custom-world path generates under as well.
+/// The default plugin world when the source omits wit/world.
 pub const STANDARD_WORLD: &str = "plugin-component";
+const INPUT_INSPECTOR_WORLD: &str = "input-inspector-component";
+// The previous standard source has the same lifecycle interface and no inspector world.
+const LEGACY_STANDARD_WIT_HASH: &str = "f647edb21333ce9c5ccc9373ef88bd07a6dbce4c1ec86702187d0cc7a2676231";
+const STANDARD_WIT_HASH: &str = include_str!("../toolchain/bindings/plugin-component/world.sha256");
+
+fn selected_world(work: &Path) -> Result<&'static str, CompileFailure> {
+    match std::fs::read_to_string(work.join("wit/world")) {
+        Ok(name) => match name.trim() {
+            STANDARD_WORLD => Ok(STANDARD_WORLD),
+            INPUT_INSPECTOR_WORLD => Ok(INPUT_INSPECTOR_WORLD),
+            other => Err(format!("unsupported plugin world {other:?}")),
+        },
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(STANDARD_WORLD),
+        Err(error) => Err(format!("reading wit/world: {error}")),
+    }
+    .map_err(|detail| CompileFailure {
+        step: "stage-bindings",
+        detail,
+        custom_world_required: false,
+        compiler_missing: false,
+    })
+}
 
 /// The SDK's precompiled `wasm_standalone` platform summary, relative to
 /// the SDK root. dart2wasm 3.14 accepts `--platform <dill> --standalone`
@@ -347,11 +368,13 @@ impl std::fmt::Display for CompileFailure {
 /// CARGO_MANIFEST_DIR path must not leak into shipped binaries, and user
 /// machines have no repo checkout. Materialized into the work root at
 /// compile time when no config bindings_dir overrides them.
+const PACKAGE_BINDINGS: (&str, &[u8]) = (
+    "generated/tina_plugin_probe.dart",
+    include_bytes!("../toolchain/bindings/plugin-component/generated/tina_plugin_probe.dart"),
+);
+
 const EMBEDDED_BINDINGS: &[(&str, &[u8])] = &[
-    (
-        "generated/tina_plugin_probe.dart",
-        include_bytes!("../toolchain/bindings/plugin-component/generated/tina_plugin_probe.dart"),
-    ),
+    PACKAGE_BINDINGS,
     (
         "generated/tina_plugin_probe_plugin_component.dart",
         include_bytes!("../toolchain/bindings/plugin-component/generated/tina_plugin_probe_plugin_component.dart"),
@@ -366,11 +389,25 @@ const EMBEDDED_BINDINGS: &[(&str, &[u8])] = &[
     ),
 ];
 
+const INPUT_INSPECTOR_BINDINGS: &[(&str, &[u8])] = &[
+    PACKAGE_BINDINGS,
+    ("generated/tina_plugin_probe_input_inspector_component.dart",
+     include_bytes!("../toolchain/bindings/input-inspector-component/generated/tina_plugin_probe_input_inspector_component.dart")),
+    ("generated/tina_plugin_probe_input_inspector_component.json",
+     include_bytes!("../toolchain/bindings/input-inspector-component/generated/tina_plugin_probe_input_inspector_component.json")),
+    ("world.sha256", STANDARD_WIT_HASH.as_bytes()),
+];
+
 /// Materializes the embedded bindings under [root] (idempotent) and
 /// returns the bindings directory they land in.
-fn materialize_embedded_bindings(root: &Path) -> Result<PathBuf, String> {
-    let dir = root.join("embedded-bindings");
-    for (relative, bytes) in EMBEDDED_BINDINGS {
+fn materialize_embedded_bindings(root: &Path, world: &str) -> Result<PathBuf, String> {
+    let dir = root.join("embedded-bindings").join(world);
+    let files = if world == INPUT_INSPECTOR_WORLD {
+        INPUT_INSPECTOR_BINDINGS
+    } else {
+        EMBEDDED_BINDINGS
+    };
+    for (relative, bytes) in files {
         let target = dir.join(relative);
         if matches!(std::fs::read(&target), Ok(existing) if existing == *bytes) {
             continue;
@@ -824,34 +861,31 @@ impl CompileService {
         // pre-generated bindings — witgen and its native bindgen asset
         // leave the runtime path entirely. Anything else is a custom
         // world: refused here, served by `compile-custom` (consent-gated).
+        let world = selected_world(&work)?;
         let source_wit = work.join("wit/plugin.wit");
         let pinned_wit = std::fs::read(&source_wit).map_err(|e| CompileFailure { compiler_missing: false,
             custom_world_required: false,
             step: "stage",
             detail: format!("reading wit/plugin.wit: {e}"),
         })?;
-        let bindings_dir: Option<PathBuf> = match &self.config.bindings_dir {
-            Some(dir) => Some(dir.clone()),
-            None => materialize_embedded_bindings(&self.config.work_root)
-                .map_err(|e| CompileFailure { compiler_missing: false,
-                    custom_world_required: false,
-                    step: "stage-bindings",
-                    detail: e,
-                })
-                .ok(),
-        };
         let bindings = if force_witgen {
             None
         } else {
-            bindings_dir.as_ref().and_then(|dir| {
-                let pin = std::fs::read(dir.join("world.sha256")).ok()?;
-                let pin = String::from_utf8(pin).ok()?;
-                let pin = pin.trim().to_owned();
-                let digest = Sha256::digest(&pinned_wit);
-                let hash: String =
-                    digest.iter().map(|byte| format!("{byte:02x}")).collect();
-                (pin == hash).then_some(dir.clone())
-            })
+            let bindings_dir = match &self.config.bindings_dir {
+                Some(dir) => dir.clone(),
+                None => materialize_embedded_bindings(&self.config.work_root, world)
+                    .map_err(|detail| CompileFailure {
+                        compiler_missing: false,
+                        custom_world_required: false,
+                        step: "stage-bindings",
+                        detail,
+                    })?,
+            };
+            let hash = hex(&Sha256::digest(&pinned_wit));
+            let pin = std::fs::read_to_string(bindings_dir.join("world.sha256")).unwrap_or_default();
+            let compatible = world == STANDARD_WORLD && hash == LEGACY_STANDARD_WIT_HASH
+                && pin.trim() == STANDARD_WIT_HASH.trim();
+            (pin.trim() == hash || compatible).then_some(bindings_dir)
         };
         let abi_json = match bindings {
             Some(dir) => {
@@ -887,7 +921,8 @@ impl CompileService {
                     "tina-wasm-host: plugin compile: standard world, \
                      pre-generated bindings"
                 );
-                dir.join("generated/tina_plugin_probe_plugin_component.json")
+                let filename = format!("tina_plugin_probe_{}.json", world.replace('-', "_"));
+                dir.join("generated").join(filename)
             }
             None if !force_witgen => {
                 // A custom world on the STANDARD path: never a permission
@@ -970,7 +1005,7 @@ impl CompileService {
                     "--output".into(),
                     work.join("generated").to_string_lossy().into_owned(),
                     "--world".into(),
-                    "plugin-component".into(),
+                    world.into(),
                 ], &work))?;
                 for file in std::fs::read_dir(work.join("generated"))
                     .map_err(|e| CompileFailure { compiler_missing: false,
@@ -1048,7 +1083,7 @@ impl CompileService {
                 })?;
             let step_started_componentize = Instant::now();
             return self.finish_componentize(
-                started, steps, step_started_componentize, &work, &abi_json, &core_module, output);
+                started, steps, step_started_componentize, &work, world, &abi_json, &core_module, output);
         }
         // The SDK libraries: the precompiled platform summary when the
         // SDK ships one, else compiled from the libraries spec.
@@ -1098,6 +1133,7 @@ impl CompileService {
             steps,
             step_started_componentize,
             &work,
+            world,
             &abi_json,
             &core_module,
             output,
@@ -1115,6 +1151,7 @@ impl CompileService {
         steps: std::cell::RefCell<Vec<String>>,
         step_started_componentize: Instant,
         work: &Path,
+        world: &str,
         abi_json: &Path,
         core_module: &Path,
         output: &Path,
@@ -1192,7 +1229,7 @@ impl CompileService {
                         core_module: &core_bytes,
                         abi_json: &abi_bytes,
                         runtime_helpers: &helpers,
-                        world: STANDARD_WORLD,
+                        world,
                     },
                 )
                 .map_err(|detail| CompileFailure {

@@ -17,32 +17,21 @@ sdk=$("$dart" "$scratch/sdk.dart")
 build_plugin() {
   name=$1
   shared_source=$2
-  wit=$3
-  shift 3
   src="$scratch/$name"
   mkdir -p "$src/bin" "$src/lib" "$src/wit"
   cp "$ROOT/host/plugins/$name/bin/main.dart" "$src/bin/"
   cp "$ROOT/host/plugins/$name/pubspec.yaml" "$src/"
   cp "$shared_source" "$src/lib/"
-  cp "$wit" "$src/wit/plugin.wit"
+  cp "$ROOT/host/testdata/plugin_probe/plugin.wit" "$src/wit/plugin.wit"
+  if [ -f "$ROOT/host/plugins/$name/wit/world" ]; then
+    cp "$ROOT/host/plugins/$name/wit/world" "$src/wit/world"
+  fi
   filename=$(printf '%s' "$name" | tr '_' '-')
   "$runner" --internal-compile --dart-sdk "$sdk" --wasm-home "$wasm_home" \
     --source "$src" --output "$output_dir/$filename.component.wasm" \
-    --result "$scratch/result.json" --work-root "$scratch/work" "$@"
+    --result "$scratch/result.json" --work-root "$scratch/work"
   jq -e '.ok' "$scratch/result.json" >/dev/null || { cat "$scratch/result.json" >&2; exit 1; }
 }
 
-build_plugin system_instruction \
-  "$ROOT/packages/plugins/tina_system_instruction/lib/instruction_text.dart" \
-  "$ROOT/host/testdata/plugin_probe/plugin.wit"
-
-# The input-hook world adds one optional export. The standard world and its
-# embedded bindings stay usable by previously authored plugins.
-wit="$ROOT/host/plugins/grok_guard/wit/plugin.wit"
-bindings="$scratch/input-bindings"
-mkdir -p "$bindings"
-(cd "$ROOT/packages/libraries/tina_wasm" && "$dart" run wasm_tools witgen \
-  -i "$wit" -w plugin-component -o "$bindings/generated")
-shasum -a 256 "$wit" | cut -d' ' -f1 > "$bindings/world.sha256"
-build_plugin grok_guard "$ROOT/packages/plugins/tina_grok_guard/lib/input_policy.dart" \
-  "$wit" --bindings-dir "$bindings"
+build_plugin system_instruction "$ROOT/packages/plugins/tina_system_instruction/lib/instruction_text.dart"
+build_plugin grok_guard "$ROOT/packages/plugins/tina_grok_guard/lib/input_policy.dart"
