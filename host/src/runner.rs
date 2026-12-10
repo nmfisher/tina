@@ -1228,6 +1228,27 @@ pub fn build_linker(
         }
         {
             let admin = plugin_admin.clone();
+            registry_linker.func_new_concurrent("on-input", move |_accessor, _ty, params, results| {
+                let admin = admin.clone();
+                Box::pin(async move {
+                    let [Val::String(id), Val::String(text)] = params else {
+                        wasmtime::bail!("unexpected registry.on-input arguments");
+                    };
+                    let (id, text) = (id.clone(), text.clone());
+                    let outcome = tokio::task::spawn_blocking(move || admin.on_input(&id, text))
+                        .await.map_err(plugin_admin_join_failure).and_then(|result| result);
+                    results[0] = match outcome {
+                        Ok(question) => Val::Result(Ok(Some(Box::new(Val::Option(
+                            question.map(|text| Box::new(Val::String(text))),
+                        ))))),
+                        Err(error) => registry_error_val(error),
+                    };
+                    Ok(())
+                })
+            })?;
+        }
+        {
+            let admin = plugin_admin.clone();
             registry_linker.func_new_concurrent(
                 "prompt",
                 move |_accessor, _ty, params, results| {

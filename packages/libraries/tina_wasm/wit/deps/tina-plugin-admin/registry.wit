@@ -118,6 +118,10 @@ interface registry {
     model: string,
   ) -> result<string, error>;
 
+  /// Run a catalog-selected input hook before the engine records a message
+  /// for the model. None proceeds; some asks for a one-turn confirmation.
+  on-input: async func(id: string, text: string) -> result<option<string>, error>;
+
   /// Local-trust consent, hash-keyed (plugin-registry design §9): consent
   /// is asked once per artifact hash and remembered durably by the host.
   consented: func(artifact-hash: string) -> bool;

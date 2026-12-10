@@ -81,11 +81,20 @@ both engines and requires PASS on both.
 
 ## Bundled system instruction
 
-`tool/build_wasm_runner.sh` builds `system-instruction.component.wasm` alongside
-`tina-wasm-host`. Keep both files together when copying the runner. The default
+`tool/build_wasm_runner.sh` builds `system-instruction.component.wasm` and
+`grok-guard.component.wasm` alongside `tina-wasm-host`. Copy all three files
+when moving the runner. The default
 `tina/system-instruction` catalog entry opens the component on its first prompt
 and reuses the instance on subsequent turns. It runs with no grants and supplies
 the same first prompt section as the native plugin.
+
+## Bundled input guard
+
+The catalog calls `tina/grok-guard` before sending each input to the provider.
+Its optional Wasm export `on-input(text) -> option<string>` returns a question
+for a case-insensitive match on “grok”. Tina delivers that question through the
+selected approval channel. A denial, cancellation, or component failure stops
+the turn before a provider request. Only the bundled guard receives input text.
 
 ## Opt-in Wasm prompt plugin
 

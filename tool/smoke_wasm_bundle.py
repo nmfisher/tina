@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 from queue import Empty, Queue
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -40,6 +41,7 @@ class ModelStub(BaseHTTPRequestHandler):
             chunk = {'choices': [{'delta': {'content': 'Catalog provider replied'}, 'finish_reason': 'stop'}]}
             self.wfile.write(f'data: {json.dumps(chunk)}\n\ndata: [DONE]\n\n'.encode())
             return
+        self.server.anthropic_requests.put(request['messages'])
         content = request['messages'][-1]['content']
         prompt = content if isinstance(content, str) else ''.join(
             block['text'] for block in content if block['type'] == 'text')
@@ -75,13 +77,19 @@ class ModelStub(BaseHTTPRequestHandler):
             self.wfile.write(f"event: {event['type']}\ndata: {json.dumps(event)}\n\n".encode())
 
 
-def check_engine(host, workspace, config, store, env):
+def check_engine(host, workspace, config, store, env, requests):
     plugin = Path(__file__).resolve().parents[1] / 'fixtures/tina_prompt_plugin.component.wasm'
+    # Exercise a missing guard in a private bundle, then restore it for the
+    # same running process. The original release archive remains intact.
+    bundle = workspace.parent / 'guard-bundle'
+    bundle.mkdir()
+    runner = shutil.copy2(host, bundle)
+    shutil.copy2(host.with_name('system-instruction.component.wasm'), bundle)
     target = workspace / 'note.txt'
     original = 'original content longer than the replacement\n'
     target.write_text(original, encoding='utf-8')
     with tempfile.TemporaryFile(mode='w+', encoding='utf-8') as stderr, subprocess.Popen(
-        [str(host), '--headless', f'--config-file={config}', f'--store-file={store}',
+        [str(runner), '--headless', f'--config-file={config}', f'--store-file={store}',
          f'--plugin-component={plugin}',
          '--plugin-grant=session.read-context'],
         cwd=workspace, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -113,10 +121,10 @@ def check_engine(host, workspace, config, store, env):
                 if predicate(event):
                     return event
 
-        def completed(id):
+        def completed(id, state='completed'):
             receipt = expect(lambda e: e['type'] == 'receipt' and e['id'] == id
                              and e['state'] in ('completed', 'failed', 'cancelled'))
-            assert receipt['state'] == 'completed', receipt
+            assert receipt['state'] == state, receipt
 
         def blocks(event):
             content = event.get('entry', {}).get('message', {}).get('content')
@@ -124,6 +132,41 @@ def check_engine(host, workspace, config, store, env):
 
         try:
             ready = expect(lambda e: e['type'] == 'ready')
+            send(op='submit', id='missing-guard', line='First input before repair')
+            completed('missing-guard', 'cancelled')
+            assert requests.empty(), 'a missing configured guard allowed a provider call'
+            shutil.copy2(host.with_name('grok-guard.component.wasm'), bundle)
+            print('PASS missing guard blocks the turn', flush=True)
+
+            accepted = 'Please explain Grokking, exactly as written.'
+            blocked = ['GROK denied input', 'Grok cancelled input']
+            for decision, text in [('deny', blocked[0]), ('cancel', blocked[1]), ('allow', accepted)]:
+                send(op='submit', id=decision, line=text)
+                running = expect(lambda e: e['type'] == 'receipt' and e['id'] == decision
+                                 and e['state'] == 'running')
+                ticket = expect(lambda e: e['type'] == 'approval' or
+                                (e['type'] == 'receipt' and e['state'] != 'running'))
+                assert ticket['type'] == 'approval' and ticket['kind'] == 'confirmation', ticket
+                assert ticket['operation'] == 'Send message?' and requests.empty(), ticket
+                if decision == 'cancel':
+                    send(op='cancel', work=running['workId'])
+                    completed(decision, 'cancelled')
+                    send(op='approve', id=ticket['id'], decision='allow')
+                    stale = expect(lambda e: e['type'] == 'approval-result' and e['id'] == ticket['id'])
+                    assert stale['accepted'] is False, stale
+                else:
+                    send(op='approve', id=ticket['id'], decision=decision)
+                    completed(decision, 'completed' if decision == 'allow' else 'cancelled')
+                if decision != 'allow':
+                    assert requests.empty(), 'blocked input reached the provider'
+
+            messages = requests.get_nowait()
+            content = messages[-1]['content']
+            submitted = content if isinstance(content, str) else ''.join(b['text'] for b in content)
+            assert submitted == accepted and requests.empty(), messages
+            assert all(text not in json.dumps(messages) for text in blocked), messages
+            print('PASS input guard allows the original once and excludes denied and cancelled input', flush=True)
+
             send(op='submit', id='write', line='Wasm bundle round trip')
             approval = expect(lambda e: e['type'] == 'approval'
                               or (e['type'] == 'receipt'
@@ -251,12 +294,13 @@ def main():
         env = {'PATH': os.defpath, 'HOME': str(home), 'TERM': 'xterm-256color',
                'LANG': 'en_US.UTF-8'}
         server.system_prompts = Queue()
+        server.anthropic_requests = Queue()
         worker = threading.Thread(target=server.serve_forever, daemon=True)
         worker.start()
         try:
             check_provider_discovery(args.host.resolve(), workspace, env, server.server_port)
             check_prompt_sections(server.system_prompts, attached=False)
-            session = check_engine(args.host.resolve(), workspace, config, store, env)
+            session = check_engine(args.host.resolve(), workspace, config, store, env, server.anthropic_requests)
             check_prompt_sections(server.system_prompts, attached=True)
             check_resume(args.cli.resolve(), args.host.resolve(), workspace, config, env, session)
         finally:

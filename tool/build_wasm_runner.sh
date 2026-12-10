@@ -236,12 +236,12 @@ grep -E '(cargo:warning=)?precompiled .* -> .* bytes' "$RUNNER_OUT/build.log"
 
 cp "$BIN" "$RUNNER_OUT/tina-wasm-host"
 
-sh "$ROOT/tool/build_system_instruction.sh" "$BIN" "$DART" "$WASM_DART" \
-  "$RUNNER_OUT/system-instruction.component.wasm"
+sh "$ROOT/tool/build_bundled_plugins.sh" "$BIN" "$DART" "$WASM_DART" \
+  "$RUNNER_OUT"
 cleanup; trap - EXIT
 
 echo "=== artifact"
-ls -lh "$RUNNER_OUT/tina-wasm-host" "$RUNNER_OUT/system-instruction.component.wasm" "$ENGINE_WASM" "$TUI_WASM"
+ls -lh "$RUNNER_OUT/tina-wasm-host" "$RUNNER_OUT/system-instruction.component.wasm" "$RUNNER_OUT/grok-guard.component.wasm" "$ENGINE_WASM" "$TUI_WASM"
 
 if [ "$SKIP_SMOKE" = 1 ]; then
   echo "smoke skipped (--skip-smoke)"

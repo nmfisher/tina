@@ -93,7 +93,7 @@ serve() { ( cd "$WORK/release" && exec python3 -m http.server "$PORT" --bind 127
 
 install() {
   mkdir -p "$WORK/pkg/wasm-host"
-  cp "$REL/tina-wasm-host" "$REL/system-instruction.component.wasm" "$WORK/pkg/wasm-host/"
+  cp "$REL/tina-wasm-host" "$REL/system-instruction.component.wasm" "$REL/grok-guard.component.wasm" "$WORK/pkg/wasm-host/"
   tar -czf "$REL/tina-wasm-host-$TAG-linux-x64.tar.gz" -C "$WORK/pkg" wasm-host
   ( cd "$REL" && sha256sum -- *.tar.gz libtina_dart_compiler-*.gz > sha256sums.txt )
   sed "s#https://github.com/\$REPO/releases/download/\$VERSION#http://127.0.0.1:$PORT/\$VERSION#" \
@@ -108,7 +108,7 @@ verify() {
   ( cd "$REL" && python3 "$REPO/tool/ci/verify_wasm_compiler.py" --host "$REL/tina-wasm-host" \
       --tag "$TAG" --target linux-x64 --fixture "$fixture" )
   rm -rf "$WORK/consent"; mkdir -p "$WORK/consent/bin"
-  cp "$REL/tina-wasm-host" "$REL/system-instruction.component.wasm" "$WORK/consent/bin/"
+  cp "$REL/tina-wasm-host" "$REL/system-instruction.component.wasm" "$REL/grok-guard.component.wasm" "$WORK/consent/bin/"
   ( cd "$REL" && python3 "$REPO/tool/ci/verify_wasm_compiler.py" --host "$WORK/consent/bin/tina-wasm-host" \
       --tag "$TAG" --target linux-x64 --fixture "$fixture" --allow-download )
 }

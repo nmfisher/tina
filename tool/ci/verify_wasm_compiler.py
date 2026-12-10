@@ -292,7 +292,8 @@ def main():
         install = root / 'install'
         (install / 'bin').mkdir(parents=True)
         shutil.copy2(args.host.resolve(), install / 'bin' / 'tina-wasm-host')
-        shutil.copy2(args.host.resolve().with_name('system-instruction.component.wasm'), install / 'bin')
+        for component in ('system-instruction.component.wasm', 'grok-guard.component.wasm'):
+            shutil.copy2(args.host.resolve().with_name(component), install / 'bin')
         (install / 'bin' / 'tina-wasm-host').chmod(0o755)
         lib_dir = install / 'lib'
         lib_dir.mkdir()

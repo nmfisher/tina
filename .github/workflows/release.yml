@@ -35,6 +35,10 @@ on:
       build_run_id:
         description: 'Recover publishing using successful builds from this release run'
         required: false
+      verify_only:
+        description: 'Build and verify the packaged binaries without creating a release'
+        type: boolean
+        default: false
       publish:
         description: 'Publish a dispatched release instead of creating a draft'
         type: boolean
@@ -607,7 +611,7 @@ jobs:
         run: |
           mkdir -p build/wasm-host/pkg/wasm-host
           mv build/wasm-host/tina-wasm-host build/wasm-host/system-instruction.component.wasm \
-            build/wasm-host/pkg/wasm-host/
+            build/wasm-host/grok-guard.component.wasm build/wasm-host/pkg/wasm-host/
           tar -czf "tina-wasm-host-${{ env.TAG }}-${{ matrix.target }}.tar.gz" \
             -C build/wasm-host/pkg wasm-host
           if command -v sha256sum >/dev/null 2>&1; then
@@ -694,7 +698,7 @@ jobs:
     needs: [build, build-wasm-runner, verify-wasm-bundle]
     # Recovery (build_run_id) reuses artifacts from a prior run — both
     # build and verification results are 'skipped' there, which the second arm covers.
-    if: ${{ always() && ((needs.build.result == 'success' && needs.build-wasm-runner.result == 'success' && needs.verify-wasm-bundle.result == 'success') || (github.event_name == 'workflow_dispatch' && inputs.build_run_id != '')) }}
+    if: ${{ always() && !inputs.verify_only && ((needs.build.result == 'success' && needs.build-wasm-runner.result == 'success' && needs.verify-wasm-bundle.result == 'success') || (github.event_name == 'workflow_dispatch' && inputs.build_run_id != '')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

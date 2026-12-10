@@ -1,0 +1,29 @@
+package tina:plugin-probe@0.1.0;
+
+interface service-types {
+  resource service;
+}
+
+interface engine-service {
+  use service-types.{service};
+  variant service-error { denied, unavailable }
+  call: func(service: borrow<service>, request: string) -> result<string, service-error>;
+}
+
+interface plugin {
+  use engine-service.{service, service-error};
+  record descriptor { id: string, description: string }
+  variant plugin-error { rejected(string), failed(string), service(service-error) }
+
+  describe: func() -> descriptor;
+  run: func(service: borrow<service>, input: string) -> result<string, plugin-error>;
+  release-plugin: func();
+
+  /// None allows the input. Some asks for a one-turn confirmation.
+  on-input: func(text: string) -> option<string>;
+}
+
+world plugin-component {
+  import engine-service;
+  export plugin;
+}

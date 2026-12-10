@@ -1,0 +1,6 @@
+name: tina_grok_guard_component
+publish_to: none
+environment:
+  sdk: ^3.14.0
+dependencies:
+  wasm_components: any

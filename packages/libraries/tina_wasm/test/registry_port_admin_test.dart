@@ -51,6 +51,10 @@ final class _CaptureTerminal implements Terminal {
 /// to do. The compile "artifact" is a fake path; the registry is a map of
 /// id -> generation.
 final class _FakeRegistryPort implements PluginRegistryPort {
+  @override
+  Future<String?> onInput({required String id, required String text}) async =>
+      throw UnimplementedError();
+
   final compiles = <String>[];
   final loads = <({String id, String artifact, List<String> grants})>[];
   final reloads = <String>[];

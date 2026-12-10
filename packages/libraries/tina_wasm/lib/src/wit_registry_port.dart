@@ -171,6 +171,18 @@ final class WitPluginRegistryPort implements PluginRegistryPort {
   }
 
   @override
+  Future<String?> onInput({required String id, required String text}) async {
+    final result = await _registry.onInput(id: id, text: text);
+    return switch (result) {
+      OkResult(value: final question) =>
+        question.hasValue ? question.requireValue() : null,
+      ErrorResult(value: final error) => throw PluginBuildViaRegistryException(
+        registryFailureFromWit(error).label,
+      ),
+    };
+  }
+
+  @override
   bool consented({required String artifactHash}) =>
       _registry.consented(artifactHash: artifactHash);
 

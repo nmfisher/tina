@@ -198,7 +198,12 @@ PluginRegistry<SessionPluginContext> wasmEngineRegistry({
       // runs its in-memory shape here: the experimental file mirror is a
       // native-only slice (dart:io + the console viewer); budgets and
       // observation are served unchanged.
-      grokGuardDefinition<SessionPluginContext>(),
+      grokGuardDefinition<SessionPluginContext>(
+        inspectInput: (text) => pluginRegistryPort.onInput(
+          id: 'tina/grok-guard',
+          text: text,
+        ),
+      ),
       PluginDefinition<SessionPluginContext>(
         'tina/token-rate-tui',
         (_) =>

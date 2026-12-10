@@ -363,6 +363,7 @@ struct ActivePlugin {
     /// against the additive WIT change; absent on legacy artifacts, which
     /// then unload with a warning instead.
     release: Option<Func>,
+    on_input: Option<Func>,
     /// The optional tool-provision exports (v0.2.0 evolution). Absent on
     /// artifacts that provide no tools.
     list_tools: Option<Func>,
@@ -601,6 +602,9 @@ impl PluginBoundary {
         let run_index = instance
             .get_export_index(&mut store, Some(&export), "run")
             .ok_or_else(|| wasmtime::Error::msg("missing run export"))?;
+        let on_input = instance
+            .get_export_index(&mut store, Some(&export), "on-input")
+            .and_then(|index| instance.get_func(&mut store, &index));
         let release_index = instance.get_export_index(&mut store, Some(&export), "release-plugin");
         let list_tools_index =
             instance.get_export_index(&mut store, Some(&export), "list-tools");
@@ -642,6 +646,7 @@ impl PluginBoundary {
                 store,
                 run,
                 describe,
+                on_input,
                 release,
                 list_tools,
                 execute_tool,
@@ -650,6 +655,32 @@ impl PluginBoundary {
             },
         );
         Ok(handle)
+    }
+
+    /// Only a configured input guard receives the input text. A missing
+    /// export is an error here so a mismatched guard cannot allow a turn.
+    pub fn on_input(&mut self, handle: PluginId, text: String) -> Result<Option<String>> {
+        let ticks = self.limits.call_ticks();
+        let plugin = self.active_mut(handle)?;
+        let result = (|| {
+            let hook = plugin.on_input.as_ref()
+                .ok_or_else(|| wasmtime::Error::msg("input guard has no on-input export"))?;
+            plugin.store.set_epoch_deadline(ticks);
+            let mut results = [Val::Option(None)];
+            hook.call(&mut plugin.store, &[Val::String(text)], &mut results)?;
+            match results.into_iter().next() {
+                Some(Val::Option(None)) => Ok(None),
+                Some(Val::Option(Some(value))) => match *value {
+                    Val::String(question) if !question.trim().is_empty() => Ok(Some(question)),
+                    _ => wasmtime::bail!("input guard returned an invalid confirmation question"),
+                },
+                _ => wasmtime::bail!("input guard returned an invalid decision"),
+            }
+        })();
+        if result.is_err() {
+            let _ = self.retire(handle);
+        }
+        result
     }
 
     /// The tools the plugin declares (its optional list-tools export).
@@ -1153,6 +1184,16 @@ fn validate_probe_component(
     // tool-provision pair. Legacy artifacts do not export them (unload
     // with a warning / provide no tools); newer artifacts must expose the
     // exact shapes validated below.
+    if let Some(member) = plugin_members.remove("on-input") {
+        let hook = require_func(&member, "plugin.on-input")?;
+        wasmtime::ensure!(
+            !hook.async_()
+                && hook.params().eq([("text", Type::String)])
+                && matches!(hook.results().collect::<Vec<_>>().as_slice(),
+                    [Type::Option(option)] if option.ty() == Type::String),
+            "plugin.on-input must be func(text: string) -> option<string>"
+        );
+    }
     let release_member = plugin_members.remove("release-plugin");
     let list_tools_member = plugin_members.remove("list-tools");
     let execute_tool_member = plugin_members.remove("execute-tool");

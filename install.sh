@@ -278,7 +278,7 @@ owned_wasm_bundle() {
           [ -e "$f" ] || [ -L "$f" ] || continue
           [ -f "$f" ] && [ ! -L "$f" ] || return 1
           case "$(basename "$entry")/$(basename "$f")" in
-            bin/tina-wasm-host|bin/system-instruction.component.wasm|lib/libtina_dart_compiler.so|lib/libtina_dart_compiler.dylib) ;;
+            bin/tina-wasm-host|bin/system-instruction.component.wasm|bin/grok-guard.component.wasm|lib/libtina_dart_compiler.so|lib/libtina_dart_compiler.dylib) ;;
             *) return 1 ;;
           esac
         done
@@ -327,7 +327,7 @@ if [ "$WASM" = 1 ]; then
     [ ! -L "$entry" ] || die 'wasm-host archive contains a symlink'
     [ -f "$entry" ] || die "unexpected directory in wasm-host archive: $entry"
     case "$(basename "$entry")" in
-      tina-wasm-host|system-instruction.component.wasm) ;;
+      tina-wasm-host|system-instruction.component.wasm|grok-guard.component.wasm) ;;
       *) die "unexpected file in wasm-host archive: $entry" ;;
     esac
   done
@@ -348,9 +348,9 @@ if [ "$WASM" = 1 ]; then
   # Normalize the flat archive layout to the bundle shape (bin/ + marker).
   mkdir -p "$STAGE/bundle/bin"
   cp "$SOURCE/tina-wasm-host" "$STAGE/bundle/bin/tina-wasm-host"
-  if [ -f "$SOURCE/system-instruction.component.wasm" ]; then
-    cp "$SOURCE/system-instruction.component.wasm" "$STAGE/bundle/bin/"
-  fi
+  for component in system-instruction.component.wasm grok-guard.component.wasm; do
+    if [ -f "$SOURCE/$component" ]; then cp "$SOURCE/$component" "$STAGE/bundle/bin/"; fi
+  done
   if [ "$WITH_COMPILER" = 1 ]; then
     # <bundle>/lib/ is the host's first discovery path (<exe_dir>/../lib):
     # the add-on is found and verified (its own baked digest) on the next

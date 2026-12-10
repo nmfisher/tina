@@ -57,6 +57,14 @@ fn load_reload_unload_list_with_per_plugin_generations() {
         registry.load("tina/system-instruction", &artifact, &[], "local"),
         Err(tina_wasm_host::plugin_registry_admin::RegistryError::Denied)
     ));
+    assert!(matches!(
+        registry.load("tina/grok-guard", &artifact, &[], "local"),
+        Err(tina_wasm_host::plugin_registry_admin::RegistryError::Denied)
+    ));
+    assert!(matches!(
+        registry.on_input("greet", "private input".into()),
+        Err(tina_wasm_host::plugin_registry_admin::RegistryError::Denied)
+    ));
     let view = registry
         .load("greet", &artifact, &["session.read-context".into()], "local")
         .expect("the committed fixture loads");

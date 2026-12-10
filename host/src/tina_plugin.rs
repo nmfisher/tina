@@ -582,43 +582,7 @@ impl TinaPluginRuntime {
         &self,
         lease: &str,
     ) -> Result<Vec<crate::plugin_loader::PluginTool>, wasmtime::Error> {
-        let mut boundary = self.boundary.lock().map_err(|_| wasmtime::Error::msg("boundary poisoned"))?;
-        self.flush_pending_drains(&mut boundary);
-        let handle = self
-            .registry
-            .lock()
-            .map_err(|_| wasmtime::Error::msg("registry poisoned"))?
-            .dispatch_begin(lease)
-            .map_err(|violation| {
-                wasmtime::Error::msg(format!(
-                    "plugin list-tools: {}",
-                    violation.message.unwrap_or_default()
-                ))
-            })?;
-        let result = boundary.list_tools(handle);
-        let drain_now = self
-            .registry
-            .lock()
-            .map(|mut registry| registry.dispatch_end(lease))
-            .map_err(|_| wasmtime::Error::msg("registry poisoned"))?;
-        // Mirror boundary_execute_tool's settlement: a trapping listing
-        // retires the Store (force_dispose) — no Ready-state lease may
-        // keep pointing at a retired Store — and deferred drains flush
-        // here where the boundary is exclusively held.
-        if result.is_err() {
-            let mut loud_buffer = Vec::new();
-            self.registry
-                .lock()
-                .map(|mut registry| registry.force_dispose(lease, &mut loud_buffer))
-                .map_err(|_| wasmtime::Error::msg("registry poisoned"))?;
-            for message in loud_buffer {
-                self.loud(message);
-            }
-        } else if drain_now {
-            self.complete_drain(&mut boundary, lease);
-        }
-        self.flush_pending_drains(&mut boundary);
-        result
+        self.call_export(lease, "list-tools", |boundary, handle| boundary.list_tools(handle))
     }
 
     /// Executes a plugin-provided tool by its plain name (the host
@@ -630,6 +594,21 @@ impl TinaPluginRuntime {
         name: &str,
         args_json: &str,
     ) -> Result<std::result::Result<String, crate::plugin_loader::PluginFailure>, wasmtime::Error> {
+        self.call_export(lease, "execute", |boundary, handle| {
+            boundary.execute_tool(handle, name, args_json)
+        })
+    }
+
+    pub fn on_input(&self, lease: &str, text: String) -> Result<Option<String>> {
+        self.call_export(lease, "on-input", |boundary, handle| boundary.on_input(handle, text))
+    }
+
+    fn call_export<T>(
+        &self,
+        lease: &str,
+        operation: &str,
+        call: impl FnOnce(&mut PluginBoundary, PluginId) -> Result<T>,
+    ) -> Result<T> {
         let mut boundary = self.boundary.lock().map_err(|_| wasmtime::Error::msg("boundary poisoned"))?;
         self.flush_pending_drains(&mut boundary);
         let handle = self
@@ -639,11 +618,11 @@ impl TinaPluginRuntime {
             .dispatch_begin(lease)
             .map_err(|violation| {
                 wasmtime::Error::msg(format!(
-                    "plugin execute: {}",
+                    "plugin {operation}: {}",
                     violation.message.unwrap_or_default()
                 ))
             })?;
-        let result = boundary.execute_tool(handle, name, args_json);
+        let result = call(&mut boundary, handle);
         let drain_now = self
             .registry
             .lock()

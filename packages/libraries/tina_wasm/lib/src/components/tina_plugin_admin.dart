@@ -20,15 +20,6 @@ final class RegistryErrorFailed extends RegistryError {
   const RegistryErrorFailed() : super._();
 }
 
-/// The WIT `compiler-install-info` record (field order as in the WIT).
-typedef CompilerInstallInfo = ({
-  bool installed,
-  bool stale,
-  String tag,
-  int sizeBytes,
-  String url,
-});
-
 /// The dynamic multi-plugin layer, offered to the engine component. The
 /// boot-time single plugin stays on tina:plugin-host/session untouched;
 /// everything here is mountable at runtime.
@@ -54,11 +45,21 @@ abstract interface class Registry {
   compileCustom({required String sourceDir});
 
   /// Mounts [artifact] under [id]. [grants] are the canonical capability
-  /// strings (plugin-registry design §2); the running host accepts
-  /// 'session.read-context' plus the §2 vocabulary — 'network',
-  /// 'filesystem:mode=…,paths=…', 'session-store:access=…'. Unknown
-  /// grants are denied (fail closed). A plugin declaring no grants gets
-  /// nothing beyond prompt/context.
+  /// strings (plugin-registry design §2) under an enforce-or-fail-closed
+  /// contract: 'session.read-context' (context reads) and
+  /// 'engine-service-call' (the engine-service call gate) are ENFORCED
+  /// here. The keys are tied one way: a read-context plugin also carries
+  /// the call authority, because the context broker sits BEHIND the
+  /// engine-service import — without call authority the read-context
+  /// grant could not deliver its promise. The broker still gates the
+  /// requests themselves. 'engine-service-import' is DECLARED (the world
+  /// mandates the import, admission pins its shape, and it carries no
+  /// callable authority). The 'network', 'filesystem:…' and
+  /// 'session-store:…' surfaces have no enforcement plumbing in this
+  /// host build: they are REFUSED (`denied`) rather than
+  /// accepted-but-ignored, and unknown or malformed strings fail closed
+  /// the same way. DEFAULT: a plugin
+  /// declaring no grants gets nothing beyond prompt/context.
   Future<i0.Result<void, RegistryError>> load({
     required String id,
     required String artifact,
@@ -92,7 +93,10 @@ abstract interface class Registry {
   listPlugins();
 
   /// Every tool the mounted plugins declare, namespaced
-  /// `<plugin-id>__<tool-name>` per entry.
+  /// `<registry-id>__<tool-name>` per entry. The `__` separator is
+  /// reserved for the host: registry ids carrying it are refused at
+  /// load, so the first `__` always splits id from tool name even when
+  /// a tool name itself contains `__`.
   Future<
     i0.Result<
       List<({String name, String description, String inputSchema})>,
@@ -120,6 +124,13 @@ abstract interface class Registry {
     required String model,
   });
 
+  /// Run a catalog-selected input hook before the engine records a message
+  /// for the model. None proceeds; some asks for a one-turn confirmation.
+  Future<i0.Result<i0.Option<String>, RegistryError>> onInput({
+    required String id,
+    required String text,
+  });
+
   /// Local-trust consent, hash-keyed (plugin-registry design §9): consent
   /// is asked once per artifact hash and remembered durably by the host.
   bool consented({required String artifactHash});
@@ -127,12 +138,19 @@ abstract interface class Registry {
 
   /// Cheap (a file digest; never a download): what is installed and what
   /// `install-compiler` would fetch.
-  Future<CompilerInstallInfo> compilerInstallInfo();
+  Future<({bool installed, bool stale, String tag, int sizeBytes, String url})>
+  compilerInstallInfo();
 
   /// Downloads, verifies (sha256 against the digest baked into the host;
   /// minisign when the host was built with a key) and decompresses the
   /// add-on, then makes it the compile service's. Fail closed: a mismatch
   /// deletes the download and nothing is installed. The caller asks the
   /// human first (humanOnly) unless `compiler-install-info` said `stale`.
-  Future<i0.Result<CompilerInstallInfo, RegistryError>> installCompiler();
+  Future<
+    i0.Result<
+      ({bool installed, bool stale, String tag, int sizeBytes, String url}),
+      RegistryError
+    >
+  >
+  installCompiler();
 }

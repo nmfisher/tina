@@ -38,6 +38,7 @@ const REGISTRY_MEMBERS: &[(&str, bool)] = &[
     ("list-tools", true),
     ("execute-tool", true),
     ("prompt", true),
+    ("on-input", true),
     ("consented", false),
     ("remember-consent", false),
     ("compiler-install-info", true),
