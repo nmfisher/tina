@@ -39,6 +39,16 @@ import 'settings_stack.dart';
 import 'config_document.dart';
 import 'snapshot_catalog.dart';
 
+/// Invalid launch configuration that a front end can report before opening a session.
+final class SessionConfigurationError extends FormatException {
+  const SessionConfigurationError(super.message);
+}
+
+typedef SessionProviderTransport = ({
+  Map<String, String> environment,
+  HttpEndpoint Function(String base) endpointFor,
+});
+
 /// Optional instrumentation of the real startup path. Callbacks must not
 /// mutate the assembly. No extra config or store reads are made for profiling.
 final class AssemblyDiagnostics {
@@ -301,6 +311,7 @@ final class SessionAssembly {
   static SessionAssembly start({
     AssemblyWriter writer = const _NullWriter(),
     ProviderFactory? providerFactory,
+    SessionProviderTransport? providerTransport,
     Terminal? terminal,
     AssemblyOptions options = const AssemblyOptions(),
     List<ProviderDescriptor>? descriptors,
@@ -310,6 +321,7 @@ final class SessionAssembly {
       _start(
           writer: writer,
           providerFactory: providerFactory,
+          providerTransport: providerTransport,
           terminal: terminal,
           options: options,
           descriptors: descriptors,
@@ -321,6 +333,7 @@ final class SessionAssembly {
     required _ConfigurationUpdates configurationUpdates,
     required AssemblyWriter writer,
     ProviderFactory? providerFactory,
+    SessionProviderTransport? providerTransport,
     Terminal? terminal,
     required AssemblyOptions options,
     List<ProviderDescriptor>? descriptors,
@@ -330,13 +343,24 @@ final class SessionAssembly {
     diagnostics?.stage?.call('assembly-start');
     descriptors ??= configuredDescriptors();
     diagnostics?.stage?.call('descriptors-ready');
-    final config =
-        loadTinaConfig(path: options.configPath, descriptors: descriptors);
+    final TinaConfigResult config;
+    try {
+      config = loadTinaConfig(path: options.configPath, descriptors: descriptors);
+    } on FormatException catch (error) {
+      throw SessionConfigurationError(error.message);
+    }
     diagnostics?.stage?.call('config-loaded');
     // A malformed config must not silently re-enable persistence or other
     // defaults the user may have explicitly disabled.
-    if (config is TinaConfigProblem) throw FormatException(config.problem);
+    if (config is TinaConfigProblem) throw SessionConfigurationError(config.problem);
     var resolved = config.config;
+    if (providerTransport != null) {
+      providerFactory ??= configuredEmbeddedProvider(
+        resolved,
+        environment: providerTransport.environment,
+        endpointFor: providerTransport.endpointFor,
+      );
+    }
     var model = options.model ??
         (providerFactory == null
             ? resolved.mainModelReference

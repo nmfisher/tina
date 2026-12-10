@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Use independent Ubuntu mirrors when archive.ubuntu.com DNS is unavailable.
 
-Only archive URLs in APT source files change. Suites, components, and Ubuntu's
-Signed-By keys are preserved, so APT still authenticates the same packages.
+Existing Ubuntu sources keep their suites, components, and signing keys.
+On Ubuntu runners that lack an archive source, add a signed source for the
+installed distribution so native build dependencies can be installed.
 
 A candidate mirror is only used after it DELIVERS a small real file over
 HTTPS (the InRelease index of a suite already named by the runner's
@@ -12,6 +13,7 @@ apt exit 100 — fails the probe and the next candidate is tried.
 """
 
 import argparse
+import platform
 from pathlib import Path
 import re
 import socket
@@ -50,14 +52,19 @@ def probe_fetch(url):
         return False
 
 
+# Legacy APT entries can have several space-separated options before the URI.
+DEB_LINE = re.compile(
+    r'^[ \t]*deb(?:-src)?[ \t]+(?:\[[^\]\n]*\][ \t]+)?(\S+)[ \t]+(\S+)',
+    re.MULTILINE)
+
+
 def suites_in(sources_text):
     """The suite names an APT sources file references (deb lines,
     .sources Suites entries). Used to probe a path that really exists
     on the mirror instead of a synthetic one."""
     suites = set()
-    for match in re.finditer(r'^\s*deb(?:-\w+)?\s+\S+\s+(\S+)', sources_text,
-                             re.MULTILINE):
-        suites.add(match.group(1).split('/', 1)[0])
+    for match in DEB_LINE.finditer(sources_text):
+        suites.add(match.group(2).split('/', 1)[0])
     for match in re.finditer(r'^Suites:\s*(.+)$', sources_text,
                              re.MULTILINE | re.IGNORECASE):
         for suite in match.group(1).split():
@@ -111,10 +118,23 @@ def configure(apt_root: Path, architecture: str) -> int:
                *sorted((apt_root / 'sources.list.d').glob('*.list')),
                *sorted((apt_root / 'sources.list.d').glob('*.sources'))]
     sources = [path for path in sources if path.is_file()]
-    suites = sorted({suite
-                     for path in sources
-                     for suite in suites_in(path.read_text())})
-    mirror = first_delivering(candidates[architecture], suites)
+    documents = {path: path.read_text() for path in sources}
+    suites = sorted({suite for text in documents.values() for suite in suites_in(text)})
+    uris = {entry.group(1) for text in documents.values()
+            for entry in DEB_LINE.finditer(text)}
+    for text in documents.values():
+        for field in re.findall(r'^URIs:[ \t]*(.*)$', text, re.MULTILINE | re.IGNORECASE):
+            uris.update(field.split())
+
+    # Some freshly provisioned Ubuntu runners have only the Microsoft feed.
+    # Rewriting existing URLs cannot supply the missing Ubuntu packages.
+    codename = None
+    if all(uri.startswith(('https://packages.microsoft.com/', 'http://packages.microsoft.com/'))
+           for uri in uris):
+        release = platform.freedesktop_os_release()
+        if release.get('ID') == 'ubuntu':
+            codename = release['VERSION_CODENAME']
+    mirror = first_delivering(candidates[architecture], [codename] if codename else suites)
     if mirror is None:
         print('Ubuntu mirror: no candidate delivered a probe file; keeping '
               'the runner default sources')
@@ -125,8 +145,16 @@ def configure(apt_root: Path, architecture: str) -> int:
     config.parent.mkdir(parents=True, exist_ok=True)
     config.write_text('Dir::Cache::pkgcache "";\nDir::Cache::srcpkgcache "";\n')
     changed = 0
-    for source in sources:
-        original = source.read_text()
+    if codename:
+        source = apt_root / 'sources.list.d' / 'tina-ubuntu.sources'
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_text(
+            f'Types: deb\nURIs: {mirror}\n'
+            f'Suites: {codename} {codename}-updates {codename}-security\n'
+            'Components: main universe\n'
+            'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n')
+        changed += 1
+    for source, original in documents.items():
         updated = rewrite(original, mirror)
         if updated != original:
             source.write_text(updated)

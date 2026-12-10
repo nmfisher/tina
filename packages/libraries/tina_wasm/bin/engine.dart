@@ -15,7 +15,6 @@ library;
 import 'dart:convert' show utf8;
 import 'dart:typed_data';
 
-import 'package:tina/src/assembly_config.dart' show configuredDescriptors;
 import 'package:wasm_components/wasm_components.dart' as cm;
 
 import 'package:tina/src/app_io.dart';
@@ -39,7 +38,6 @@ import 'package:tina_wasm/src/wasm_prompt_bridge.dart';
 import 'package:tina_wasm/src/wasm_persistence_plugin.dart';
 import 'package:tina_wasm/src/wasi_session_store.dart';
 import 'package:tina_wasm/src/wasi_tool_file_system.dart';
-import 'package:tina_wasm/src/wasm_provider.dart';
 import 'package:tina_wasm/src/wasm_file_system_port.dart';
 import 'package:tina_wasm/src/wasm_http_endpoint.dart';
 
@@ -75,7 +73,7 @@ final class _TestedModule implements tests.TestedModule {
     assert(number == 0);
     try {
       await _boot();
-    } on WasmConfigurationError catch (error) {
+    } on SessionConfigurationError catch (error) {
       _emit('BOOT-ERROR: Configuration error: ${error.message}');
       await _stdoutQueue;
     } catch (error, stack) {
@@ -128,13 +126,6 @@ final class _TestedModule implements tests.TestedModule {
     // 3. The provider over `tina:http`, credentials from the host-set
     //    environment, never from the module.
     final http = _imports.httpClient;
-    final descriptors = configuredDescriptors();
-    final provider = wasmProviderFactory(
-      configPath: configPath,
-      descriptors: descriptors,
-      environment: environment,
-      endpointFor: (base) => WasmHttpEndpoint(endpoint: base, client: http),
-    );
 
     // 4. The assembly: same code path as `tina --pipes`, with the wasm
     // registry, the preloaded backend, and the pipes protocol. Yolo is
@@ -181,8 +172,10 @@ final class _TestedModule implements tests.TestedModule {
     }
 
     final assembly = SessionAssembly.start(
-      providerFactory: provider,
-      descriptors: descriptors,
+      providerTransport: (
+        environment: environment,
+        endpointFor: (base) => WasmHttpEndpoint(endpoint: base, client: http),
+      ),
       options: AssemblyOptions(
         configPath: configPath,
         workingDirectory: '.',

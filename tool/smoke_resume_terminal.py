@@ -5,6 +5,7 @@ from http.server import ThreadingHTTPServer
 import os
 from pathlib import Path
 import shlex
+import subprocess
 import sys
 import tempfile
 import threading
@@ -14,7 +15,7 @@ sys.dont_write_bytecode = True
 from smoke_engine2 import ANSI, ModelStub, Terminal
 
 
-def smoke(dart, endpoint, backend):
+def smoke(fixture, endpoint, backend):
     with tempfile.TemporaryDirectory(prefix='tina-resume-terminal-') as directory:
         root = Path(directory).resolve()
         config = root / "config with 'quotes'"
@@ -25,7 +26,7 @@ def smoke(dart, endpoint, backend):
             'models=["smoke|Smoke model"]\n'
             '[plugins]\nenabled=["tina/chat-tui", "tina/panels-tui", '
             '"tina/persistence", "tina/session-controls"]\n')
-        command = [dart, 'run', 'apps/tina_cli/test/fixtures/resume_terminal.dart',
+        command = [str(fixture),
                    '--backend', backend, '--config', str(config),
                    '--cwd', str(root), '--store', str(root / 'session history.db')]
         env = dict(os.environ, HOME=str(root), TERM='xterm-256color', LANG='en_US.UTF-8')
@@ -77,7 +78,7 @@ def smoke(dart, endpoint, backend):
             # Execute the exact printed arguments, then quit during streaming.
             # Neither /quit nor Ctrl+C may wait for the provider to finish.
             for quit_input in ['/quit\r', '\x03']:
-                terminal = Terminal(command[:3] + saved_arguments, env, 100, 24)
+                terminal = Terminal([str(fixture)] + saved_arguments, env, 100, 24)
                 terminal.expect('smoke >', timeout=120)
                 terminal.expect('before resume')
                 ModelStub.release_cancelled.clear()
@@ -121,8 +122,16 @@ def main():
     server = ThreadingHTTPServer(('127.0.0.1', 0), ModelStub)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
-        for backend in ['ansi', 'notcurses']:
-            smoke(args.dart, f'http://127.0.0.1:{server.server_port}', backend)
+        # Both backends launch this fixture six times. Build it once with
+        # its native assets outside the isolated homes used by the sessions.
+        with tempfile.TemporaryDirectory(prefix='tina-resume-build-') as build:
+            subprocess.run(
+                [args.dart, 'build', 'cli', '--target', 'test/fixtures/resume_terminal.dart',
+                 '--output', build],
+                cwd=Path(__file__).resolve().parents[1] / 'apps/tina_cli', check=True)
+            fixture = Path(build) / 'bundle/bin/resume_terminal'
+            for backend in ['ansi', 'notcurses']:
+                smoke(fixture, f'http://127.0.0.1:{server.server_port}', backend)
     finally:
         server.shutdown()
         server.server_close()

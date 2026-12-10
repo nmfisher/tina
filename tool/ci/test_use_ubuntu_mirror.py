@@ -28,6 +28,11 @@ class SuiteExtractionTest(unittest.TestCase):
                                                    'noble-updates'])
         self.assertEqual(mirror.suites_in(deb822), ['jammy', 'jammy-updates'])
 
+    def test_deb_line_with_architecture_and_key_options(self):
+        text = ('deb [arch=amd64 signed-by=/usr/share/keyrings/microsoft-prod.gpg] '
+                'https://packages.microsoft.com/ubuntu/26.04/prod resolute main')
+        self.assertEqual(mirror.suites_in(text), ['resolute'])
+
     def test_component_paths_strip_to_the_suite(self):
         text = 'deb http://archive.ubuntu.com/ubuntu noble/updates main\n'
         self.assertEqual(mirror.suites_in(text), ['noble'])
@@ -99,6 +104,29 @@ class ConfigureTest(unittest.TestCase):
             self.assertIn('Suites: noble-security',
                           (root / 'sources.list.d/extra.sources').read_text())
             self.assertIn('mirror probe ok (fetch)', out.getvalue())
+
+    def test_microsoft_only_runner_gets_a_signed_ubuntu_source(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sources = root / 'sources.list.d'
+            sources.mkdir()
+            vendor = sources / 'microsoft.list'
+            original = ('deb [arch=amd64 signed-by=/keys/ms.gpg] '
+                        'https://packages.microsoft.com/ubuntu/26.04/prod resolute main\n')
+            vendor.write_text(original)
+            release = {'ID': 'ubuntu', 'VERSION_CODENAME': 'resolute'}
+            with patch.object(mirror.platform, 'freedesktop_os_release', return_value=release), \
+                 patch.object(mirror, 'first_delivering', return_value='https://example.test/ubuntu') as probe:
+                self.assertEqual(mirror.configure(root, 'amd64'), 1)
+            self.assertEqual(probe.call_args.args[1], ['resolute'])
+            self.assertEqual(vendor.read_text(), original)
+            ubuntu = (sources / 'tina-ubuntu.sources').read_text()
+            self.assertIn('URIs: https://example.test/ubuntu', ubuntu)
+            self.assertIn('Suites: resolute resolute-updates resolute-security', ubuntu)
+            self.assertIn('Components: main universe', ubuntu)
+            self.assertIn('Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg', ubuntu)
 
     def test_no_delivering_candidate_keeps_defaults_and_exits_zero(self):
         import tempfile
