@@ -10,6 +10,7 @@ from queue import Empty, Queue
 import subprocess
 import sys
 import tempfile
+import termios
 import threading
 import time
 
@@ -23,6 +24,15 @@ class ModelStub(BaseHTTPRequestHandler):
 
     def do_POST(self):
         request = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        if self.path == '/coding/v4/chat/completions':
+            assert self.headers.get('Authorization') == 'Bearer fixture-key'
+            assert request['model'] == 'glm-fixture'
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/event-stream')
+            self.end_headers()
+            chunk = {'choices': [{'delta': {'content': 'Catalog provider replied'}, 'finish_reason': 'stop'}]}
+            self.wfile.write(f'data: {json.dumps(chunk)}\n\ndata: [DONE]\n\n'.encode())
+            return
         content = request['messages'][-1]['content']
         prompt = content if isinstance(content, str) else ''.join(
             block['text'] for block in content if block['type'] == 'text')
@@ -158,6 +168,40 @@ def check_resume(cli, host, workspace, config, env, session):
         terminal.close()
 
 
+def check_provider_discovery(host, workspace, env, port):
+    directory = Path(env['HOME']) / '.tina'
+    directory.mkdir()
+    config = directory / 'config'
+    config.write_text('[default]\nprovider = "zai-coding-plan"\nmodel = "glm-fixture"\n'
+                      '[providers.zai-coding-plan]\napi_key = "fixture-key"\n')
+    terminal = Terminal([str(host)], env, 100, 28, cwd=workspace)
+    try:
+        terminal.expect('Unknown provider "zai-coding-plan"')
+        assert terminal.process.wait(timeout=8) == 1
+        terminal.read()
+        assert b'guest crashed' not in terminal.output
+        assert termios.tcgetattr(terminal.master) == terminal.original_modes
+    finally:
+        terminal.close()
+
+    cache = directory / 'cache'
+    cache.mkdir()
+    (cache / 'models.dev.providers.json').write_text(json.dumps({
+        'zai-coding-plan': {'npm': '@ai-sdk/openai-compatible',
+                            'api': f'http://127.0.0.1:{port}/coding/v4',
+                            'models': {'glm-fixture': {'name': 'Fixture'}}}
+    }))
+    terminal = Terminal([str(host)], env, 100, 28, cwd=workspace)
+    try:
+        terminal.expect('glm-fixture')
+        terminal.send('Test provider discovery\r')
+        terminal.expect('Catalog provider replied')
+        terminal.quit()
+    finally:
+        terminal.close()
+    print('PASS missing provider diagnostic and catalog-backed chat', flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('cli', type=Path)
@@ -186,6 +230,7 @@ def main():
         worker = threading.Thread(target=server.serve_forever, daemon=True)
         worker.start()
         try:
+            check_provider_discovery(args.host.resolve(), workspace, env, server.server_port)
             session = check_engine(args.host.resolve(), workspace, config, store, env)
             check_resume(args.cli.resolve(), args.host.resolve(), workspace, config, env, session)
         finally:

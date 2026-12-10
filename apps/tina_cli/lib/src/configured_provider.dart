@@ -23,6 +23,7 @@ LlmProvider configuredProvider(
   String model, {
   Map<String, String>? environment,
   HttpEndpoint? endpoint,
+  HttpEndpoint Function(String base) endpointFor = defaultHttpEndpoint,
   String? providerId,
 }) {
   // Environment lookups go through the AppIo seam: the same map the
@@ -45,7 +46,7 @@ LlmProvider configuredProvider(
         io.env('TINA_LLM_ENDPOINT') ?? 'https://api.z.ai/api/anthropic';
     return AnthropicProvider(
         model: model,
-        endpoint: endpoint ?? defaultHttpEndpoint(base),
+        endpoint: endpoint ?? endpointFor(base),
         generation: generation,
         environment: AppIoEnvironmentPort(io));
   }
@@ -89,7 +90,7 @@ LlmProvider configuredProvider(
     ProviderWire.anthropic => AnthropicProvider(
         model: model,
         generation: generation,
-        endpoint: endpoint ?? defaultHttpEndpoint(base),
+        endpoint: endpoint ?? endpointFor(base),
         stallTimeout: stallTimeout ?? const Duration(seconds: 300),
         tokenFrom: () => token,
         bearerToken: bearer),
@@ -97,7 +98,7 @@ LlmProvider configuredProvider(
         model: model,
         generation: generation,
         baseUrl: base,
-        endpoint: endpoint ?? defaultHttpEndpoint(base),
+        endpoint: endpoint ?? endpointFor(base),
         stallTimeout: stallTimeout ?? const Duration(seconds: 300),
         tokenFrom: () => token,
         structuredOutput: descriptor.structuredOutput),
@@ -105,7 +106,7 @@ LlmProvider configuredProvider(
         model: model,
         generation: generation,
         baseUrl: base,
-        endpoint: endpoint ?? defaultHttpEndpoint(base),
+        endpoint: endpoint ?? endpointFor(base),
         stallTimeout: stallTimeout ?? const Duration(seconds: 300),
         tokenFrom: () => token),
   };

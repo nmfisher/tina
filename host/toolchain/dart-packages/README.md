@@ -46,8 +46,8 @@ pub.dev listing, copy `lib/`, update the table and the test constants.
   table so the 38 files stay in sync with the directory) and
   `CompileService::wasm_components_root` materializes under the work root.
 - Source: `pkg/wasm_components` of [nmfisher/wasm.dart](https://github.com/nmfisher/wasm.dart)
-  `main` at `1428422` (`lib/`, `pubspec.yaml`, `LICENSE`), the checkout PR 1's
-  gated tests compile against. Apache-2.0 (`wasm_components/LICENSE`, the
+  `main` at `8b96d2a` (`lib/`, `pubspec.yaml`, `LICENSE`), paired with the
+  release runner for linear-time concatenation of UTF-8 decoder chunks. Apache-2.0 (`wasm_components/LICENSE`, the
   Dart project authors).
 - Not embedded: the package's own `dependencies` (`collection`, `meta`).
   `meta` is the vendored copy above; `collection` is not on the standard
@@ -57,7 +57,7 @@ pub.dev listing, copy `lib/`, update the table and the test constants.
 - Pinned as a whole by `the_embedded_wasm_components_are_pinned`
   (`host/tests/compile_service_test.rs`): the sha256 over the sorted
   `"<sha256 of file>  <relative path>"` lines of every file,
-  `21d4c355b737b4788dfec5785f3fbf88c6860444cd9696a6785ff57611c5773f`.
+  `49d7931c859a95ab9f6a6ce30b66a10745d9bd9f03f068fee67106d53ff5680b`.
 
 To upgrade: copy the new `lib/`, `pubspec.yaml` and `LICENSE` from the
 checkout the bindings were generated against, recompute the tree digest

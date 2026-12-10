@@ -903,7 +903,7 @@ fn is_within_fails_closed() {
 #[test]
 fn the_embedded_wasm_components_are_pinned() {
     const PINNED_TREE: &str =
-        "21d4c355b737b4788dfec5785f3fbf88c6860444cd9696a6785ff57611c5773f";
+        "49d7931c859a95ab9f6a6ce30b66a10745d9bd9f03f068fee67106d53ff5680b";
     let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("toolchain/dart-packages/wasm_components");
     // The README's recipe: the files sorted BY PATH (the recipe sorts
     // `find`'s output), each rendered as "<sha256 of file>  <relative

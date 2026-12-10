@@ -18,9 +18,9 @@
 library;
 
 import 'dart:async';
+import 'dart:convert' show utf8;
 
-import 'package:tina_llm/tina_llm.dart';
-import 'package:tina_core/tina_core.dart';
+import 'package:tina/src/assembly_config.dart' show configuredDescriptors;
 import 'package:wasm_components/wasm_components.dart' as cm;
 
 import 'package:tina/src/app_io.dart';
@@ -48,7 +48,7 @@ import 'package:tina_wasm/src/wasm_prompt_bridge.dart';
 import 'package:tina_wasm/src/wasm_persistence_plugin.dart';
 import 'package:tina_wasm/src/wasi_session_store.dart';
 import 'package:tina_wasm/src/wasi_tool_file_system.dart';
-import 'package:tina_wasm/src/wasm_environment_port.dart';
+import 'package:tina_wasm/src/wasm_provider.dart';
 import 'package:tina_wasm/src/wasm_file_system_port.dart';
 import 'package:tina_wasm/src/wasm_http_endpoint.dart';
 
@@ -106,6 +106,11 @@ final class _TuiRun implements wasi_cli.Run {
       await _boot();
       await _stdio?.drain();
       return const cm.OkResult(null);
+    } on WasmConfigurationError catch (error) {
+      await _imports!.cliStderr.writeViaStream(
+        data: Stream.value(utf8.encode('\rConfiguration error: ${error.message}\r\n')),
+      );
+      return const cm.ErrorResult(null);
     } catch (error) {
       await _stdio?.drain();
       _crash(error);
@@ -153,15 +158,13 @@ final class _TuiRun implements wasi_cli.Run {
     );
 
     final http = imports.httpClient;
-    final envPort = WasmEnvironmentPort(imports.cliEnvironment);
-    LlmProvider provider(String model) {
-      final base = wasmProviderEndpoint(backend.globalDocument(), environment);
-      return AnthropicProvider(
-        model: model,
-        endpoint: WasmHttpEndpoint(endpoint: base, client: http),
-        environment: envPort,
-      );
-    }
+    final descriptors = configuredDescriptors();
+    final provider = wasmProviderFactory(
+      configPath: configPath,
+      descriptors: descriptors,
+      environment: environment,
+      endpointFor: (base) => WasmHttpEndpoint(endpoint: base, client: http),
+    );
 
     final resumeId = environment['TINA_ENGINE_RESUME'];
     final includeRemotePromptPlugin =
@@ -197,6 +200,7 @@ final class _TuiRun implements wasi_cli.Run {
 
     final assembly = SessionAssembly.start(
       providerFactory: provider,
+      descriptors: descriptors,
       options: AssemblyOptions(
         configPath: configPath,
         workingDirectory: '.',

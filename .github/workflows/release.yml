@@ -61,7 +61,7 @@ env:
   # this ONLY together with a tina-side compat note; the repos ship
   # as a pair (see docs/option2-wasm-tui.md). The host crate itself lives
   # in this checkout (host/) since the wasm.dart split.
-  WASM_DART_REF: 06aa0099eb9fd644eaba0a92e9d8fa3bc7394a87
+  WASM_DART_REF: 8b96d2a063119dc5c891e979fb1e07e60c4d9915
   # The Dart embedder DEPS bundle the compiler add-on is built from, as
   # published by .github/workflows/dart-embedder.yml under the
   # dart-embedder-<tag> release (libtina_dart_compiler-deps-<tag>-<target>

@@ -1,24 +1,5 @@
 part of 'preloaded_app_io.dart';
 
-String wasmProviderEndpoint(
-  Map<String, dynamic> globalConfig,
-  Map<String, String> environment,
-) {
-  final explicit = environment['TINA_LLM_ENDPOINT']?.trim();
-  if (explicit != null && explicit.isNotEmpty) return explicit;
-  final defaults = globalConfig['default'];
-  final providers = globalConfig['providers'];
-  final model = defaults is Map ? defaults['model'] : null;
-  final provider = (defaults is Map ? defaults['provider'] as String? : null) ??
-      (model is String && model.contains('/') ? model.split('/').first : null) ??
-      (providers is Map && providers.length == 1 ? providers.keys.single as String : 'anthropic');
-  final configured = providers is Map ? providers[provider] : null;
-  final baseUrl = configured is Map ? configured['base_url'] : null;
-  if (baseUrl is String && baseUrl.trim().isNotEmpty) return baseUrl.trim();
-  if (provider == 'anthropic') return 'https://api.anthropic.com';
-  throw StateError('Set base_url for Wasm provider $provider or supply TINA_LLM_ENDPOINT');
-}
-
 /// The preloaded settings backend: global and workspace documents from
 /// the snapshot, an in-memory session layer, and the shared merge.
 final class PreloadedSettingsBackend

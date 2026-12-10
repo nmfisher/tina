@@ -500,7 +500,7 @@ packages:
       path: "../../../apps/tina_cli"
       relative: true
     source: path
-    version: "0.10.22"
+    version: "0.10.26"
   tina_activity:
     dependency: "direct main"
     description:
@@ -858,8 +858,8 @@ packages:
     dependency: "direct main"
     description:
       path: "pkg/wasm_components"
-      ref: "06aa0099eb9fd644eaba0a92e9d8fa3bc7394a87"
-      resolved-ref: "06aa0099eb9fd644eaba0a92e9d8fa3bc7394a87"
+      ref: "8b96d2a063119dc5c891e979fb1e07e60c4d9915"
+      resolved-ref: "8b96d2a063119dc5c891e979fb1e07e60c4d9915"
       url: "https://github.com/nmfisher/wasm.dart.git"
     source: git
     version: "0.1.1-preview.0"

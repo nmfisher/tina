@@ -56,10 +56,9 @@ dependencies:
     git:
       url: https://github.com/nmfisher/wasm.dart.git
       path: pkg/wasm_components
-      # The component-cache branch head (rebased onto wasm.dart main
-      # 72d40fb; PR #19): runtime ComponentCache for the runner. Pinned
-      # by sha — the branch may move after the merge.
-      ref: 06aa0099eb9fd644eaba0a92e9d8fa3bc7394a87
+      # Paired with the release runner. Fork PR #24 fixes quadratic
+      # string concatenation during large standalone UTF-8 decodes.
+      ref: 8b96d2a063119dc5c891e979fb1e07e60c4d9915
   hooks: ">=1.0.0 <3.0.0"
 dev_dependencies:
   test: ^1.25.0
@@ -69,14 +68,8 @@ dev_dependencies:
     git:
       url: https://github.com/nmfisher/wasm.dart.git
       path: pkg/wasm_tools
-      # NOT the component-cache head: wasm_tools at 06aa009 (and wasm.dart
-      # main generally) requires SDK ^3.14.0-251.0.dev and cannot resolve
-      # on the stable SDK CI analyzes with. This commit is the newest one
-      # that resolves on stable and still exposes the WasmComponentAsset
-      # link-hook API — a dev-only compile driver, so it does not gate the
-      # release runner (WASM_DART_REF in release.yml is the runner pin).
-      # Local engine builds override both wasm.dart pins via an
-      # uncommitted pubspec_overrides.yaml.
+      # Keep the dev-only driver compatible with pre-3.14 SDKs. Release
+      # builds override both packages from WASM_DART_REF in release.yml.
       ref: ec9f801ebe258fc4c8dc0dceec35af8b9447627f
 dependency_overrides:
   # One resolution hosts both toolchains: the console stack's build hook

@@ -30,7 +30,7 @@ static ENGINE_PRECOMPILED: &[u8] =
 static TUI_COMPONENT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/tui.component.wasm"));
 static TUI_PRECOMPILED: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/tui.component.cwasm"));
 
-fn main() -> wasmtime::Result<()> {
+fn main() -> wasmtime::Result<std::process::ExitCode> {
     // The compiler add-on's isolated child: dispatched BEFORE the logger,
     // the Tokio runtime and Wasmtime exist — the child is the same binary,
     // but nothing of the TUI/engine boots in it. It runs one compile and
@@ -90,7 +90,8 @@ fn main() -> wasmtime::Result<()> {
                 tina_wasm_host::runner::aot_bytes(ENGINE_PRECOMPILED),
                 flags,
             )
-            .await
+            .await?;
+            Ok(std::process::ExitCode::SUCCESS)
         } else {
             let flags = tina_wasm_host::runner::parse_flags(args)?;
             let embedded = TUI_COMPONENT;

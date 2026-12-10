@@ -14,7 +14,7 @@
 //! epoch deadline kills a parked guest, AND when the guest's zone guard
 //! reports a crash (`crash.fail` + WASI exit backstop — the host surfaces
 //! `guest crashed: <message>` and never parks).
-use std::{env, time::Duration};
+use std::{env, process::ExitCode, time::Duration};
 
 
 use wasmtime::{Engine, Result, component::Val};
@@ -74,7 +74,7 @@ pub async fn run_bytes(
     component_bytes: Vec<u8>,
     precompiled: Option<&[u8]>,
     flags: crate::runner::GuestFlags,
-) -> Result<()> {
+) -> Result<ExitCode> {
     // Raw mode BEFORE prepare(): the stdin pump starts inside prepare and
     // must see raw bytes.
     let mut raw = RawMode::enable()?;
@@ -179,7 +179,7 @@ pub async fn run_bytes(
 
     let crash = store.data().crash.clone();
     crate::runner::boot_mark("tui:run-start");
-    let body = store.run_concurrent(async |accessor| -> Result<()> {
+    let body = store.run_concurrent(async |accessor| -> Result<bool> {
         let mut results = [Val::Result(Ok(None))];
         run_fn.call_concurrent(accessor, &[], &mut results).await?;
         // Wait out stdout writes the guest left in flight, like the
@@ -187,7 +187,7 @@ pub async fn run_bytes(
         while stdout.outstanding() > 0 {
             tokio::task::yield_now().await;
         }
-        Ok(())
+        Ok(matches!(results[0], Val::Result(Ok(None))))
     });
 
     // The crash channel (spike finding 4): select the parked run against
@@ -200,11 +200,12 @@ pub async fn run_bytes(
                 // The outer Result is the host-side call machinery; the
                 // guest's `run` result is unit, so a trap or epoch kill
                 // lands as the inner Err.
-                Ok(Ok(())) => {
+                Ok(Ok(false)) => Ok(ExitCode::FAILURE),
+                Ok(Ok(true)) => {
                     eprintln!(
                         "tui host: guest run() returned cleanly; terminal restored"
                     );
-                    Ok(())
+                    Ok(ExitCode::SUCCESS)
                 }
                 Ok(Err(guest)) => {
                     // The guest's zone guard calls `crash.fail` BEFORE the

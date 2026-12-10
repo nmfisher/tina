@@ -82,7 +82,7 @@ pub fn aot_bytes(precompiled: &'static [u8]) -> Option<&'static [u8]> {
 #[derive(Debug)]
 struct ConfigMount {
     directory: tempfile::TempDir,
-    token: Option<String>,
+    token: Option<(String, String)>,
 }
 
 #[cfg(test)]
@@ -189,7 +189,7 @@ fn private_mount(prefix: &'static str) -> tempfile::Builder<'static, 'static> {
 /// from the same file, but the guest's provider auth resolves
 /// environment variables only. The token lives in host memory and the
 /// guest env: never written to the snapshot dir, never logged.
-fn inline_provider_token(config_text: &str) -> Option<String> {
+fn inline_provider_token(config_text: &str) -> Option<(String, String)> {
     let value: toml::Value = toml::from_str(config_text).ok()?;
     let default = value.get("default")?;
     let provider = default
@@ -209,7 +209,7 @@ fn inline_provider_token(config_text: &str) -> Option<String> {
         .get("api_key")?
         .as_str()?;
     let trimmed = key.trim();
-    (!trimmed.is_empty()).then(|| trimmed.to_string())
+    (!trimmed.is_empty()).then(|| (provider, trimmed.to_string()))
 }
 
 /// The session flags both entry points accept: the capability document,
@@ -484,6 +484,9 @@ pub(crate) fn prepare(
     let mut stdin_tx: Option<tokio::sync::mpsc::Sender<bytes::Bytes>> = None;
     let mut wasi = WasiCtxBuilder::new();
     wasi.stdout(stdout.clone());
+    if raw_stdin {
+        wasi.inherit_stderr();
+    }
     // The tina engine's `--pipes` protocol reads its driving requests
     // from stdin (the case suite's components never do). Stdin is wired
     // unless `--no-stdin` is given, so a case run piped nothing stays
@@ -582,7 +585,8 @@ pub(crate) fn prepare(
             let mut policy = policy::CapabilityPolicy::from_default_discovery(&workspace, directory.path());
             private_mounts.push(directory);
             if !has_provider_secret {
-                if let Some(token) = token {
+                if let Some((provider, token)) = token {
+                    wasi.env("TINA_LLM_TOKEN_PROVIDER", &provider);
                     wasi.env("TINA_LLM_TOKEN", &token);
                 }
             }
@@ -2189,8 +2193,8 @@ model = "zai-coding-plan/glm-4.6"
 api_key = "sk-inline-real"
 "#;
         assert_eq!(
-            inline_provider_token(config).as_deref(),
-            Some("sk-inline-real")
+            inline_provider_token(config),
+            Some(("zai-coding-plan".into(), "sk-inline-real".into()))
         );
     }
 
@@ -2205,8 +2209,8 @@ model = "anthropic/claude-sonnet-4-6"
 api_key = "sk-from-prefix"
 "#;
         assert_eq!(
-            inline_provider_token(config).as_deref(),
-            Some("sk-from-prefix")
+            inline_provider_token(config),
+            Some(("anthropic".into(), "sk-from-prefix".into()))
         );
     }
 
@@ -2351,7 +2355,7 @@ secret = "connector-credential"
         let mount = discover_config_mount(home.path()).unwrap();
         let snapshot = std::fs::read_to_string(mount.directory.path().join("config")).unwrap();
         assert!(!snapshot.contains("credential"));
-        assert_eq!(mount.token.as_deref(), Some("selected-credential"));
+        assert_eq!(mount.token, Some(("test".into(), "selected-credential".into())));
     }
 
     #[test]

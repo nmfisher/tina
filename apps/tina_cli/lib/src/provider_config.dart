@@ -171,9 +171,13 @@ final class ProviderSettings {
           // accepts it — the same self-declaration as its base_url.
           supportsWebSearch: webSearch ?? false,
           models: models ?? const {});
-    if ((builtin == null || wire != null) && baseUrl == null) {
+    if (builtin == null && baseUrl == null) {
       throw FormatException(
-          'providers.$id.base_url is required for a custom provider or wire override');
+          'Unknown provider "$id". Set base_url in [providers.$id] to configure a custom provider.');
+    }
+    if (wire != null && baseUrl == null) {
+      throw FormatException(
+          'providers.$id.base_url is required for a wire override');
     }
     final protocol = wire ?? builtin?.wire ?? ProviderWire.openAiCompatible;
     if (webSearch == true && protocol != ProviderWire.openAiCompatible) {

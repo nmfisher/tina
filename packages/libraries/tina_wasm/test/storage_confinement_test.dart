@@ -9,18 +9,6 @@ import 'package:tina_settings/tina_settings.dart';
 import 'package:tina_wasm/src/preloaded_app_io.dart';
 
 void main() {
-  test('the Wasm endpoint follows the selected global provider', () {
-    expect(wasmProviderEndpoint({
-      'default': {'provider': 'private'},
-      'providers': {
-        'private': {'base_url': 'https://private.example/v1'},
-        'other': {'base_url': 'https://other.example/v1'},
-      },
-    }, {}), 'https://private.example/v1');
-    expect(() => wasmProviderEndpoint({'default': {'provider': 'private'}}, {}),
-        throwsStateError);
-  });
-
   test('Wasm settings read and write scoped IDs as valid TOML', () {
     final directory = Directory.systemTemp.createTempSync(
       'tina-wasm-settings-',
