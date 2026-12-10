@@ -934,6 +934,7 @@ pub fn build_linker(
     plugin_admin: &std::sync::Arc<crate::plugin_registry_admin::MultiPluginRegistry>,
 ) -> Result<Linker<HostState>> {
     let mut linker = Linker::new(engine);
+    crate::component_runtime::add_to_linker(&mut linker)?;
     {
         let mut root = linker.root();
         let mut collector = root.instance("wasmdart:tests/result-collector")?;
@@ -1140,25 +1141,6 @@ pub fn build_linker(
         use wasmtime::component::Val;
         let mut root = linker.root();
         let mut registry_linker = root.instance("tina:plugin-admin/registry@0.1.0")?;
-        let catalog = plugin_admin.clone();
-        registry_linker.func_new("declare-bundled", move |_store, _ty, params, results| {
-            let [Val::String(id), Val::String(artifact), Val::Flags(flags)] = params else {
-                wasmtime::bail!("unexpected registry.declare-bundled arguments");
-            };
-            let mut hooks = crate::plugin_registry_admin::BundledHooks { prompt: false, input: false };
-            for flag in flags {
-                match flag.as_str() {
-                    "prompt" => hooks.prompt = true,
-                    "input" => hooks.input = true,
-                    _ => wasmtime::bail!("unknown bundled hook {flag}"),
-                }
-            }
-            results[0] = match catalog.declare_bundled(id, artifact, hooks) {
-                Ok(()) => Val::Result(Ok(None)),
-                Err(error) => registry_error_val(error),
-            };
-            Ok(())
-        })?;
         let admin = plugin_admin.clone();
         registry_linker.func_new_concurrent(
             "compile",
@@ -1244,27 +1226,6 @@ pub fn build_linker(
                     })
                 },
             )?;
-        }
-        {
-            let admin = plugin_admin.clone();
-            registry_linker.func_new_concurrent("on-input", move |_accessor, _ty, params, results| {
-                let admin = admin.clone();
-                Box::pin(async move {
-                    let [Val::String(id), Val::String(text)] = params else {
-                        wasmtime::bail!("unexpected registry.on-input arguments");
-                    };
-                    let (id, text) = (id.clone(), text.clone());
-                    let outcome = tokio::task::spawn_blocking(move || admin.on_input(&id, text))
-                        .await.map_err(plugin_admin_join_failure).and_then(|result| result);
-                    results[0] = match outcome {
-                        Ok(question) => Val::Result(Ok(Some(Box::new(Val::Option(
-                            question.map(|text| Box::new(Val::String(text))),
-                        ))))),
-                        Err(error) => registry_error_val(error),
-                    };
-                    Ok(())
-                })
-            })?;
         }
         {
             let admin = plugin_admin.clone();

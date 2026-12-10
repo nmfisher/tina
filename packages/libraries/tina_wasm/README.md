@@ -95,10 +95,13 @@ Its `input-inspection.on-input(text) -> option<string>` export returns a questio
 for a case-insensitive match on “grok”. Tina delivers that question through the
 selected approval channel. A denial, cancellation, or component failure stops
 the turn before a provider request. A headless client can answer over the pipes
-protocol. The Dart session catalog declares each bundled plugin’s ID, artifact
-filename and permitted hooks when it registers the plugin. The Rust host
-reserves those IDs and loads a component on its first authorized call.
-Only catalog entries declaring the input hook can receive message text.
+protocol. The Dart adapter chooses the artifact and export, verifies the component's
+descriptor, and holds its instance until the plugin closes. Only the configured
+guard receives message text. Both Wasm front ends use the same adapter.
+
+The shell provides `tina:component-runtime/runtime` to open an installed artifact
+and invoke a named export on an owned instance. Each instance has its own limited
+Wasmtime Store. The dynamic plugin admin handles user mounts separately.
 
 Plugin authors use the shared [plugin WIT](../../../host/testdata/plugin_probe/plugin.wit).
 The default `plugin-component` world exports the lifecycle interface.

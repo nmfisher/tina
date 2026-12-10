@@ -8,6 +8,7 @@ pub mod compile_service;
 pub mod compiler_addon;
 pub mod compiler_isolation;
 pub mod component_cache;
+mod component_runtime;
 pub mod componentize;
 pub mod package_config;
 pub mod plugin_loader;

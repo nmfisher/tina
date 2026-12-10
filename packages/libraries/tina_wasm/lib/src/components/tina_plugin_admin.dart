@@ -20,24 +20,6 @@ final class RegistryErrorFailed extends RegistryError {
   const RegistryErrorFailed() : super._();
 }
 
-/// The trusted session catalog declares its bundled components before mounting
-/// plugins. This reserves the id and authorizes hooks without opening the file.
-extension type RegistryBundledHooks(int representation) implements int {
-  bool get prompt => representation & 0x1 == 0x1;
-  RegistryBundledHooks withPrompt(bool value) {
-    return RegistryBundledHooks(
-      value ? representation | 0x1 : representation & ~0x1,
-    );
-  }
-
-  bool get input => representation & 0x2 == 0x2;
-  RegistryBundledHooks withInput(bool value) {
-    return RegistryBundledHooks(
-      value ? representation | 0x2 : representation & ~0x2,
-    );
-  }
-}
-
 /// The dynamic multi-plugin layer, offered to the engine component. The
 /// boot-time single plugin stays on tina:plugin-host/session untouched;
 /// everything here is mountable at runtime.
@@ -140,18 +122,6 @@ abstract interface class Registry {
     required String id,
     required String sessionId,
     required String model,
-  });
-
-  /// Run a catalog-selected input hook before the engine records a message
-  /// for the model. None proceeds; some asks for a one-turn confirmation.
-  Future<i0.Result<i0.Option<String>, RegistryError>> onInput({
-    required String id,
-    required String text,
-  });
-  i0.Result<void, RegistryError> declareBundled({
-    required String id,
-    required String artifact,
-    required RegistryBundledHooks hooks,
   });
 
   /// Local-trust consent, hash-keyed (plugin-registry design §9): consent

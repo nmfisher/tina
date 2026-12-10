@@ -364,7 +364,7 @@ struct ActivePlugin {
     /// against the additive WIT change; absent on legacy artifacts, which
     /// then unload with a warning instead.
     release: Option<Func>,
-    on_input: Option<Func>,
+    instance: wasmtime::component::Instance,
     /// The optional tool-provision exports (v0.2.0 evolution). Absent on
     /// artifacts that provide no tools.
     list_tools: Option<Func>,
@@ -445,6 +445,19 @@ impl PluginBoundary {
     }
 
     pub fn load(&mut self, bytes: &[u8], policy: PluginPolicy) -> Result<PluginId> {
+        self.load_component(bytes, policy, false)
+    }
+
+    /// The application selects additional exported interfaces by name. The
+    /// import boundary and per-store limits are the same as for user mounts.
+    pub(crate) fn open_installed(&mut self, bytes: &[u8]) -> Result<PluginId> {
+        self.load_component(bytes, PluginPolicy {
+            allow_engine_service_import: true,
+            allow_engine_service_call: false,
+        }, true)
+    }
+
+    fn load_component(&mut self, bytes: &[u8], policy: PluginPolicy, installed: bool) -> Result<PluginId> {
         verify_embedder_abi(bytes)?;
         let component = match self.cached() {
             Some(cache) => cache
@@ -454,7 +467,7 @@ impl PluginBoundary {
                 Component::new(&self.engine, bytes).context("compiling plugin component")?
             }
         };
-        validate_probe_component(&self.engine, &component, policy)?;
+        validate_probe_component(&self.engine, &component, policy, installed)?;
         let reuse_slot = self.free_slots.last().copied();
         let slot = reuse_slot.unwrap_or(self.next_slot);
         let next_slot = if reuse_slot.is_none() {
@@ -603,11 +616,6 @@ impl PluginBoundary {
         let run_index = instance
             .get_export_index(&mut store, Some(&export), "run")
             .ok_or_else(|| wasmtime::Error::msg("missing run export"))?;
-        // Older bundled guards exported on-input on the lifecycle interface.
-        let inspection = component.get_export_index(None, INPUT_INSPECTION);
-        let on_input = instance
-            .get_export_index(&mut store, Some(inspection.as_ref().unwrap_or(&export)), "on-input")
-            .and_then(|index| instance.get_func(&mut store, &index));
         let release_index = instance.get_export_index(&mut store, Some(&export), "release-plugin");
         let list_tools_index =
             instance.get_export_index(&mut store, Some(&export), "list-tools");
@@ -649,7 +657,7 @@ impl PluginBoundary {
                 store,
                 run,
                 describe,
-                on_input,
+                instance,
                 release,
                 list_tools,
                 execute_tool,
@@ -660,30 +668,29 @@ impl PluginBoundary {
         Ok(handle)
     }
 
-    /// Only a configured input guard receives the input text. A missing
-    /// export is an error here so a mismatched guard cannot allow a turn.
-    pub fn on_input(&mut self, handle: PluginId, text: String) -> Result<Option<String>> {
+    /// Invoke a synchronous export of an installed component without granting
+    /// it host services. None supplies the existing per-instance service borrow.
+    pub(crate) fn invoke_export(
+        &mut self, handle: PluginId, interface: &str, name: &str, args: Vec<Option<String>>,
+    ) -> Result<Val> {
         let ticks = self.limits.call_ticks();
         let plugin = self.active_mut(handle)?;
-        let result = (|| {
-            let hook = plugin.on_input.as_ref()
-                .ok_or_else(|| wasmtime::Error::msg("input guard has no on-input export"))?;
-            plugin.store.set_epoch_deadline(ticks);
-            let mut results = [Val::Option(None)];
-            hook.call(&mut plugin.store, &[Val::String(text)], &mut results)?;
-            match results.into_iter().next() {
-                Some(Val::Option(None)) => Ok(None),
-                Some(Val::Option(Some(value))) => match *value {
-                    Val::String(question) if !question.trim().is_empty() => Ok(Some(question)),
-                    _ => wasmtime::bail!("input guard returned an invalid confirmation question"),
-                },
-                _ => wasmtime::bail!("input guard returned an invalid decision"),
-            }
-        })();
-        if result.is_err() {
-            let _ = self.retire(handle);
-        }
-        result
+        let instance = plugin.instance;
+        let store = &mut plugin.store;
+        let interface = instance.get_export_index(&mut *store, None, interface)
+            .ok_or_else(|| wasmtime::Error::msg(format!("missing interface {interface}")))?;
+        let export = instance.get_export_index(&mut *store, Some(&interface), name)
+            .and_then(|index| instance.get_func(&mut *store, &index))
+            .ok_or_else(|| wasmtime::Error::msg(format!("missing function {name}")))?;
+        let params: Vec<_> = args.into_iter().map(|arg| match arg {
+            Some(text) => Val::String(text),
+            None => Val::Resource(plugin.proxy.clone()),
+        }).collect();
+        store.set_epoch_deadline(ticks);
+        let mut results = [Val::Bool(false)];
+        export.call(store, &params, &mut results)?;
+        let [result] = results;
+        Ok(result)
     }
 
     /// The tools the plugin declares (its optional list-tools export).
@@ -1099,6 +1106,7 @@ fn validate_probe_component(
     engine: &Engine,
     component: &Component,
     policy: PluginPolicy,
+    installed: bool,
 ) -> Result<()> {
     use ComponentItem as Item;
     let ty = component.component_type();
@@ -1181,17 +1189,16 @@ fn validate_probe_component(
     }
 
     let exports: Vec<_> = ty.exports(engine).collect();
-    validate_export_names(&exports.iter().map(|(name, _)| *name).collect::<Vec<_>>())?;
-    let (_, plugin) = exports.iter().find(|(name, _)| *name == PLUGIN_INTERFACE).unwrap();
+    if !installed {
+        validate_export_names(&exports.iter().map(|(name, _)| *name).collect::<Vec<_>>())?;
+    }
+    let (_, plugin) = exports.iter().find(|(name, _)| *name == PLUGIN_INTERFACE)
+        .ok_or_else(|| wasmtime::Error::msg("missing plugin interface"))?;
     let mut plugin_members = interface_members(engine, plugin)?;
-    let legacy_hook = plugin_members.remove("on-input");
-    if let Some((_, inspector)) = exports.iter().find(|(name, _)| *name == INPUT_INSPECTION) {
-        wasmtime::ensure!(legacy_hook.is_none(), "ambiguous on-input exports");
+    if !installed && let Some((_, inspector)) = exports.iter().find(|(name, _)| *name == INPUT_INSPECTION) {
         let members = interface_members(engine, inspector)?;
         exact_names(&members, &["on-input"], INPUT_INSPECTION)?;
         validate_input_hook(&members["on-input"])?;
-    } else if let Some(member) = legacy_hook {
-        validate_input_hook(&member)?;
     }
     let release_member = plugin_members.remove("release-plugin");
     let list_tools_member = plugin_members.remove("list-tools");
@@ -1673,7 +1680,7 @@ mod tests {
         let engine = engine()?;
         let component =
             Component::new(&engine, bytes).context("negative fixture must be a valid component")?;
-        let error = validate_probe_component(&engine, &component, allow_call()).unwrap_err();
+        let error = validate_probe_component(&engine, &component, allow_call(), false).unwrap_err();
         assert!(
             error.to_string().contains(expected),
             "expected {expected:?}, got {error}"

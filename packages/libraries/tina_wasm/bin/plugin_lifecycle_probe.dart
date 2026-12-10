@@ -18,8 +18,8 @@ import 'package:tina_wasm/src/wasm_prompt_bridge.dart';
 void main() {
   root.engineProbeComponent(
     (imports) => (
-      unnamedExport30: _LifecycleProbe(imports),
-      unnamedExport19: const _Run(),
+      unnamedExport31: _LifecycleProbe(imports),
+      unnamedExport20: const _Run(),
     ),
   );
 }

@@ -135,8 +135,13 @@ def check_engine(host, workspace, config, store, env, requests):
             send(op='submit', id='missing-guard', line='First input before repair')
             completed('missing-guard', 'cancelled')
             assert requests.empty(), 'a missing configured guard allowed a provider call'
+            shutil.copy2(bundle / 'system-instruction.component.wasm',
+                         bundle / 'grok-guard.component.wasm')
+            send(op='submit', id='wrong-guard', line='Input before the correct guard is installed')
+            completed('wrong-guard', 'cancelled')
+            assert requests.empty(), 'a component with the wrong ID allowed a provider call'
             shutil.copy2(host.with_name('grok-guard.component.wasm'), bundle)
-            print('PASS missing guard blocks the turn', flush=True)
+            print('PASS missing guard and mismatched component ID block the turn', flush=True)
 
             accepted = 'Please explain Grokking, exactly as written.'
             blocked = ['GROK denied input', 'Grok cancelled input']

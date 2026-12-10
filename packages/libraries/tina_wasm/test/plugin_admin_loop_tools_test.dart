@@ -55,18 +55,6 @@ final class _CaptureTerminal implements Terminal {
 /// a configurable execution outcome, with everything the admin plugin's
 /// other calls touch recorded or trivially ok.
 final class _ToolsRegistryPort implements PluginRegistryPort {
-  @override
-  void declareBundled({
-    required String id,
-    required String artifact,
-    required bool prompt,
-    required bool input,
-  }) => throw UnsupportedError('only the session catalog declares bundled plugins');
-
-  @override
-  Future<String?> onInput({required String id, required String text}) async =>
-      throw UnimplementedError();
-
   _ToolsRegistryPort();
 
   /// What `list-tools` answers this turn (the host's namespaced listing).

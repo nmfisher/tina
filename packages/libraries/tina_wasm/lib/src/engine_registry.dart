@@ -28,6 +28,7 @@ import 'package:tina_engine_2/tina_engine_2.dart' show AgentPlugin, TurnContext;
 import 'package:tina_core/src/command.dart' show Command;
 import 'package:tina/src/session_context.dart';
 
+import 'installed_component.dart';
 import 'portable_tools_plugin.dart';
 import 'plugin_admin.dart';
 import 'registry_port.dart';
@@ -83,8 +84,7 @@ PluginRegistry<SessionPluginContext> wasmEngineRegistry({
   /// /plugins status. Null keeps status as it was.
   PluginArtifactOrigin? pluginArtifact,
 
-  /// Dispatches the bundled prompt and the admin plugin's user mounts over
-  /// the host's `tina:plugin-admin/registry` import.
+  required ComponentRuntime componentRuntime,
   required PluginRegistryPort pluginRegistryPort,
 }) {
   // One lease book shared by the prompt adapter and the /plugins command:
@@ -94,18 +94,6 @@ PluginRegistry<SessionPluginContext> wasmEngineRegistry({
   // plugin then owns it alone and it stays idle (nothing attached) until
   // an extension opens a lease.
   final promptManager = PluginManager(bridge: remotePromptHost);
-  PluginDefinition<SessionPluginContext> bundled(
-    PluginDefinition<SessionPluginContext> definition, {
-    required String artifact,
-    bool prompt = false,
-    bool input = false,
-  }) {
-    pluginRegistryPort.declareBundled(
-      id: definition.id, artifact: artifact, prompt: prompt, input: input,
-    );
-    return definition;
-  }
-
   return PluginRegistry<SessionPluginContext>(
     requiredCapabilities: [modelAccess],
     definitions: [
@@ -124,14 +112,10 @@ PluginRegistry<SessionPluginContext> wasmEngineRegistry({
           description:
               'Saves conversations in the preopened store, resumes sessions.',
         ),
-      bundled(
-        PluginDefinition<SessionPluginContext>(
-          _SystemInstructionComponent.pluginId,
-          (_) => _SystemInstructionComponent(pluginRegistryPort),
-          description: 'Supplies the agent identity and base instructions for conversations.',
-        ),
-        artifact: _SystemInstructionComponent.artifact,
-        prompt: true,
+      PluginDefinition<SessionPluginContext>(
+        systemInstructionArtifact.id,
+        (_) => _SystemInstructionComponent(InstalledComponent(componentRuntime, systemInstructionArtifact)),
+        description: 'Supplies the agent identity and base instructions for conversations.',
       ),
       PluginDefinition<SessionPluginContext>(
         'tina/providers',
@@ -214,15 +198,10 @@ PluginRegistry<SessionPluginContext> wasmEngineRegistry({
       // runs its in-memory shape here: the experimental file mirror is a
       // native-only slice (dart:io + the console viewer); budgets and
       // observation are served unchanged.
-      bundled(
-        grokGuardDefinition<SessionPluginContext>(
-          inspectInput: (text) => pluginRegistryPort.onInput(
-            id: GrokGuardPlugin.pluginId, text: text,
-          ),
-        ),
-        artifact: 'grok-guard.component.wasm',
-        input: true,
-      ),
+      grokGuardDefinition<SessionPluginContext>(create: (approvals) {
+        final component = InstalledComponent(componentRuntime, grokGuardArtifact);
+        return GrokGuardPlugin(approvals, inspectInput: component.inspect, onClose: component.close);
+      }),
       PluginDefinition<SessionPluginContext>(
         'tina/token-rate-tui',
         (_) =>
@@ -355,32 +334,21 @@ PluginRegistry<SessionPluginContext> wasmEngineRegistry({
 /// Dispatch the bundled component at the same point in the prompt as the
 /// native system instruction. The admin plugin dispatches user mounts later.
 final class _SystemInstructionComponent extends AgentPlugin {
-  const _SystemInstructionComponent(this.registry);
-
-  static const pluginId = 'tina/system-instruction';
-  static const artifact = 'system-instruction.component.wasm';
-  final PluginRegistryPort registry;
+  const _SystemInstructionComponent(this.component);
+  final InstalledComponent component;
 
   @override
-  String get id => pluginId;
+  String get id => component.artifact.id;
 
   @override
   int get order => 5;
 
   @override
   Future<void> onPrompt(TurnContext c) async {
-    try {
-      final section = await registry.prompt(
-        id: id,
-        sessionId: c.input.id,
-        model: c.modelName,
-      );
-      if (!c.cancelled) c.promptSections.add(section);
-    } on PluginBuildViaRegistryException catch (error) {
-      throw StateError(
-        'Could not run $id (${error.label}). Check that '
-        '$artifact is installed beside tina-wasm-host.',
-      );
-    }
+    final section = await component.prompt();
+    if (!c.cancelled) c.promptSections.add(section);
   }
+
+  @override
+  void closeSession() => component.close();
 }

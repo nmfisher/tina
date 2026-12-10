@@ -7,20 +7,24 @@ import 'package:tina_approvals/tina_approvals.dart';
 import 'input_policy.dart';
 
 PluginDefinition<C> grokGuardDefinition<C>({
-  FutureOr<String?> Function(String) inspectInput = grokGuardConfirmation,
+  GrokGuardPlugin Function(ApprovalRequester)? create,
 }) => PluginDefinition.dependingOn<C,
         ApprovalRequester>(GrokGuardPlugin.pluginId,
     dependency: approvalRequester,
     live: true,
-    create: (_, approvals) => GrokGuardPlugin(approvals, inspectInput: inspectInput),
+    create: (_, approvals) => create?.call(approvals) ?? GrokGuardPlugin(approvals),
     description:
         'Asks for Yes/No confirmation before sending a message containing grok. No cancels the message.');
 
 /// Policy only: the selected approval channel owns the question's UI.
 final class GrokGuardPlugin extends AgentPlugin {
-  GrokGuardPlugin(this.approvals, {this.inspectInput = grokGuardConfirmation});
+  GrokGuardPlugin(this.approvals, {this.inspectInput = grokGuardConfirmation, this.onClose});
   final ApprovalRequester approvals;
   final FutureOr<String?> Function(String) inspectInput;
+  final void Function()? onClose;
+  @override
+  void closeSession() => onClose?.call();
+
   static const question = grokGuardQuestion;
   @override
   String get id => pluginId;

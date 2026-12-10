@@ -119,17 +119,6 @@ final class RegistryOutcome {
 /// The seam. One implementation exists in production: the generated host
 /// import; tests fake it at exactly this seam.
 abstract interface class PluginRegistryPort {
-  /// Reserve this catalog entry and the hooks the engine may dispatch.
-  void declareBundled({
-    required String id,
-    required String artifact,
-    required bool prompt,
-    required bool input,
-  });
-
-  /// Null proceeds. A question requests confirmation for this input.
-  Future<String?> onInput({required String id, required String text});
-
   Future<RegistryCompile> compile(String sourceDir);
 
   /// The consented rare path for non-standard WIT worlds: the caller has

@@ -10,29 +10,13 @@ import 'package:wasm_components/wasm_components.dart'
 
 import 'package:tina_wasm/src/components/tina_plugin_admin.dart' as wit;
 import 'package:tina_wasm/src/registry_port.dart';
+import 'installed_component.dart';
 
 /// The port over the generated host import.
 final class WitPluginRegistryPort implements PluginRegistryPort {
   const WitPluginRegistryPort(this._registry);
 
   final wit.Registry _registry;
-
-  @override
-  void declareBundled({
-    required String id,
-    required String artifact,
-    required bool prompt,
-    required bool input,
-  }) {
-    final result = _outcome(_registry.declareBundled(
-      id: id,
-      artifact: artifact,
-      hooks: wit.RegistryBundledHooks(0).withPrompt(prompt).withInput(input),
-    ));
-    if (!result.ok) {
-      throw StateError('Could not declare bundled plugin $id (${result.failure!.label}).');
-    }
-  }
 
   @override
   Future<RegistryCompile> compile(String sourceDir) async {
@@ -97,6 +81,9 @@ final class WitPluginRegistryPort implements PluginRegistryPort {
     required String artifact,
     required List<String> grants,
   }) async {
+    if (id == systemInstructionArtifact.id || id == grokGuardArtifact.id) {
+      return const RegistryOutcome.failed(RegistryFailure.denied);
+    }
     final result = await _registry.load(
       id: id,
       artifact: artifact,
@@ -181,18 +168,6 @@ final class WitPluginRegistryPort implements PluginRegistryPort {
     );
     return switch (result) {
       OkResult(value: final section) => section,
-      ErrorResult(value: final error) => throw PluginBuildViaRegistryException(
-        registryFailureFromWit(error).label,
-      ),
-    };
-  }
-
-  @override
-  Future<String?> onInput({required String id, required String text}) async {
-    final result = await _registry.onInput(id: id, text: text);
-    return switch (result) {
-      OkResult(value: final question) =>
-        question.hasValue ? question.requireValue() : null,
       ErrorResult(value: final error) => throw PluginBuildViaRegistryException(
         registryFailureFromWit(error).label,
       ),
