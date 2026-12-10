@@ -24,6 +24,13 @@ class ModelStub(BaseHTTPRequestHandler):
 
     def do_POST(self):
         request = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        system = request.get('system')
+        if system is None:
+            system = next((m['content'] for m in request['messages']
+                           if m['role'] in ('system', 'developer')), '')
+        if isinstance(system, list):
+            system = '\n'.join(block['text'] for block in system if block['type'] == 'text')
+        self.server.system_prompts.put(system)
         if self.path == '/coding/v4/chat/completions':
             assert self.headers.get('Authorization') == 'Bearer fixture-key'
             assert request['model'] == 'glm-fixture'
@@ -69,11 +76,14 @@ class ModelStub(BaseHTTPRequestHandler):
 
 
 def check_engine(host, workspace, config, store, env):
+    plugin = Path(__file__).resolve().parents[1] / 'fixtures/tina_prompt_plugin.component.wasm'
     target = workspace / 'note.txt'
     original = 'original content longer than the replacement\n'
     target.write_text(original, encoding='utf-8')
     with tempfile.TemporaryFile(mode='w+', encoding='utf-8') as stderr, subprocess.Popen(
-        [str(host), '--headless', f'--config-file={config}', f'--store-file={store}'],
+        [str(host), '--headless', f'--config-file={config}', f'--store-file={store}',
+         f'--plugin-component={plugin}',
+         '--plugin-grant=session.read-context'],
         cwd=workspace, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
         stderr=stderr, text=True, encoding='utf-8',
     ) as process:
@@ -202,6 +212,19 @@ def check_provider_discovery(host, workspace, env, port):
     print('PASS missing provider diagnostic and catalog-backed chat', flush=True)
 
 
+def check_prompt_sections(queue, attached):
+    prompts = []
+    while not queue.empty():
+        prompts.append(queue.get_nowait())
+    assert prompts, 'the model received no requests'
+    first = 'You are tina, a terminal coding agent.'
+    for prompt in prompts:
+        assert prompt.startswith(first) and prompt.count(first) == 1, prompt
+        assert prompt.count(';run=') == int(attached), prompt
+    print('PASS bundled prompt appears once and first' +
+          (' alongside the attached component' if attached else ''), flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('cli', type=Path)
@@ -227,11 +250,14 @@ def main():
             'models = ["smoke|Smoke model"]\n', encoding='utf-8')
         env = {'PATH': os.defpath, 'HOME': str(home), 'TERM': 'xterm-256color',
                'LANG': 'en_US.UTF-8'}
+        server.system_prompts = Queue()
         worker = threading.Thread(target=server.serve_forever, daemon=True)
         worker.start()
         try:
             check_provider_discovery(args.host.resolve(), workspace, env, server.server_port)
+            check_prompt_sections(server.system_prompts, attached=False)
             session = check_engine(args.host.resolve(), workspace, config, store, env)
+            check_prompt_sections(server.system_prompts, attached=True)
             check_resume(args.cli.resolve(), args.host.resolve(), workspace, config, env, session)
         finally:
             server.shutdown()

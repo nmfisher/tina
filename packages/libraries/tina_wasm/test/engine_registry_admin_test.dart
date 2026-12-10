@@ -15,6 +15,9 @@ import 'package:tina_wasm/src/engine_registry.dart';
 import 'package:tina_wasm/src/plugin_admin.dart';
 import 'package:tina_wasm/src/plugin_manager.dart';
 import 'package:tina_wasm/src/remote_prompt_plugin.dart';
+import 'package:tina_wasm/src/registry_port.dart';
+
+class _Registry extends Fake implements PluginRegistryPort {}
 
 final class _RecordingBridge implements PromptPluginHostBridge {
   final opened = <String>[];
@@ -57,6 +60,7 @@ void main() {
   test('the registry carries the admin without the remote-prompt opt-in',
       () {
     final registry = wasmEngineRegistry(
+      pluginRegistryPort: _Registry(),
       remotePromptHost: _RecordingBridge(),
     );
 
@@ -68,6 +72,7 @@ void main() {
   test('with the remote-prompt plugin selected, both plugins are carried',
       () {
     final registry = wasmEngineRegistry(
+      pluginRegistryPort: _Registry(),
       remotePromptHost: _RecordingBridge(),
       includeRemotePromptPlugin: true,
     );

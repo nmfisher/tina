@@ -5,6 +5,7 @@ Drives the released `tina-wasm-host --headless` over its pipes protocol with a
 loopback model stub (the harness is the human: approvals come as events and
 are answered), in the layout install.sh --wasm --with-compiler produces:
 
+  <install>/bin/system-instruction.component.wasm
   <install>/bin/tina-wasm-host
   <install>/lib/libtina_dart_compiler.{so,dylib}   (installed in phase 2)
 
@@ -291,6 +292,7 @@ def main():
         install = root / 'install'
         (install / 'bin').mkdir(parents=True)
         shutil.copy2(args.host.resolve(), install / 'bin' / 'tina-wasm-host')
+        shutil.copy2(args.host.resolve().with_name('system-instruction.component.wasm'), install / 'bin')
         (install / 'bin' / 'tina-wasm-host').chmod(0o755)
         lib_dir = install / 'lib'
         lib_dir.mkdir()

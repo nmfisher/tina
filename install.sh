@@ -22,8 +22,8 @@
 #                              .../tina-wasm-host so both can coexist)
 #   --version vX.Y.Z           install a specific tag instead of latest
 #   --insecure-checksum-only   skip signature verification (checksum only)
-#   --wasm                     install the wasm runner (single sandboxed
-#                              binary; launcher tina-wasm-host) instead of
+#   --wasm                     install the wasm runner and bundled component
+#                              (launcher tina-wasm-host) instead of
 #                              the native bundle. Ships for macos-arm64 and
 #                              linux-x64 only.
 #   --with-compiler            (with --wasm) also install the release's
@@ -259,7 +259,7 @@ owned_bundle() {
 }
 
 # The wasm runner's bundle: same ownership discipline, much simpler shape —
-# the marker, bin/ with exactly one binary, and (install.sh --with-compiler)
+# the marker, bin/ with the runner and its bundled prompt component, and (install.sh --with-compiler)
 # lib/ with exactly the compiler add-on under its platform name; nothing
 # else. (The archive ships a flat wasm-host/tina-wasm-host; the installer
 # normalizes it to bin/.) A re-install without --with-compiler replaces the
@@ -278,7 +278,7 @@ owned_wasm_bundle() {
           [ -e "$f" ] || [ -L "$f" ] || continue
           [ -f "$f" ] && [ ! -L "$f" ] || return 1
           case "$(basename "$entry")/$(basename "$f")" in
-            bin/tina-wasm-host|lib/libtina_dart_compiler.so|lib/libtina_dart_compiler.dylib) ;;
+            bin/tina-wasm-host|bin/system-instruction.component.wasm|lib/libtina_dart_compiler.so|lib/libtina_dart_compiler.dylib) ;;
             *) return 1 ;;
           esac
         done
@@ -318,17 +318,18 @@ fi
 
 tar -xzf "$TMP/$ASSET" -C "$TMP"
 if [ "$WASM" = 1 ]; then
-  # The wasm tarball is flat: one wasm-host/ directory holding the single
-  # host binary (embedded engine + TUI components). Validate that shape
-  # strictly — nothing but the binary may hide in there.
+  # Earlier releases shipped only the runner. Accept both archive layouts.
   SOURCE="$TMP/wasm-host"
   [ -f "$SOURCE/tina-wasm-host" ] && [ ! -L "$SOURCE/tina-wasm-host" ] ||
     die 'wasm-host/tina-wasm-host not found in the archive'
   for entry in "$SOURCE"/* "$SOURCE"/.[!.]* "$SOURCE"/..?*; do
     [ -e "$entry" ] || [ -L "$entry" ] || continue
     [ ! -L "$entry" ] || die 'wasm-host archive contains a symlink'
-    [ "$(basename "$entry")" = tina-wasm-host ] ||
-      die "unexpected file in wasm-host archive: $entry"
+    [ -f "$entry" ] || die "unexpected directory in wasm-host archive: $entry"
+    case "$(basename "$entry")" in
+      tina-wasm-host|system-instruction.component.wasm) ;;
+      *) die "unexpected file in wasm-host archive: $entry" ;;
+    esac
   done
   chmod +x "$SOURCE/tina-wasm-host"
 else
@@ -347,6 +348,9 @@ if [ "$WASM" = 1 ]; then
   # Normalize the flat archive layout to the bundle shape (bin/ + marker).
   mkdir -p "$STAGE/bundle/bin"
   cp "$SOURCE/tina-wasm-host" "$STAGE/bundle/bin/tina-wasm-host"
+  if [ -f "$SOURCE/system-instruction.component.wasm" ]; then
+    cp "$SOURCE/system-instruction.component.wasm" "$STAGE/bundle/bin/"
+  fi
   if [ "$WITH_COMPILER" = 1 ]; then
     # <bundle>/lib/ is the host's first discovery path (<exe_dir>/../lib):
     # the add-on is found and verified (its own baked digest) on the next

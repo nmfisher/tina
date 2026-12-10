@@ -1,6 +1,6 @@
 /// The wasm engine's plugin registry: the portable subset of the
 /// first-party set, registered exactly as the native catalog registers
-/// its members — the same plugin classes (system instructions, provider
+/// its members — the bundled system instruction and portable classes (provider
 /// policy, mode controls, approvals channel, session controls), with
 /// `tina/tools` provided by the portable file-tools plugin.
 library;
@@ -23,7 +23,7 @@ import 'package:tina_mode/tina_mode.dart';
 import 'package:tina_plugin_registry/build_flow.dart' show LocalPluginBuild;
 import 'package:tina_tools/tina_tools.dart' as tt;
 import 'package:tina_session_controls/tina_session_controls.dart';
-import 'package:tina_system_instruction/tina_system_instruction.dart';
+import 'package:tina_engine_2/tina_engine_2.dart' show AgentPlugin, TurnContext;
 
 import 'package:tina_core/src/command.dart' show Command;
 import 'package:tina/src/session_context.dart';
@@ -83,12 +83,9 @@ PluginRegistry<SessionPluginContext> wasmEngineRegistry({
   /// /plugins status. Null keeps status as it was.
   PluginArtifactOrigin? pluginArtifact,
 
-  /// The host's dynamic registry (`tina:plugin-admin/registry`), from the
-  /// component's generated imports. When present — with the mode-policy
-  /// capability in the context — the admin plugin's build tool compiles
-  /// through the host's trusted service instead of falling back to the
-  /// front end.
-  PluginRegistryPort? pluginRegistryPort,
+  /// Dispatches the bundled prompt and the admin plugin's user mounts over
+  /// the host's `tina:plugin-admin/registry` import.
+  required PluginRegistryPort pluginRegistryPort,
 }) {
   // One lease book shared by the prompt adapter and the /plugins command:
   // the manager is the single writer, the adapter derives its lease from
@@ -116,8 +113,8 @@ PluginRegistry<SessionPluginContext> wasmEngineRegistry({
               'Saves conversations in the preopened store, resumes sessions.',
         ),
       PluginDefinition<SessionPluginContext>(
-        'tina/system-instruction',
-        (_) => const SystemInstructionPlugin(),
+        _SystemInstructionComponent.pluginId,
+        (_) => _SystemInstructionComponent(pluginRegistryPort),
         description: 'Supplies the agent identity and base instructions for conversations.',
       ),
       PluginDefinition<SessionPluginContext>(
@@ -329,4 +326,36 @@ PluginRegistry<SessionPluginContext> wasmEngineRegistry({
       ),
     ],
   );
+}
+
+/// Dispatch the bundled component at the same point in the prompt as the
+/// native system instruction. The admin plugin dispatches user mounts later.
+final class _SystemInstructionComponent extends AgentPlugin {
+  const _SystemInstructionComponent(this.registry);
+
+  static const pluginId = 'tina/system-instruction';
+  final PluginRegistryPort registry;
+
+  @override
+  String get id => pluginId;
+
+  @override
+  int get order => 5;
+
+  @override
+  Future<void> onPrompt(TurnContext c) async {
+    try {
+      final section = await registry.prompt(
+        id: id,
+        sessionId: c.input.id,
+        model: c.modelName,
+      );
+      if (!c.cancelled) c.promptSections.add(section);
+    } on PluginBuildViaRegistryException catch (error) {
+      throw StateError(
+        'Could not run $id (${error.label}). Check that '
+        'system-instruction.component.wasm is installed beside tina-wasm-host.',
+      );
+    }
+  }
 }

@@ -614,7 +614,7 @@ packages:
     source: path
     version: "0.1.0"
   tina_engine_2:
-    dependency: transitive
+    dependency: "direct main"
     description:
       path: "../../tina_engine_2"
       relative: true
@@ -782,7 +782,7 @@ packages:
     source: path
     version: "0.1.0"
   tina_system_instruction:
-    dependency: "direct main"
+    dependency: transitive
     description:
       path: "../../plugins/tina_system_instruction"
       relative: true

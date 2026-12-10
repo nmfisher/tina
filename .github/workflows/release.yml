@@ -15,8 +15,8 @@
 # Each target runs on a native runner (no QEMU): linux-arm64 on the free
 # public arm64 Ubuntu runner.
 #
-# The wasm runner (tina-wasm-host) is a SEPARATE matrix: a single-file
-# Rust binary with the engine + TUI wasm components embedded and their
+# The wasm runner matrix ships the system-instruction component alongside
+# a Rust binary with the engine + TUI wasm components embedded and their
 # AOT-precompiled twins, built from this checkout's Dart sources via the
 # paired wasm.dart repo (checked out at WASM_DART_REF below — the repos
 # ship as a pair). macOS signing/notarization mirrors the CLI targets.
@@ -606,7 +606,8 @@ jobs:
       - name: Package tarball
         run: |
           mkdir -p build/wasm-host/pkg/wasm-host
-          mv build/wasm-host/tina-wasm-host build/wasm-host/pkg/wasm-host/
+          mv build/wasm-host/tina-wasm-host build/wasm-host/system-instruction.component.wasm \
+            build/wasm-host/pkg/wasm-host/
           tar -czf "tina-wasm-host-${{ env.TAG }}-${{ matrix.target }}.tar.gz" \
             -C build/wasm-host/pkg wasm-host
           if command -v sha256sum >/dev/null 2>&1; then

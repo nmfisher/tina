@@ -96,6 +96,45 @@ fn grant_admission(grant: &str) -> GrantAdmission {
 /// Registry capacity: each entry owns an engine + boundary; a bound keeps
 /// a runaway loader from exhausting the machine.
 const MAX_ENTRIES: usize = 8;
+const SYSTEM_INSTRUCTION_ID: &str = "tina/system-instruction";
+
+struct BundledPrompt {
+    runtime: TinaPluginRuntime,
+    lease: String,
+}
+
+impl BundledPrompt {
+    fn open() -> wasmtime::Result<Self> {
+        let artifact =
+            std::env::current_exe()?.with_file_name("system-instruction.component.wasm");
+        let bytes = std::fs::read(&artifact).map_err(|error| {
+            wasmtime::Error::msg(format!("reading {}: {error}", artifact.display()))
+        })?;
+        let runtime = TinaPluginRuntime::with_limits(
+            crate::tina_plugin::plugin_engine()?,
+            bytes,
+            false,
+            PluginLimits::default(),
+        )?;
+        let lease = runtime.open().map_err(|error| {
+            wasmtime::Error::msg(format!("opening {}: {error:?}", artifact.display()))
+        })?;
+        let plugin = Self { runtime, lease };
+        let info = plugin.runtime.instance_info(&plugin.lease);
+        wasmtime::ensure!(
+            info.as_ref().map(|(id, _)| id.as_str()) == Some(SYSTEM_INSTRUCTION_ID),
+            "{} must declare {SYSTEM_INSTRUCTION_ID}",
+            artifact.display()
+        );
+        Ok(plugin)
+    }
+}
+
+impl Drop for BundledPrompt {
+    fn drop(&mut self) {
+        let _ = self.runtime.close(&self.lease);
+    }
+}
 
 #[derive(Clone)]
 struct Entry {
@@ -213,6 +252,9 @@ impl ConsentStore {
 }
 
 pub struct MultiPluginRegistry {
+    // Catalog-managed, so the admin's iteration over user mounts cannot
+    // dispatch it a second time. Instantiate only when the catalog selects it.
+    system_instruction: Mutex<Option<BundledPrompt>>,
     entries: Mutex<BTreeMap<String, Entry>>,
     consent: ConsentStore,
     compile: Mutex<Option<CompileService>>,
@@ -259,6 +301,7 @@ impl MultiPluginRegistry {
         allowed_artifact_roots
             .push(PathBuf::from(home).join(".tina/plugins"));
         Self {
+            system_instruction: Mutex::new(None),
             entries: Mutex::new(BTreeMap::new()),
             consent: ConsentStore::open(consent_file),
             compile: Mutex::new(compile.clone().map(CompileService::new)),
@@ -622,6 +665,9 @@ impl MultiPluginRegistry {
         grants: &[String],
         origin: &str,
     ) -> Result<PluginEntry, RegistryError> {
+        if id == SYSTEM_INSTRUCTION_ID {
+            return Err(RegistryError::Denied);
+        }
         if id.is_empty() || id.contains("__") {
             eprintln!(
                 "tina-wasm-host: plugin load: id {id:?} is not a valid registry \
@@ -853,6 +899,21 @@ impl MultiPluginRegistry {
         id: &str,
         frame: PluginCallFrame,
     ) -> Result<String, RegistryError> {
+        if id == SYSTEM_INSTRUCTION_ID {
+            let mut slot = self
+                .system_instruction
+                .lock()
+                .map_err(|_| RegistryError::Failed)?;
+            let plugin = match slot.as_ref() {
+                Some(plugin) => plugin,
+                None => slot.insert(BundledPrompt::open().map_err(|error| {
+                    eprintln!("tina-wasm-host: {SYSTEM_INSTRUCTION_ID}: {error}");
+                    RegistryError::Failed
+                })?),
+            };
+            return plugin.runtime.on_prompt(&plugin.lease, frame)
+                .map_err(RegistryError::from);
+        }
         let runtime = {
             let entries = self.entries.lock().map_err(|_| RegistryError::Failed)?;
             entries

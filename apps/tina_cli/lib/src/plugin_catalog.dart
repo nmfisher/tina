@@ -184,8 +184,6 @@ Map<String, String> pluginDescriptions(
   PluginRegistry<SessionPluginContext> registry,
 ) => {
   for (final id in registry.ids) id: registry.definition(id).description,
-  for (final definition in basePluginDefinitions())
-    definition.id: definition.description,
 };
 
 /// This catalog alone grants first-party names. Extension registration on

@@ -79,6 +79,14 @@ and `--env` provider credentials. `tool/engine_exit_test.sh` drives one
 full agent turn (provider call, `write` tool call, file edit) against
 both engines and requires PASS on both.
 
+## Bundled system instruction
+
+`tool/build_wasm_runner.sh` builds `system-instruction.component.wasm` alongside
+`tina-wasm-host`. Keep both files together when copying the runner. The default
+`tina/system-instruction` catalog entry opens the component on its first prompt
+and reuses the instance on subsequent turns. It runs with no grants and supplies
+the same first prompt section as the native plugin.
+
 ## Opt-in Wasm prompt plugin
 
 The engine can mount `tina/wasm-prompt`, a live `AgentPlugin` adapter for one host-selected component. Add these flags to the normal engine runner arguments:
