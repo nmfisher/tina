@@ -884,6 +884,7 @@ jobs:
           sh install-check.sh --wasm --with-compiler --dir "$dir" --bundle-dir "$bundle" --version "${{ env.TAG }}"
           test -L "$dir/tina-wasm-host" && test -x "$dir/tina-wasm-host"
           test "$(readlink "$dir/tina-wasm-host")" = "$bundle/bin/tina-wasm-host"
+          python3 tool/smoke_wasm_bundle.py "$RUNNER_TEMP/tina-installed/tina" "$dir/tina-wasm-host"
           lib="$(find "$bundle/lib" -name 'libtina_dart_compiler.*' | head -1)"
           test -n "$lib" || { echo "installed wasm bundle is missing the compiler add-on at $bundle/lib" >&2; exit 1; }
           echo "installed add-on: $lib ($(wc -c < "$lib") bytes)"
