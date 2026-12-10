@@ -131,7 +131,7 @@ async fn a_component_importing_the_full_admin_surface_instantiates_through_the_l
 /// the probe source itself.
 #[test]
 fn the_probe_imports_every_member_of_both_interfaces() {
-    assert_eq!(REGISTRY_MEMBERS.len(), 13, "registry members drifted");
+    assert_eq!(REGISTRY_MEMBERS.len(), 14, "registry members drifted");
     assert_eq!(SESSION_MEMBERS.len(), 3, "session members drifted");
     for (member, _) in REGISTRY_MEMBERS {
         assert!(
