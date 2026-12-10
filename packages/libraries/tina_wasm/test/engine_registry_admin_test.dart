@@ -17,7 +17,11 @@ import 'package:tina_wasm/src/plugin_manager.dart';
 import 'package:tina_wasm/src/remote_prompt_plugin.dart';
 import 'package:tina_wasm/src/registry_port.dart';
 
-class _Registry extends Fake implements PluginRegistryPort {}
+final class _Registry implements PluginRegistryPort {
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnsupportedError('Unexpected registry call: ${invocation.memberName}');
+}
 
 final class _RecordingBridge implements PromptPluginHostBridge {
   final opened = <String>[];
