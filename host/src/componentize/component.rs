@@ -451,14 +451,36 @@ impl Linker {
 
     /// Instantiates the program module against `libc` and the component
     /// instance [component_instance] (the inline exports of its
-    /// `component.*` imports).
-    pub fn instantiate_program(&mut self, program_module: u32, libc: u32, component_instance: u32) -> u32 {
-        let program = self.component.core_instantiate(
-            program_module,
-            vec![("libc".into(), libc), ("component".into(), component_instance)],
-        );
+    /// `component.*` imports), plus the extra core instances the program
+    /// imports by name (`fixture` for the C module).
+    pub fn instantiate_program(
+        &mut self,
+        program_module: u32,
+        libc: u32,
+        component_instance: u32,
+        extra_args: &[(String, u32)],
+    ) -> u32 {
+        let mut args = vec![
+            ("libc".to_owned(), libc),
+            ("component".to_owned(), component_instance),
+        ];
+        args.extend(extra_args.iter().cloned());
+        let program = self.component.core_instantiate(program_module, args);
         self.program = Some(program);
         program
+    }
+
+    /// Defines an extra core module (the C fixture) without instantiating
+    /// it; [Self::instantiate_module] turns it into an instance.
+    pub fn define_extra_module(&mut self, wasm: Vec<u8>) -> u32 {
+        self.component.define_module(wasm)
+    }
+
+    /// Instantiates a core module with `(import module name, instance)`
+    /// arguments. Used for the extra modules: the program then imports
+    /// their exports by module name.
+    pub fn instantiate_module(&mut self, module: u32, args: Vec<(String, u32)>) -> u32 {
+        self.component.core_instantiate(module, args)
     }
 
     /// A core instance with the given inline exports.
@@ -954,6 +976,28 @@ impl Linker {
         Ok(self.component.canon_primitive(opcode, None))
     }
 
+    /// `canon context.set i32 <slot>`.
+    pub fn lower_context_set(&mut self, slot: u32) -> Result<u32> {
+        let mut opcode = vec![0x0b, 0x7f];
+        write_uleb(&mut opcode, slot);
+        Ok(self.component.canon_primitive(opcode, None))
+    }
+
+    /// A canon primitive with no payload type: `canon subtask.drop`,
+    /// `canon waitable-set.new/drop`, `canon waitable.join`, and the sync
+    /// `canon subtask.cancel`.
+    pub fn lower_canon_primitive(&mut self, kind: PrimitiveKind) -> Result<u32> {
+        let opcode = match kind {
+            PrimitiveKind::SubtaskCancel => vec![0x06, 0x00],
+            PrimitiveKind::SubtaskDrop => vec![0x0d],
+            PrimitiveKind::WaitableSetNew => vec![0x1f],
+            PrimitiveKind::WaitableSetDrop => vec![0x22],
+            PrimitiveKind::WaitableJoin => vec![0x23],
+            other => return Err(format!("{other:?} is not a payload-free canon primitive")),
+        };
+        Ok(self.component.canon_primitive(opcode, None))
+    }
+
     /// A canon primitive over a type.
     pub fn lower_primitive(
         &mut self,
@@ -973,11 +1017,41 @@ impl Linker {
             PrimitiveKind::FutureWrite => (0x17, true),
             PrimitiveKind::FutureDropReadable => (0x1a, false),
             PrimitiveKind::FutureDropWritable => (0x1b, false),
+            PrimitiveKind::TaskReturn => (0x09, true),
+            PrimitiveKind::SubtaskCancel
+            | PrimitiveKind::SubtaskDrop
+            | PrimitiveKind::WaitableSetNew
+            | PrimitiveKind::WaitableSetDrop
+            | PrimitiveKind::WaitableJoin => (0x00, false),
         };
-        let payload = payload.ok_or_else(|| format!("{kind:?} needs a type"))?;
-        let ty = self.map_type(payload)?;
+        if matches!(
+            kind,
+            PrimitiveKind::SubtaskCancel
+                | PrimitiveKind::SubtaskDrop
+                | PrimitiveKind::WaitableSetNew
+                | PrimitiveKind::WaitableSetDrop
+                | PrimitiveKind::WaitableJoin
+        ) {
+            return Err(format!("{kind:?} is payload-free; use lower_canon_primitive"));
+        }
         let mut opcode = vec![opcode];
-        write_uleb(&mut opcode, ty);
+        if kind == PrimitiveKind::TaskReturn {
+            // `task.return` takes an optional result: `0x00 <type>` for
+            // one, `0x01 0x00` for none (the Dart componentizer's
+            // `TaskReturn.serialize`).
+            match payload {
+                Some(payload) => {
+                    let ty = self.map_type(payload)?;
+                    opcode.push(0x00);
+                    write_uleb(&mut opcode, ty);
+                }
+                None => opcode.extend_from_slice(&[0x01, 0x00]),
+            }
+        } else {
+            let payload = payload.ok_or_else(|| format!("{kind:?} needs a type"))?;
+            let ty = self.map_type(payload)?;
+            write_uleb(&mut opcode, ty);
+        }
         let resolved = if has_options {
             Some(self.resolve_options(options)?)
         } else {
