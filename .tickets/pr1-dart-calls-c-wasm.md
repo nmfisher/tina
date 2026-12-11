@@ -199,7 +199,8 @@ The eight values are, in order: `count('héllo').codePoints = 5`,
 1. **Branch name.** The brief names `asb/dart-calls-c-wasm-p1`; the
    workspace had `asb/asb-dart-calls-c-wasm-p1` checked out at the same
    commit. Work is committed on the branch the brief names, cut fresh
-   from `origin/main`; the pre-existing branch was left untouched.
+   from `origin/main`; the pre-existing branch was fast-forwarded to the
+   same commits so either name resolves to the work. Nothing was pushed.
 2. **Runtime.** "Under Wasmtime" is the repo's `tina-case-runner`, not the
    stock `wasmtime` CLI: the component imports `wasm:dart/trace` and uses
    `future.write`, which the stock CLI cannot host (the latter needs the
