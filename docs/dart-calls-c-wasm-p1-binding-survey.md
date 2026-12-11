@@ -29,7 +29,7 @@ That is the binding style the fixture copies: a generated-looking
 ## Construct 1 — a UTF-8 string into C
 
 Representative call: `Plane.putStr` / `putStrYX` (`lib/src/plane.dart`,
-`putStr` at line 406, `putStrYX` at line 398).
+`putStr` at line 409, `putStrYX` at line 396).
 
 ```dart
 int putStr(String value) {
@@ -68,16 +68,16 @@ What each construct does:
   synchronously; nothing retains the pointer after the call.
 
 The same pattern appears in `Notcurses._fdopenFile`
-(`lib/src/notcurses.dart:261`, `malloc.free` explicitly) and in
-`Notcurses.init` (`lib/src/notcurses.dart:463`). `Notcurses.canUtf8` and
+(`lib/src/notcurses.dart:260`, `malloc.free` explicitly) and in
+`Notcurses.lexMargins` (`lib/src/notcurses.dart:462`). `Notcurses.canUtf8` and
 the other boolean queries are the degenerate case: no argument beyond the
 opaque `Pointer<notcurses>`.
 
 ## Construct 2 — fields out of a C struct
 
 Representative call: `Notcurses.get` fills a caller-allocated `ncinput`
-(`lib/src/notcurses.dart:494-509`), and `Key` reads its fields
-(`lib/src/key.dart:315-371`).
+(`lib/src/notcurses.dart:496-511`), and `Key` reads its fields
+(`lib/src/key.dart:321-377`).
 
 The ffigen struct (`lib/src/ffi/notcurses_g.dart:2800`):
 
@@ -147,10 +147,10 @@ What each construct does:
   becomes `nullptr`), and `Notcurses.get` calls it on the error path before
   dropping the `Key`.
 
-A second, simpler shape in the same family is `Plane.dimYX`
-(`lib/src/plane.dart:271`): two `calloc<Int32>` out-parameters, C writes
+A second, simpler shape in the same family is `Plane.dimyx`
+(`lib/src/plane.dart:270`): two `calloc<Int32>` out-parameters, C writes
 them, Dart reads `y.value` / `x.value`, then frees them. And
-`Notcurses.version` (`lib/src/notcurses.dart:585`) uses `Arena` for four
+`Notcurses.version` (`lib/src/notcurses.dart:598`) uses `Arena` for four
 `Int32` out-parameters with `using(...)` cleanup.
 
 ## What this means for PR 2
