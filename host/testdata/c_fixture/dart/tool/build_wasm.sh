@@ -53,9 +53,9 @@ C_MODULE=${C_MODULE:-$fixture_dir/build/wasm32-unknown-unknown/release/fixture.w
 mkdir -p "$WORK"
 
 # 1. Package resolution (offline when the lockfile is current; a fresh
-#    checkout can drop --offline and fetch the pinned git dependencies).
+#    checkout without a warm pub cache falls back to a normal fetch).
 if [ ! -f .dart_tool/package_config.json ]; then
-  "$DART" pub get --offline
+  "$DART" pub get --offline || "$DART" pub get
 fi
 
 # 2. The generated WIT bindings and the ABI json. Regenerate when asked;
