@@ -266,8 +266,13 @@ pub enum ImportResolution {
     PrimitiveType { primitive: PrimitiveKind, ty: TypeId },
     /// A canon primitive over an optional payload type.
     PrimitiveOptType { primitive: PrimitiveKind, ty: Option<TypeId> },
+    /// A canon primitive with no payload (`canon waitable-set.new`,
+    /// `canon subtask.drop`, ...).
+    CanonPrimitive { primitive: PrimitiveKind },
     /// `canon context.get i32 <slot>`.
     ContextGet { slot: u32 },
+    /// `canon context.set i32 <slot>`.
+    ContextSet { slot: u32 },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -283,6 +288,18 @@ pub enum PrimitiveKind {
     FutureWrite,
     FutureDropReadable,
     FutureDropWritable,
+    /// `canon task.return` (the async callback return).
+    TaskReturn,
+    /// `canon subtask.cancel` (sync form, the Dart transform's shape).
+    SubtaskCancel,
+    /// `canon subtask.drop`.
+    SubtaskDrop,
+    /// `canon waitable-set.new`.
+    WaitableSetNew,
+    /// `canon waitable-set.drop`.
+    WaitableSetDrop,
+    /// `canon waitable.join`.
+    WaitableJoin,
 }
 
 /// One import of the program module (`component.<import_name>`).
@@ -360,11 +377,17 @@ impl Abi {
                 .package
                 .and_then(|package| json.world.packages.get(package))
                 .ok_or_else(|| format!("interface {interface} has no package"))?;
-            let (name, version) = package
-                .name
-                .split_once('@')
-                .ok_or_else(|| format!("package {:?} has no version", package.name))?;
-            Ok(format!("{name}/{}@{version}", def.name))
+            let (name, version) = match package.name.split_once('@') {
+                Some((name, version)) => (name, Some(version)),
+                // A versionless WIT package (`wasmdart:tests` in
+                // host/world.wit) keeps its versionless interface names;
+                // the Dart reader does the same (`Package.parse`).
+                None => (package.name.as_str(), None),
+            };
+            Ok(match version {
+                Some(version) => format!("{name}/{}@{version}", def.name),
+                None => format!("{name}/{}", def.name),
+            })
         };
         let interface_names: Vec<String> = (0..json.world.interfaces.len())
             .map(|index| full_name(index))
@@ -445,6 +468,23 @@ impl Abi {
                     let resource_type = field(definition, "resource_type")?.as_u64().ok_or("bad resource_type")? as usize;
                     let resource = reader.deserialize_type_index(resource_type, None, None)?;
                     ImportResolution::ResourceDrop { resource }
+                }
+                "TaskReturn" => {
+                    // The async callback return of `invoke-test`: a canon
+                    // `task.return` with zero or one result type.
+                    let results = definition
+                        .get("result_list")
+                        .and_then(|value| value.as_array())
+                        .ok_or_else(|| format!("bad TaskReturn result_list in {definition:?}"))?;
+                    let ty = match results.len() {
+                        0 => None,
+                        1 => Some(reader.deserialize_type(&results[0], None, None)?),
+                        _ => return Err("TaskReturn with more than one result type".into()),
+                    };
+                    ImportResolution::PrimitiveOptType {
+                        primitive: PrimitiveKind::TaskReturn,
+                        ty,
+                    }
                 }
                 other => return Err(format!("unsupported import definition {other:?}")),
             };

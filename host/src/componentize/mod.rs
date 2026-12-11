@@ -26,12 +26,24 @@ use std::collections::HashSet;
 
 use abi::{
     Abi, AbiFunction, AbiInterface, AbiJson, CanonicalOptions, ImportResolution, ImportedFunction,
-    PrimitiveKind, TypeKind,
+    Primitive, PrimitiveKind, TypeKind,
 };
 use component::Linker;
 use core::{bodies, CoreModule, ImportKind, Transform};
 
 type Result<T> = std::result::Result<T, String>;
+
+/// One extra core module the program imports by name (the C fixture:
+/// `@pragma('wasm:import', 'fixture.fix_count')` lowers to a core import
+/// `fixture.fix_count`, and the linker instantiates the module whose name
+/// is `fixture` and passes it to the program).
+#[derive(Clone, Copy)]
+pub struct ExtraModule<'a> {
+    /// The import module name (`fixture` in `fixture.fix_count`).
+    pub name: &'a str,
+    /// The core module bytes.
+    pub bytes: &'a [u8],
+}
 
 /// The componentizer's inputs.
 pub struct Inputs<'a> {
@@ -43,6 +55,17 @@ pub struct Inputs<'a> {
     pub runtime_helpers: &'a [u8],
     /// The world the ABI was generated for (`plugin-component`).
     pub world: &'a str,
+    /// Extra core modules the program imports, each under its own module
+    /// name. They are instantiated in dependency order (an extra module
+    /// may import another extra module by name, or the runtime helpers as
+    /// `libc` / `env`) and passed to the program instantiation.
+    pub extra_modules: &'a [ExtraModule<'a>],
+    /// Whether the component may import `wasi:clocks`. The packaged host
+    /// refuses those imports at plugin admission, so the compile service
+    /// keeps the old "the host does not admit" failure; the case runner
+    /// serves them (WASI p3), so the standalone packaging tool admits
+    /// them. Unused clocks are stubbed either way.
+    pub admit_clocks: bool,
 }
 
 /// What the componentizer did, for the compile log and the tests.
@@ -56,6 +79,8 @@ pub struct Report {
     pub renamed: Vec<String>,
     /// The `component.*` imports wired into the component instance.
     pub wired: Vec<String>,
+    /// The extra core modules instantiated, in instantiation order.
+    pub extra_modules: Vec<String>,
     /// The interfaces the component imports.
     pub imports: Vec<String>,
     pub core_module_bytes: usize,
@@ -72,13 +97,13 @@ pub fn componentize(inputs: &Inputs<'_>) -> Result<(Vec<u8>, Report)> {
         core_module_bytes: inputs.core_module.len(),
         ..Report::default()
     };
-    let transformed = transform(module, &mut abi, &mut report)?;
+    let transformed = transform(module, &mut abi, &mut report, inputs.extra_modules, inputs.admit_clocks)?;
     // Diagnostics: TINA_COMPONENTIZE_DUMP=<dir> keeps the intermediates.
     if let Some(dir) = std::env::var_os("TINA_COMPONENTIZE_DUMP") {
         let _ = std::fs::create_dir_all(&dir);
         let _ = std::fs::write(std::path::Path::new(&dir).join("core.transformed.wasm"), &transformed);
     }
-    let component = assemble(&abi, inputs.runtime_helpers, transformed, &mut report)?;
+    let component = assemble(&abi, inputs.runtime_helpers, transformed, inputs.extra_modules, &mut report)?;
     if let Some(dir) = std::env::var_os("TINA_COMPONENTIZE_DUMP") {
         let _ = std::fs::write(std::path::Path::new(&dir).join("component.wasm"), &component);
     }
@@ -89,9 +114,15 @@ pub fn componentize(inputs: &Inputs<'_>) -> Result<(Vec<u8>, Report)> {
 /// `ModuleTransformer.transform`: rewire the embedder's `dart.*` imports,
 /// register the implicit component imports, prune exports, and add the
 /// start wrapper. Returns the transformed module.
-fn transform(module: CoreModule, abi: &mut Abi, report: &mut Report) -> Result<Vec<u8>> {
+fn transform(
+    module: CoreModule,
+    abi: &mut Abi,
+    report: &mut Report,
+    extra_modules: &[ExtraModule<'_>],
+    admit_clocks: bool,
+) -> Result<Vec<u8>> {
     let mut transform = Transform::new(module);
-    patch_imports(&mut transform, abi, report)?;
+    patch_imports(&mut transform, abi, report, extra_modules, admit_clocks)?;
     // Every exported ABI function, its post-return, the async callback,
     // and the component's resource destructors survive; nothing else does.
     let mut expected: Vec<String> = Vec::new();
@@ -149,7 +180,13 @@ fn replacer_for(name: &str) -> Option<Replacer> {
     })
 }
 
-fn patch_imports(transform: &mut Transform, abi: &mut Abi, report: &mut Report) -> Result<()> {
+fn patch_imports(
+    transform: &mut Transform,
+    abi: &mut Abi,
+    report: &mut Report,
+    extra_modules: &[ExtraModule<'_>],
+    admit_clocks: bool,
+) -> Result<()> {
     let imports: Vec<_> = transform.imports().to_vec();
     let mut handled: HashSet<usize> = HashSet::new();
     // The `dart.*` imports the module still declares are the "is this
@@ -234,42 +271,14 @@ fn patch_imports(transform: &mut Transform, abi: &mut Abi, report: &mut Report) 
                 register_stdout(abi)?;
             }
             Replacer::Clock => {
-                // Clocks: stubbed when the feature is unused; used, they
-                // need wasi:clocks, which the host does not admit.
-                let used = match import.name.as_str() {
-                    "wasi_now" => dart_used("currentTime"),
-                    "wasi_iana_id" => dart_used("timeZoneNameForClampedSeconds"),
-                    "wasi_monotonic_now" => dart_used("monotonicClockTicks"),
-                    "wasi_monotonic_getResolution" => {
-                        dart_used("monotonicClockFrequency") || dart_used("monotonicClockTicks")
-                    }
-                    "wasi_monotonic_waitFor" => true,
-                    _ => true,
-                };
-                if used {
-                    return Err(format!(
-                        "the plugin uses dart:io clocks (dart.{}), which need the \
-                         wasi:clocks imports the host does not admit",
-                        import.name
-                    ));
-                }
-                let type_index = match &transform.module().imports()[index].kind {
-                    ImportKind::Func(type_index) => *type_index,
-                    _ => unreachable!(),
-                };
-                let returns_i64 = transform
-                    .module()
-                    .function_type(type_index)
-                    .map(|(_, results)| results.len() == 1)
-                    .unwrap_or(false);
-                // Unnamed, as the Dart's clock stubs are.
-                let target = transform.append_function(
-                    type_index,
-                    if returns_i64 { bodies::const_i64_zero() } else { bodies::empty() },
-                    "",
-                )?;
-                transform.remove_function_import(index, target)?;
-                report.stubbed.push(format!("dart.{}", import.name));
+                // The Dart transform's clock handling: the monotonic
+                // clock's `wait-for` is always registered (the async
+                // event loop uses it), `now`/`get-resolution` only when
+                // the corresponding dart:io API is used, and the system
+                // clock / timezone only on `DateTime.now()` /
+                // `timeZoneName`. Unused ones are stubbed so the component
+                // keeps no host dependency it does not need.
+                register_clock(abi, transform, report, index, import, &dart_used, admit_clocks)?;
                 handled.insert(index);
             }
             Replacer::StackTrace | Replacer::Timeline => {
@@ -328,6 +337,14 @@ fn patch_imports(transform: &mut Transform, abi: &mut Abi, report: &mut Report) 
         if import.module == "libc" {
             continue;
         }
+        // A C module: the program imports `fixture.fix_count` and the
+        // linker instantiates the module named `fixture`, passing it to
+        // the program. The import stays exactly as dart2wasm emitted it;
+        // the symbol-to-module mapping is the module name, not glue.
+        if let Some(extra) = extra_modules.iter().find(|extra| extra.name == import.module) {
+            validate_extra_import(extra, transform, import)?;
+            continue;
+        }
         if import.module == "component" {
             // Implicit dependencies registered above resolve like any
             // other ABI import.
@@ -339,22 +356,55 @@ fn patch_imports(transform: &mut Transform, abi: &mut Abi, report: &mut Report) 
             }
             // The canon intrinsics pkg:wasm_components declares.
             if import.name.starts_with("canon.") {
-                match import.name.as_str() {
-                    "canon.context.get_i32_0" => {
-                        abi.imports.push(ImportedFunction {
-                            import_name: import.name.clone(),
-                            lower_options: CanonicalOptions::default(),
-                            resolution: ImportResolution::ContextGet { slot: 0 },
-                            exists_in_program: true,
-                        });
-                        continue;
+                let resolution = match import.name.as_str() {
+                    "canon.context.get_i32_0" => ImportResolution::ContextGet { slot: 0 },
+                    "canon.context.set_i32_0" => ImportResolution::ContextSet { slot: 0 },
+                    "canon.waitable-set.new" => ImportResolution::CanonPrimitive {
+                        primitive: PrimitiveKind::WaitableSetNew,
+                    },
+                    "canon.waitable-set.drop" => ImportResolution::CanonPrimitive {
+                        primitive: PrimitiveKind::WaitableSetDrop,
+                    },
+                    "canon.waitable.join" => ImportResolution::CanonPrimitive {
+                        primitive: PrimitiveKind::WaitableJoin,
+                    },
+                    "canon.subtask.drop" => ImportResolution::CanonPrimitive {
+                        primitive: PrimitiveKind::SubtaskDrop,
+                    },
+                    "canon.subtask.cancel" => ImportResolution::CanonPrimitive {
+                        primitive: PrimitiveKind::SubtaskCancel,
+                    },
+                    "canon.future<void>.new"
+                    | "canon.future<void>.read"
+                    | "canon.future<void>.write"
+                    | "canon.future<void>.drop-read"
+                    | "canon.future<void>.drop-write" => {
+                        let primitive = match import.name.as_str() {
+                            "canon.future<void>.new" => PrimitiveKind::FutureNew,
+                            "canon.future<void>.read" => PrimitiveKind::FutureRead,
+                            "canon.future<void>.write" => PrimitiveKind::FutureWrite,
+                            "canon.future<void>.drop-read" => PrimitiveKind::FutureDropReadable,
+                            "canon.future<void>.drop-write" => PrimitiveKind::FutureDropWritable,
+                            _ => unreachable!(),
+                        };
+                        ImportResolution::PrimitiveType {
+                            primitive,
+                            ty: abi.push_type(TypeKind::Future(None)),
+                        }
                     }
                     other => {
                         return Err(format!(
                             "unsupported canon intrinsic component.{other}"
                         ))
                     }
-                }
+                };
+                abi.imports.push(ImportedFunction {
+                    import_name: import.name.clone(),
+                    lower_options: CanonicalOptions::default(),
+                    resolution,
+                    exists_in_program: true,
+                });
+                continue;
             }
             return Err(format!(
                 "import component.{} is not registered in the ABI",
@@ -364,6 +414,328 @@ fn patch_imports(transform: &mut Transform, abi: &mut Abi, report: &mut Report) 
         return Err(format!(
             "unsupported import {}.{}: the componentizer knows libc, component and dart",
             import.module, import.name
+        ));
+    }
+    Ok(())
+}
+
+/// `_ClockImports`: the wasi:clocks imports the async runtime needs. The
+/// monotonic clock's `wait-for` is always registered (the Dart event loop
+/// uses it); `now`/`get-resolution` only when the corresponding dart:io
+/// API is used, and the system clock / timezone only on `DateTime.now()`
+/// / `timeZoneName`. Unused ones are stubbed so the component keeps no
+/// host dependency it does not need.
+fn register_clock(
+    abi: &mut Abi,
+    transform: &mut Transform,
+    report: &mut Report,
+    index: usize,
+    import: &core::Import,
+    dart_used: &dyn Fn(&str) -> bool,
+    admit_clocks: bool,
+) -> Result<()> {
+    let used = match import.name.as_str() {
+        "wasi_now" => dart_used("currentTime"),
+        "wasi_iana_id" => dart_used("timeZoneNameForClampedSeconds"),
+        "wasi_monotonic_now" => dart_used("monotonicClockTicks"),
+        "wasi_monotonic_getResolution" => {
+            dart_used("monotonicClockFrequency") || dart_used("monotonicClockTicks")
+        }
+        _ => true,
+    };
+    if used && !admit_clocks {
+        return Err(format!(
+            "the plugin uses dart:io clocks (dart.{}), which need the \
+             wasi:clocks imports the host does not admit",
+            import.name
+        ));
+    }
+    let type_index = match &transform.module().imports()[index].kind {
+        ImportKind::Func(type_index) => *type_index,
+        _ => unreachable!("a dart.* import is a function"),
+    };
+    let stub = |transform: &mut Transform, report: &mut Report, body: Vec<u8>| -> Result<()> {
+        let target = transform.append_function(type_index, body, "")?;
+        transform.remove_function_import(index, target)?;
+        report.stubbed.push(format!("dart.{}", import.name));
+        Ok(())
+    };
+    match import.name.as_str() {
+        "wasi_now" if dart_used("currentTime") => {
+            register_system_clock(abi)?;
+            rename_clock_import(
+                abi,
+                transform,
+                report,
+                index,
+                import,
+                "wasi:clocks/system-clock@0.3.0",
+                "now",
+                CanonicalOptions {
+                    uses_memory: true,
+                    ..CanonicalOptions::default()
+                },
+            )?;
+        }
+        "wasi_now" => stub(transform, report, bodies::empty())?,
+        "wasi_iana_id" if dart_used("timeZoneNameForClampedSeconds") => {
+            register_timezone(abi)?;
+            rename_clock_import(
+                abi,
+                transform,
+                report,
+                index,
+                import,
+                "wasi:clocks/timezone@0.3.0",
+                "iana-id",
+                CanonicalOptions {
+                    uses_memory: true,
+                    uses_strings: true,
+                    uses_realloc: true,
+                    ..CanonicalOptions::default()
+                },
+            )?;
+        }
+        "wasi_iana_id" => stub(transform, report, bodies::empty())?,
+        "wasi_monotonic_now" if dart_used("monotonicClockTicks") => {
+            register_monotonic_clock(abi)?;
+            rename_clock_import(
+                abi,
+                transform,
+                report,
+                index,
+                import,
+                "wasi:clocks/monotonic-clock@0.3.0",
+                "now",
+                CanonicalOptions::default(),
+            )?;
+        }
+        "wasi_monotonic_now" => stub(transform, report, bodies::const_i64_zero())?,
+        "wasi_monotonic_getResolution"
+            if dart_used("monotonicClockFrequency") || dart_used("monotonicClockTicks") =>
+        {
+            register_monotonic_clock(abi)?;
+            rename_clock_import(
+                abi,
+                transform,
+                report,
+                index,
+                import,
+                "wasi:clocks/monotonic-clock@0.3.0",
+                "get-resolution",
+                CanonicalOptions::default(),
+            )?;
+        }
+        "wasi_monotonic_getResolution" => stub(transform, report, bodies::const_i64_zero())?,
+        "wasi_monotonic_waitFor" => {
+            register_monotonic_clock(abi)?;
+            rename_clock_import(
+                abi,
+                transform,
+                report,
+                index,
+                import,
+                "wasi:clocks/monotonic-clock@0.3.0",
+                "wait-for",
+                CanonicalOptions {
+                    is_async: true,
+                    ..CanonicalOptions::default()
+                },
+            )?;
+        }
+        other => return Err(format!("unsupported dart clock import {other}")),
+    }
+    Ok(())
+}
+
+/// Renames one `dart.<clock>` import to `component.implicitImport_<clock>`
+/// and registers its canon lowering in the ABI (the Dart transform's
+/// `_ComponentImport` shape).
+fn rename_clock_import(
+    abi: &mut Abi,
+    transform: &mut Transform,
+    report: &mut Report,
+    index: usize,
+    import: &core::Import,
+    interface: &str,
+    function: &str,
+    options: CanonicalOptions,
+) -> Result<()> {
+    let import_name = format!("implicitImport_{}", import.name);
+    let renamed = transform.append_import_like(index, "component", &import_name)?;
+    transform.remove_function_import(index, renamed)?;
+    abi.imports.push(ImportedFunction {
+        import_name: import_name.clone(),
+        lower_options: options,
+        resolution: ImportResolution::InstanceFunction {
+            interface: interface.to_owned(),
+            function: function.to_owned(),
+        },
+        exists_in_program: true,
+    });
+    report.renamed.push(format!("dart.{} -> component.{import_name}", import.name));
+    Ok(())
+}
+
+/// `wasi:clocks/monotonic-clock@0.3.0`: `now`, `get-resolution`, and the
+/// async `wait-for` the event loop's timers lower to.
+fn register_monotonic_clock(abi: &mut Abi) -> Result<()> {
+    const INTERFACE: &str = "wasi:clocks/monotonic-clock@0.3.0";
+    abi.ensure_interface(INTERFACE);
+    if abi
+        .interfaces
+        .get(INTERFACE)
+        .is_some_and(|interface| !interface.exported_functions.is_empty())
+    {
+        return Ok(());
+    }
+    let u64 = abi.push_type(TypeKind::Primitive(Primitive::U64));
+    abi.interfaces.insert(
+        INTERFACE.to_owned(),
+        AbiInterface {
+            full_name: INTERFACE.to_owned(),
+            exported_types: Vec::new(),
+            exported_functions: vec![
+                (
+                    "now".into(),
+                    AbiFunction {
+                        is_async: false,
+                        parameters: Vec::new(),
+                        result: Some(u64),
+                    },
+                ),
+                (
+                    "get-resolution".into(),
+                    AbiFunction {
+                        is_async: false,
+                        parameters: Vec::new(),
+                        result: Some(u64),
+                    },
+                ),
+                (
+                    "wait-for".into(),
+                    AbiFunction {
+                        is_async: true,
+                        parameters: vec![("how-long".into(), u64)],
+                        result: None,
+                    },
+                ),
+            ],
+        },
+    );
+    Ok(())
+}
+
+/// `wasi:clocks/system-clock@0.3.0`: `now` returning an `instant` record
+/// (`seconds: s64`, `nanoseconds: u32`).
+fn register_system_clock(abi: &mut Abi) -> Result<()> {
+    const INTERFACE: &str = "wasi:clocks/system-clock@0.3.0";
+    let interface = abi.ensure_interface(INTERFACE);
+    if abi
+        .interfaces
+        .get(INTERFACE)
+        .is_some_and(|interface| !interface.exported_functions.is_empty())
+    {
+        return Ok(());
+    }
+    let s64 = abi.push_type(TypeKind::Primitive(Primitive::S64));
+    let u32 = abi.push_type(TypeKind::Primitive(Primitive::U32));
+    let instant = abi.push_owned_type(
+        TypeKind::Record(vec![("seconds".into(), s64), ("nanoseconds".into(), u32)]),
+        interface,
+        "instant",
+    );
+    let definition = abi.interfaces.get_mut(INTERFACE).expect("just ensured");
+    definition.exported_types = vec![("instant".into(), instant)];
+    definition.exported_functions = vec![(
+        "now".into(),
+        AbiFunction {
+            is_async: false,
+            parameters: Vec::new(),
+            result: Some(instant),
+        },
+    )];
+    Ok(())
+}
+
+/// `wasi:clocks/timezone@0.3.0`: `iana-id` returning an optional string.
+fn register_timezone(abi: &mut Abi) -> Result<()> {
+    const INTERFACE: &str = "wasi:clocks/timezone@0.3.0";
+    abi.ensure_interface(INTERFACE);
+    if abi
+        .interfaces
+        .get(INTERFACE)
+        .is_some_and(|interface| !interface.exported_functions.is_empty())
+    {
+        return Ok(());
+    }
+    let string = abi.push_type(TypeKind::Primitive(Primitive::String));
+    let option = abi.push_type(TypeKind::Option(string));
+    abi.interfaces.insert(
+        INTERFACE.to_owned(),
+        AbiInterface {
+            full_name: INTERFACE.to_owned(),
+            exported_types: Vec::new(),
+            exported_functions: vec![(
+                "iana-id".into(),
+                AbiFunction {
+                    is_async: false,
+                    parameters: Vec::new(),
+                    result: Some(option),
+                },
+            )],
+        },
+    );
+    Ok(())
+}
+
+/// Checks one program import against the extra module that provides it:
+/// the export must exist, be a function, and have the same core
+/// signature. A missing or misnamed export is the failure the caller
+/// needs at componentize time, not a trap at instantiation.
+fn validate_extra_import(
+    extra: &ExtraModule<'_>,
+    transform: &Transform,
+    import: &core::Import,
+) -> Result<()> {
+    let module = CoreModule::parse(extra.bytes)?;
+    let Some(function) = module.exported_function(&import.name) else {
+        return Err(format!(
+            "extra module {} has no function export named {} (import {}.{}): \
+             the symbol-to-module mapping names an export that is not there",
+            extra.name, import.name, import.module, import.name
+        ));
+    };
+    let export_type = module
+        .defined_function_type(function)
+        .ok_or_else(|| format!("extra module {} export {} is an imported function", extra.name, import.name))?;
+    let (export_params, export_results) = module.function_type(export_type)?;
+    let import_type = match &import.kind {
+        ImportKind::Func(type_index) => *type_index,
+        ImportKind::Memory => {
+            return Err(format!(
+                "import {}.{} is a memory; this componentizer wires functions only",
+                import.module, import.name
+            ))
+        }
+        _ => {
+            return Err(format!(
+                "import {}.{} is not a function; this componentizer wires functions only",
+                import.module, import.name
+            ))
+        }
+    };
+    let (import_params, import_results) = transform.module().function_type(import_type)?;
+    if import_params != export_params || import_results != export_results {
+        return Err(format!(
+            "import {}.{} has signature {:?} -> {:?}, but extra module {} exports {:?} -> {:?}",
+            import.module,
+            import.name,
+            import_params,
+            import_results,
+            extra.name,
+            export_params,
+            export_results
         ));
     }
     Ok(())
@@ -626,9 +998,47 @@ fn run_main_on_instantiation(transform: &mut Transform) -> Result<()> {
 }
 
 /// The component assembly (`ComponentCompiler.run`'s second half).
-fn assemble(abi: &Abi, runtime_helpers: &[u8], program: Vec<u8>, report: &mut Report) -> Result<Vec<u8>> {
+fn assemble(
+    abi: &Abi,
+    runtime_helpers: &[u8],
+    program: Vec<u8>,
+    extra_modules: &[ExtraModule<'_>],
+    report: &mut Report,
+) -> Result<Vec<u8>> {
     let mut linker = Linker::new(abi.clone());
     let (libc, program_module) = linker.stage_modules(runtime_helpers, program);
+
+    // The extra core modules (the C fixture): instantiate in dependency
+    // order, each against the instances it names and the runtime helpers.
+    // A module that imports a not-yet-instantiated sibling is deferred one
+    // round; no progress in a round is a cycle.
+    let mut instances: Vec<(String, u32)> = Vec::new();
+    let mut pending: Vec<&ExtraModule<'_>> = extra_modules.iter().collect();
+    while !pending.is_empty() {
+        let mut progressed = false;
+        let mut deferred = Vec::new();
+        for extra in pending {
+            let parsed = CoreModule::parse(extra.bytes)?;
+            match instantiation_args(&parsed, extra.name, &instances, libc, extra_modules)? {
+                Some(args) => {
+                    let module = linker.define_extra_module(extra.bytes.to_vec());
+                    let instance = linker.instantiate_module(module, args);
+                    instances.push((extra.name.to_owned(), instance));
+                    report.extra_modules.push(extra.name.to_owned());
+                    progressed = true;
+                }
+                None => deferred.push(extra),
+            }
+        }
+        pending = deferred;
+        if !progressed {
+            return Err(format!(
+                "extra modules have a dependency cycle: {}",
+                pending.iter().map(|extra| extra.name).collect::<Vec<_>>().join(", ")
+            ));
+        }
+    }
+
     // The `component` instance: one inline export per ABI import the
     // module still declares, each a canon lowering.
     let mut inline: Vec<(String, u32)> = Vec::new();
@@ -647,13 +1057,17 @@ fn assemble(abi: &Abi, runtime_helpers: &[u8], program: Vec<u8>, report: &mut Re
             ImportResolution::PrimitiveOptType { primitive, ty } => {
                 linker.lower_primitive(*primitive, *ty, &import.lower_options)?
             }
+            ImportResolution::CanonPrimitive { primitive } => {
+                linker.lower_canon_primitive(*primitive)?
+            }
             ImportResolution::ContextGet { slot } => linker.lower_context_get(*slot)?,
+            ImportResolution::ContextSet { slot } => linker.lower_context_set(*slot)?,
         };
         inline.push((import.import_name.clone(), core));
         report.wired.push(import.import_name);
     }
     let component_instance = linker.core_inline_exports(inline);
-    linker.instantiate_program(program_module, libc, component_instance);
+    linker.instantiate_program(program_module, libc, component_instance, &instances);
     let exports = linker.abi().exports.clone();
     for export in &exports {
         let instance = linker.instantiate_exported_interface(export)?;
@@ -662,6 +1076,56 @@ fn assemble(abi: &Abi, runtime_helpers: &[u8], program: Vec<u8>, report: &mut Re
     let component = linker.into_component();
     report.imports = list_imports(&component)?;
     Ok(component)
+}
+
+/// The core instantiation arguments for one extra module: its imports,
+/// by module name, resolved against the extra instances already built
+/// (`libc` and `env` both mean the runtime helpers). `None` means a
+/// sibling extra module is not instantiated yet and the caller should
+/// defer this one.
+fn instantiation_args(
+    module: &CoreModule,
+    name: &str,
+    instances: &[(String, u32)],
+    libc: u32,
+    extra_modules: &[ExtraModule<'_>],
+) -> Result<Option<Vec<(String, u32)>>> {
+    let mut args: Vec<(String, u32)> = Vec::new();
+    for import in module.imports() {
+        if args.iter().any(|(existing, _)| existing == &import.module) {
+            continue;
+        }
+        if import.module == name {
+            return Err(format!(
+                "extra module {name} imports itself ({}.{}): rename one side of the mapping",
+                import.module, import.name
+            ));
+        }
+        if let Some((_, instance)) = instances
+            .iter()
+            .find(|(existing, _)| existing == &import.module)
+        {
+            args.push((import.module.clone(), *instance));
+            continue;
+        }
+        if extra_modules.iter().any(|extra| extra.name == import.module) {
+            return Ok(None);
+        }
+        // The runtime helpers are the only other provider in this
+        // component: `libc` by name, or `env`, the freestanding C
+        // toolchain's conventional name for the module that owns memory
+        // and the allocator.
+        if import.module == "libc" || import.module == "env" {
+            args.push((import.module.clone(), libc));
+            continue;
+        }
+        return Err(format!(
+            "extra module {name} imports {}, which no module provides: pass the providing \
+             module with --module <name>=<file> (the runtime helpers are `libc`/`env`)",
+            import.module
+        ));
+    }
+    Ok(Some(args))
 }
 
 /// The component's import names (its import section), for the report.

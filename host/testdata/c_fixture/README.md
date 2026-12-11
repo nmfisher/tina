@@ -72,3 +72,39 @@ Expected values:
 The test also pins `sizeof(fix_record) == 24` and the field offsets
 (count 0, ratio 8, ok 16) through the C ABI — the same offsets the wasm
 backend reads.
+
+## The wasm pipeline (step 3)
+
+`dart/tool/wasm_test.sh` is the CI-able invocation. It runs the whole
+chain and checks the recorded values:
+
+```sh
+# from the repository root, with the pinned Dart 3.14 SDK on PATH:
+(cd host/crates/tina_componentize && cargo build --release)
+(cd host && cargo build -p tina-wasm-host --bin tina-case-runner)
+host/testdata/c_fixture/dart/tool/wasm_test.sh
+```
+
+The chain:
+
+1. `build.sh` compiles `fixture.c` to the wasm32 core module
+   (`build/wasm32-unknown-unknown/release/fixture.wasm`).
+2. `dart/tool/build_wasm.sh` runs dart2wasm on `bin/fixture_app.dart`
+   (the same flag set `wasm_tools`' compiler uses) and hands the core
+   module to `tina-componentize` with `--module fixture=...`.
+3. `tina-componentize` (host/src/componentize, the packaging tool)
+   instantiates the C module against the runtime helpers' memory and
+   allocator, then instantiates the Dart program with `libc`, the
+   `component` instance, and `fixture` — the Dart side's
+   `@pragma('wasm:import', 'fixture.fix_count')` resolves to the C
+   module's export.
+4. `tina-case-runner` (Wasmtime) runs the component. The guest records
+   the values through the `wasmdart:tests` result collector and
+   `wasm_test.sh` compares them with the native reference.
+
+Expected output ends with:
+
+```text
+PASS: 8 recorded values match the native reference
+```
+

@@ -1240,6 +1240,8 @@ impl CompileService {
                         abi_json: &abi_bytes,
                         runtime_helpers: &helpers,
                         world: STANDARD_WORLD,
+                        extra_modules: &[],
+                        admit_clocks: false,
                     },
                 )
                 .map_err(|detail| CompileFailure {

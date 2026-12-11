@@ -1,0 +1,15 @@
+[package]
+name = "tina-componentize"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Standalone entry to the in-process componentizer (host/src/componentize)"
+
+# The componentizer itself lives in the host crate's sources; this crate
+# includes them by path so the packaging step can run (and be tested in CI)
+# without building the whole wasmtime host.
+[dependencies]
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = { version = "1.0.150", features = ["raw_value"] }
+
+[workspace]

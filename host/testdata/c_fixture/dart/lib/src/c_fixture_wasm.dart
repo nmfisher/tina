@@ -42,22 +42,22 @@ final class WasmFixture implements CFixture {
   CountResult count(String input) {
     final bytes = utf8.encode(input);
     final size = bytes.length + 1;
-    final text = _fixMalloc(wasm.WasmI32(size)).toIntUnsigned();
+    final text = _fixMalloc(wasm.WasmI32.fromInt(size)).toIntUnsigned();
     for (var i = 0; i < bytes.length; i++) {
-      cm.memory.storeInt8(text + i, wasm.WasmI32(bytes[i]));
+      cm.memory.storeInt8(text + i, wasm.WasmI32.fromInt(bytes[i]));
     }
     cm.memory.storeInt8(text + bytes.length, const wasm.WasmI32(0));
 
     final outLen = _fixMalloc(const wasm.WasmI32(4)).toIntUnsigned();
     cm.memory.storeInt32(outLen, const wasm.WasmI32(0));
     final codePoints = _fixCount(
-      wasm.WasmI32(text),
-      wasm.WasmI32(outLen),
+      wasm.WasmI32.fromInt(text),
+      wasm.WasmI32.fromInt(outLen),
     ).toIntSigned();
     final byteLength = cm.memory.loadUint32(outLen).toIntUnsigned();
 
-    _fixFree(wasm.WasmI32(outLen), const wasm.WasmI32(4));
-    _fixFree(wasm.WasmI32(text), wasm.WasmI32(size));
+    _fixFree(wasm.WasmI32.fromInt(outLen), const wasm.WasmI32(4));
+    _fixFree(wasm.WasmI32.fromInt(text), wasm.WasmI32.fromInt(size));
     return CountResult(codePoints, byteLength);
   }
 
@@ -68,8 +68,8 @@ final class WasmFixture implements CFixture {
       cm.memory.storeInt8(record + i, const wasm.WasmI32(0));
     }
     final rc = _fixFill(
-      wasm.WasmI32(record),
-      wasm.WasmI32(count),
+      wasm.WasmI32.fromInt(record),
+      wasm.WasmI32.fromInt(count),
     ).toIntSigned();
     if (rc != 0) {
       throw StateError('fix_fill returned $rc');
@@ -79,7 +79,7 @@ final class WasmFixture implements CFixture {
       cm.memory.loadFloat64(record + _ratioOffset).toDouble(),
       cm.memory.loadUint8(record + _okOffset).toIntUnsigned() != 0,
     );
-    _fixFree(wasm.WasmI32(record), const wasm.WasmI32(_recordSize));
+    _fixFree(wasm.WasmI32.fromInt(record), const wasm.WasmI32(_recordSize));
     return result;
   }
 }
