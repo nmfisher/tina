@@ -26,14 +26,14 @@ reference test asserts the same values from the same public API.
 Full survey: `docs/dart-calls-c-wasm-p1-binding-survey.md`. The two
 constructs, verified against `packages/dart_notcurses` at `3096ccd`:
 
-- **UTF-8 string into C** — `Plane.putStr` (`lib/src/plane.dart:406`):
+- **UTF-8 string into C** — `Plane.putStr` (`lib/src/plane.dart:409`):
   `value.toNativeUtf8()` (package:ffi, `malloc`, NUL-terminated UTF-8),
   `.cast<ffi.Char>()`, passed to a `@Native` external
   (`ncplane_putstr(Pointer<ncplane>, Pointer<Char>)`), then
   `allocator.free` (`calloc`, i.e. libc `free`). The pointer is borrowed
   for one synchronous call.
 - **Fields out of a C struct** — `Notcurses.get` + `Key`
-  (`lib/src/notcurses.dart:494`, `lib/src/key.dart:315`): the struct is
+  (`lib/src/notcurses.dart:496`, `lib/src/key.dart:321`): the struct is
   caller-allocated with `calloc<ncinput>()` (zeroed), C fills it through
   `notcurses_get(..., Pointer<ncinput>)`, Dart reads `ptr.ref.id`,
   `ptr.ref.x`, `ptr.ref.utf8[i] & 0xff`, and cleanup is a
