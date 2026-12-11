@@ -13,8 +13,8 @@ tags: [wasm, dart2wasm, ffi, componentize, notcurses]
 # PR 1 — Dart calls a bundled C/Wasm library (steps 1–3)
 
 Branch: `asb/dart-calls-c-wasm-p1`, cut from `origin/main` (`d0be230f`,
-Release v0.10.28). Nothing pushed. Three local commits for the steps,
-plus this report.
+Release v0.10.28). Nothing pushed. Commits are per step, plus this
+report.
 
 **Result: PASS.** The assembled Dart app runs under Wasmtime (the repo's
 `tina-case-runner`), sends `héllo` to the C module, and reads back

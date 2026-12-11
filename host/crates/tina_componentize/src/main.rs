@@ -21,6 +21,7 @@
 //!   --output app.component.wasm
 //! ```
 
+#[allow(dead_code)]
 #[path = "../../../src/componentize/mod.rs"]
 mod componentize;
 
@@ -31,7 +32,9 @@ use componentize::{componentize, ExtraModule, Inputs};
 fn main() -> ExitCode {
     match run() {
         Ok(report) => {
-            println!("{report}");
+            if !report.is_empty() {
+                println!("{report}");
+            }
             ExitCode::SUCCESS
         }
         Err(message) => {
@@ -81,7 +84,7 @@ fn run() -> Result<String, String> {
                      [--module <name>=<core.wasm>]... --output <component.wasm> \
                      [--report <report.json>]"
                 );
-                return Err(String::new());
+                return Ok(String::new());
             }
             other => return Err(format!("unknown argument {other}")),
         }
