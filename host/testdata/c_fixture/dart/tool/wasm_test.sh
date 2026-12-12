@@ -15,9 +15,13 @@
 #   double 0 fix_fill(0).ratio
 #   bool false fix_fill(0).ok
 #
-# Env: DART, WASM_DART, TINA_COMPONENTIZE, RUNTIME_HELPERS, OUT,
+# Env: DART, WASM_CC, TINA_COMPONENTIZE, RUNTIME_HELPERS, OUT,
 #      CASE_RUNNER (default: <host>/target/debug/tina-case-runner),
-#      SKIP_BUILD=1 to reuse an existing component.
+#      CASE_RUNNER_TIMEOUT (seconds, default 300; `timeout` when present),
+#      SKIP_BUILD=1 to reuse an existing, already-packaged component —
+#      explicit reuse of a finished build, never a fallback for a failed
+#      one (build_wasm.sh builds the C module from current source first
+#      and its failure stops this script).
 set -eu
 cd "$(dirname "$0")/.."
 package=$PWD
@@ -29,6 +33,7 @@ if [ "${SKIP_BUILD:-0}" != 1 ]; then
 fi
 
 CASE_RUNNER=${CASE_RUNNER:-$host_dir/target/debug/tina-case-runner}
+CASE_RUNNER_TIMEOUT=${CASE_RUNNER_TIMEOUT:-300}
 OUT=${OUT:-$fixture_dir/build/app.component.wasm}
 WORK=${WORK:-$fixture_dir/build/wasm}
 
@@ -36,7 +41,14 @@ WORK=${WORK:-$fixture_dir/build/wasm}
 [ -f "$OUT" ] || { echo "component not found: $OUT" >&2; exit 1; }
 
 mkdir -p "$WORK"
-"$CASE_RUNNER" "$OUT" > "$WORK/case-output.jsonl"
+# The case runner hosts the component; a wedged guest must fail the run,
+# not hang CI. `timeout` is not on every macOS, so it is used when present
+# and the CI job carries its own step timeout.
+if command -v timeout >/dev/null 2>&1; then
+  timeout "$CASE_RUNNER_TIMEOUT" "$CASE_RUNNER" "$OUT" > "$WORK/case-output.jsonl"
+else
+  "$CASE_RUNNER" "$OUT" > "$WORK/case-output.jsonl"
+fi
 cat "$WORK/case-output.jsonl"
 
 python3 - "$WORK/case-output.jsonl" <<'PY'
