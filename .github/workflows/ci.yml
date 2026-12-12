@@ -69,6 +69,10 @@ jobs:
       packages: ${{ steps.select.outputs.packages }}
       interactive: ${{ steps.select.outputs.interactive }}
       full: ${{ steps.select.outputs.full }}
+      # A job condition sees only the outputs declared here. The selector
+      # emitted `host_fixture` from the start, but it was not listed, so
+      # the `host_fixture` job it selected never ran (always "skipped").
+      host_rust: ${{ steps.select.outputs.host_rust }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -93,6 +97,29 @@ jobs:
           else
             dart run tool/repository/bin/select_packages.dart
           fi
+
+  # The host crate's Rust tests: the shared componentizer's link checks,
+  # memory-provider resolution and address-space contract, and the
+  # standalone packaging crate's CLI behavior. Dart-free and fast. The
+  # Dart-calls-C-through-Wasm FIXTURE itself runs in dart-embedder.yml's
+  # `fixture` job, the whole pipeline: its `@Native` declarations need the
+  # patched dart2wasm, which only that workflow builds. The job runs when
+  # the selector's `host_rust` output is true — an output the `changes`
+  # job must expose, or the job is silently skipped (that is how the
+  # fixture job this one replaces never ran: review round 2, A1).
+  host_rust:
+    name: host (componentizer and packaging CLI tests)
+    needs: changes
+    if: needs.changes.outputs.host_rust == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: The componentizer tests
+        run: cargo test --manifest-path host/Cargo.toml --test componentize_test
+      - name: The standalone packaging crate's tests
+        run: cargo test --manifest-path host/crates/tina_componentize/Cargo.toml
 
   macos_interactive:
     name: macOS interactive startup

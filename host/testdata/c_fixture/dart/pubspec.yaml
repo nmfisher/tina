@@ -1,9 +1,10 @@
 name: c_fixture
 description: >-
   Dart bindings for the C fixture used by the Dart-calls-C-through-wasm
-  proof. The same public API and the same field offsets run against the
-  native shared library (dart:ffi, `@Native`) and the wasm32 module
-  (`@pragma('wasm:import', ...)` over the shared linear memory).
+  proof. One set of `@Native` FFI declarations runs against the native
+  shared library (dart:ffi, `@DefaultAsset`) and, with the patched
+  dart2wasm, against the wasm32 module (core imports over the shared
+  linear memory).
 publish_to: none
 version: 0.0.1
 

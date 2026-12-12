@@ -144,6 +144,25 @@ bool needsInteractiveChecks(
           affected.contains('tina'),
     );
 
+/// The paths the host crate's Rust job (ci.yml `host_rust`) exercises:
+/// the shared componentizer, the standalone packaging crate, the runtime
+/// helpers it links against, its tests and the job definition. (The
+/// Dart-calls-C fixture pipeline lives in dart-embedder.yml.)
+const hostRustPaths = [
+  'host/src/componentize/',
+  'host/crates/tina_componentize/',
+  'host/toolchain/assets/',
+  'host/tests/componentize_test.rs',
+  'host/Cargo.toml',
+  'host/Cargo.lock',
+  '.github/workflows/ci.yml',
+];
+
+/// Whether the host crate's Rust job (ci.yml `host_rust`) runs: on a full
+/// run, or when anything it exercises changes.
+bool needsHostRust(Iterable<String> files, {bool full = false}) =>
+    full || files.any((file) => hostRustPaths.any(file.startsWith));
+
 Future<void> main(List<String> arguments) async {
   final root = await repositoryRoot();
   final policy =
@@ -215,13 +234,15 @@ Future<void> main(List<String> arguments) async {
     affected,
     appVersionOnly: appVersionOnly,
   );
+  // The host crate's Rust job (ci.yml `host_rust`).
+  final hostRust = needsHostRust(files, full: full);
   // Repository architecture guards check cross-package rules on every code change.
   final selected = {
     ...affected,
     if (affected.isNotEmpty) 'tina_repository_tools',
   }.toList()..sort();
   final outputs =
-      'packages=${jsonEncode(selected)}\ninteractive=$interactive\nfull=$full\n';
+      'packages=${jsonEncode(selected)}\ninteractive=$interactive\nfull=$full\nhost_rust=$hostRust\n';
   stdout.write(outputs);
   final outputFile = Platform.environment['GITHUB_OUTPUT'];
   if (outputFile != null) {

@@ -20,6 +20,7 @@
 use std::collections::HashMap;
 
 use super::abi::{Abi, AbiFunction, CanonicalOptions, Primitive, PrimitiveKind, TypeId, TypeKind};
+use super::core::CoreModule;
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -37,7 +38,7 @@ struct Counters {
 
 /// A component or core sort, as the alias/export encodings spell it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Sort {
+pub enum Sort {
     CoreFunction,
     CoreMemory,
     ComponentFunction,
@@ -174,14 +175,14 @@ impl ComponentBuilder {
         index
     }
 
-    fn instance(&mut self, exports: Vec<(String, Sort, u32)>) -> u32 {
+    pub fn instance(&mut self, exports: Vec<(String, Sort, u32)>) -> u32 {
         let index = self.counters.instance;
         self.counters.instance += 1;
         self.definitions.push(Definition::InstanceInlineExports(exports));
         index
     }
 
-    fn export(&mut self, name: &str, sort: Sort, index: u32) {
+    pub fn export(&mut self, name: &str, sort: Sort, index: u32) {
         // A component export introduces another index for the exported item.
         sort.next(&mut self.counters);
         self.definitions.push(Definition::Export {
@@ -484,9 +485,16 @@ impl Linker {
     }
 
     /// A core instance with the given inline exports.
+    /// A core instance with the given inline exports, all functions.
     pub fn core_inline_exports(&mut self, exports: Vec<(String, u32)>) -> u32 {
         self.component
             .core_inline_exports(exports.into_iter().map(|(name, index)| (name, 0x00, index)).collect())
+    }
+
+    /// A core instance with inline exports of mixed kinds: `(name, kind,
+    /// index)` with the core export kind byte (0 = function, 2 = memory).
+    pub fn core_inline_exports_kinds(&mut self, exports: Vec<(String, u8, u32)>) -> u32 {
+        self.component.core_inline_exports(exports)
     }
 
     fn libc(&self) -> Result<u32> {
@@ -509,6 +517,69 @@ impl Linker {
         );
         self.libc_memory = Some(memory);
         Ok(memory)
+    }
+
+    /// A function exported by an extra module's instance, aliased.
+    pub fn extra_export(&mut self, instance: u32, name: &str) -> Result<u32> {
+        Ok(self.component.alias(
+            Sort::CoreFunction,
+            AliasTarget::CoreInstanceExport {
+                instance,
+                name: name.to_owned(),
+            },
+        ))
+    }
+
+    /// The program instantiation's argument for [name] — a module name
+    /// the program imports a MEMORY through, other than the runtime
+    /// helpers' own alias (`libc`): dart:ffi's `ffi` in 3.14, under
+    /// whatever name the SDK's FFI support uses.
+    ///
+    /// The name resolves to the runtime memory provider: the one memory
+    /// every C module is instantiated against, so a pointer `fix_malloc`
+    /// returns is valid where Dart reads it. The name may ALSO be an
+    /// extra module's (an asset-less `@Native` names its module `ffi`):
+    /// the program instantiation gets ONE argument per name, so that
+    /// module's function exports are merged into the same instance —
+    ///
+    /// * no extra module of that name: the runtime helpers' instance,
+    ///   which exports `memory`;
+    /// * an extra module of that name: a synthetic instance — the
+    ///   runtime helpers' memory plus the module's function exports.
+    ///   The module cannot export a memory of its own here: the link
+    ///   checks rejected it (`check_address_space`: the namespace's
+    ///   `memory` is the runtime's, and a module with its own address
+    ///   space behind the program's pointers is the out-of-bounds trap).
+    pub fn memory_argument(
+        &mut self,
+        libc: u32,
+        name: &str,
+        extra: Option<(u32, &CoreModule)>,
+    ) -> Result<(String, u32)> {
+        let Some((instance, module)) = extra else {
+            return Ok((name.to_owned(), libc));
+        };
+        if module.exports().iter().any(|(export, kind, _)| export == "memory" && *kind == 2) {
+            return Err(format!(
+                "the module named {name} exports its own memory: the program imports its \
+                 memory through that name, and the provider is the runtime helpers — one \
+                 instance cannot export two memories, and picking either silently would \
+                 split the address space. Build the module against the shared memory \
+                 (import it, do not export it) and the runtime provides the memory"
+            ));
+        }
+        // The merge: the runtime helpers' memory plus the module's
+        // function exports, one instance for the whole name.
+        let memory = self.libc_memory()?;
+        let mut exports: Vec<(String, u8, u32)> = vec![("memory".to_owned(), 0x02, memory)];
+        for (export, kind, _) in module.exports() {
+            if *kind == 0 {
+                let function = self.extra_export(instance, export)?;
+                exports.push((export.clone(), 0x00, function));
+            }
+        }
+        let merged = self.core_inline_exports_kinds(exports);
+        Ok((name.to_owned(), merged))
     }
 
     /// The runtime helpers' `dart_realloc`, aliased.
@@ -1133,27 +1204,3 @@ fn write_name(out: &mut Vec<u8>, name: &str) {
     out.extend_from_slice(name.as_bytes());
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{ComponentBuilder, Sort};
-    use wasmtime::component::{Component, types::ComponentItem};
-    use wasmtime::Engine;
-
-    #[test]
-    fn a_second_export_refers_to_its_own_instance() {
-        let mut builder = ComponentBuilder::new();
-        let first = builder.instance(vec![]);
-        builder.export("first", Sort::ComponentInstance, first);
-        let second = builder.instance(vec![("child".into(), Sort::ComponentInstance, first)]);
-        builder.export("second", Sort::ComponentInstance, second);
-
-        let engine = Engine::default();
-        let component = Component::new(&engine, builder.finish()).unwrap();
-        let ty = component.component_type();
-        let export = ty.get_export(&engine, "second").unwrap();
-        let ComponentItem::ComponentInstance(instance) = export.ty else {
-            panic!("expected an exported interface");
-        };
-        assert!(instance.exports(&engine).any(|(name, _)| name == "child"));
-    }
-}

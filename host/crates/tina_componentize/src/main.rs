@@ -20,6 +20,13 @@
 //!   --module fixture=fixture.wasm \
 //!   --output app.component.wasm
 //! ```
+//!
+//! The outputs are rebuilt atomically: the files a previous run left at
+//! `--output` and `--report` are removed before the link is attempted,
+//! and the new ones are written whole (a temporary file renamed into
+//! place). A failed run exits nonzero, names the cause and leaves no
+//! component and no success report at those paths — so a failed rebuild
+//! to the SAME paths never leaves the previous run's artifacts behind.
 
 #[allow(dead_code)]
 #[path = "../../../src/componentize/mod.rs"]
@@ -96,6 +103,18 @@ fn run() -> Result<String, String> {
     let world = world.ok_or("missing --world")?;
     let output = output.ok_or("missing --output")?;
 
+    // Atomic rebuild. Whatever a previous run left at the output paths is
+    // gone BEFORE the link is attempted, and the new files appear whole
+    // or not at all (`write_whole`): a failed rebuild never leaves an
+    // older component or success report that looks fresh — at these
+    // paths or anywhere. (Deleting on failure instead would leave the
+    // stale pair behind whenever the failure path itself dies — a panic,
+    // a kill, a full disk — so the removal comes first.)
+    remove_previous_output(&output)?;
+    if let Some(path) = &report_path {
+        remove_previous_output(path)?;
+    }
+
     let mut module_bytes = Vec::with_capacity(modules.len());
     for (name, path) in &modules {
         let bytes = fs::read(path).map_err(|error| format!("reading module {name} ({path}): {error}"))?;
@@ -119,8 +138,7 @@ fn run() -> Result<String, String> {
         admit_clocks: true,
     })?;
 
-    fs::write(&output, &component)
-        .map_err(|error| format!("writing the component {}: {error}", output))?;
+    write_whole(&output, &component).map_err(|error| format!("writing the component: {error}"))?;
 
     let text = format!(
         "component: {output}\n\
@@ -131,6 +149,7 @@ fn run() -> Result<String, String> {
          stubbed: {}\n\
          renamed: {}\n\
          wired: {}\n\
+         shared memories: {}\n\
          extra modules: {}",
         report.core_module_bytes,
         report.component_bytes,
@@ -139,6 +158,7 @@ fn run() -> Result<String, String> {
         report.stubbed.join(", "),
         report.renamed.join(", "),
         report.wired.join(", "),
+        report.shared_memories.join(", "),
         report.extra_modules.join(", "),
     );
 
@@ -151,13 +171,50 @@ fn run() -> Result<String, String> {
             "stubbed": report.stubbed,
             "renamed": report.renamed,
             "wired": report.wired,
+            "shared_memories": report.shared_memories,
             "extra_modules": report.extra_modules,
         });
-        fs::write(&path, serde_json::to_string_pretty(&json).map_err(|error| error.to_string())?)
-            .map_err(|error| format!("writing the report {}: {error}", path))?;
+        let text = serde_json::to_string_pretty(&json).map_err(|error| error.to_string())?;
+        write_whole(&path, text.as_bytes())
+            .map_err(|error| format!("writing the report: {error}"))?;
     }
 
     Ok(text)
+}
+
+/// The output contract, part 1: the file a previous run left at [path]
+/// is removed before anything is built, so a failed rebuild cannot leave
+/// it behind looking fresh. A path with no file is fine (a first build).
+fn remove_previous_output(path: &str) -> Result<(), String> {
+    match fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(format!("removing the previous output {path}: {error}")),
+    }
+}
+
+/// The output contract, part 2: [bytes] land at [path] whole. They are
+/// written to a sibling temporary file that is renamed over the target,
+/// so nothing ever reads a half-written component, and a crash mid-write
+/// leaves no truncated file at the output path (the previous output is
+/// already gone, so the result is "no artifact", not "a stale or partial
+/// one").
+fn write_whole(path: &str, bytes: &[u8]) -> Result<(), String> {
+    let target = std::path::Path::new(path);
+    let name = target
+        .file_name()
+        .map(|name| format!(".{}", name.to_string_lossy()))
+        .unwrap_or_else(|| "componentize-output".to_owned());
+    let temporary = target
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| std::path::Path::new("."))
+        .join(format!("{name}.{}.tmp", std::process::id()));
+    let written = fs::write(&temporary, bytes).and_then(|()| fs::rename(&temporary, target));
+    if written.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    written.map_err(|error| format!("{path}: {error}"))
 }
 
 fn read_required(what: &str, path: Option<String>) -> Result<Vec<u8>, String> {

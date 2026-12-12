@@ -31,6 +31,9 @@ pub struct CoreModule {
     sections: Vec<Section>,
     types: Vec<TypeEntry>,
     imports: Vec<Import>,
+    /// Every memory in the module's memory index space: the imported ones
+    /// (in import order) first, then the defined ones.
+    memories: Vec<MemoryType>,
     /// Type index per defined function, in order.
     functions: Vec<u32>,
     exports: Vec<(String, u8, u32)>,
@@ -62,9 +65,45 @@ pub struct Import {
 pub enum ImportKind {
     Func(u32),
     Table,
-    Memory,
+    Memory(MemoryType),
     Global,
     Tag,
+}
+
+/// A core memory's type: its limits, index type and sharedness.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MemoryType {
+    pub minimum: u64,
+    pub maximum: Option<u64>,
+    /// A 64-bit index type (`memory64`); wasm32's is 32-bit.
+    pub memory64: bool,
+    pub shared: bool,
+}
+
+impl MemoryType {
+    /// Whether a memory of this type satisfies an import of `wanted`:
+    /// the provider must supply at least the imported minimum, and when
+    /// the import names a maximum the provider must not exceed it. The
+    /// index type and sharedness are part of the type and must match.
+    pub fn satisfies(&self, wanted: &MemoryType) -> bool {
+        self.memory64 == wanted.memory64
+            && self.shared == wanted.shared
+            && self.minimum >= wanted.minimum
+            && wanted.maximum.is_none_or(|maximum| {
+                self.maximum.is_some_and(|own| own <= maximum)
+            })
+    }
+
+    pub fn describe(&self) -> String {
+        let mut text = format!("memory {}{}", self.minimum, if self.memory64 { " (64-bit)" } else { "" });
+        if let Some(maximum) = self.maximum {
+            text.push_str(&format!(" max {maximum}"));
+        }
+        if self.shared {
+            text.push_str(" shared");
+        }
+        text
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -77,13 +116,36 @@ pub enum TypeEntry {
     Array { field: Field },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum ValType {
     Num(u8),
     /// `(ref null? $type)`; the heap type is a type index.
     Ref { nullable: bool, index: u32 },
     /// A reference to an abstract heap type (funcref, externref, ...).
     AbstractRef { nullable: bool, code: u8 },
+}
+
+/// The wasm text names, so a signature mismatch in a diagnostic reads
+/// `[i32, i32] -> [i32]` rather than a type-code dump.
+impl std::fmt::Debug for ValType {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ValType::Num(0x7F) => write!(f, "i32"),
+            ValType::Num(0x7E) => write!(f, "i64"),
+            ValType::Num(0x7D) => write!(f, "f32"),
+            ValType::Num(0x7C) => write!(f, "f64"),
+            ValType::Num(0x7B) => write!(f, "v128"),
+            ValType::Num(code) => write!(f, "num({code:#x})"),
+            ValType::Ref { nullable, index } => {
+                write!(f, "(ref {}${index})", if *nullable { "null " } else { "" })
+            }
+            ValType::AbstractRef { nullable, code } => write!(
+                f,
+                "(ref {}{code:#x})",
+                if *nullable { "null " } else { "" }
+            ),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -120,6 +182,7 @@ impl CoreModule {
             sections,
             types: Vec::new(),
             imports: Vec::new(),
+            memories: Vec::new(),
             functions: Vec::new(),
             exports: Vec::new(),
             start: None,
@@ -131,6 +194,7 @@ impl CoreModule {
         };
         module.parse_types()?;
         module.parse_imports()?;
+        module.parse_memories()?;
         // Function section: type index per defined function.
         if let Some(section) = module.section(3) {
             let mut p = section.payload.start;
@@ -244,6 +308,27 @@ impl CoreModule {
         }
     }
 
+    /// The export named [name]: its kind byte (0 = function, 2 = memory,
+    /// 1 = table, 3 = global) and its index in that kind's index space.
+    pub fn export(&self, name: &str) -> Option<(u8, u32)> {
+        self.exports
+            .iter()
+            .find(|(export, _, _)| export == name)
+            .map(|(_, kind, index)| (*kind, *index))
+    }
+
+    /// The type of the memory at [index] in the module's memory index
+    /// space (imported memories first, then defined).
+    pub fn memory_type(&self, index: u32) -> Option<MemoryType> {
+        self.memories.get(index as usize).copied()
+    }
+
+    /// The number of memories in the module's memory index space:
+    /// the imported ones (in import order) plus the ones it defines.
+    pub fn memory_count(&self) -> u32 {
+        self.memories.len() as u32
+    }
+
     /// The struct types with exactly three fields — a constant i32, a
     /// mutable i32 and a mutable externref — the embedder's
     /// `EmbedderStringImpl` shape (`_findExternRefWrapperType`).
@@ -317,8 +402,9 @@ impl CoreModule {
                 }
                 0x02 => {
                     p += 1;
-                    p = skip_limits(&self.bytes, p)?;
-                    ImportKind::Memory
+                    let (memory, next) = read_limits(&self.bytes, p)?;
+                    p = next;
+                    ImportKind::Memory(memory)
                 }
                 0x03 => {
                     p += 1;
@@ -336,6 +422,31 @@ impl CoreModule {
             };
             self.imports.push(Import { module, name, kind });
         }
+        Ok(())
+    }
+
+    /// The memory section (5): the defined memories, after the imported
+    /// ones in the index space.
+    fn parse_memories(&mut self) -> Result<()> {
+        let imported: Vec<MemoryType> = self
+            .imports
+            .iter()
+            .filter_map(|import| match import.kind {
+                ImportKind::Memory(memory) => Some(memory),
+                _ => None,
+            })
+            .collect();
+        let mut memories = imported;
+        if let Some(section) = self.section(5) {
+            let mut p = section.payload.start;
+            let count = read_uleb_at(&self.bytes, &mut p)?;
+            for _ in 0..count {
+                let (memory, next) = read_limits(&self.bytes, p)?;
+                p = next;
+                memories.push(memory);
+            }
+        }
+        self.memories = memories;
         Ok(())
     }
 }
@@ -1098,19 +1209,34 @@ fn read_name_at(bytes: &[u8], pos: &mut usize) -> Result<String> {
     Ok(name)
 }
 
-fn skip_limits(bytes: &[u8], mut pos: usize) -> Result<usize> {
+fn skip_limits(bytes: &[u8], pos: usize) -> Result<usize> {
+    let (_, next) = read_limits(bytes, pos)?;
+    Ok(next)
+}
+
+/// A memory or table limits descriptor: `flags, minimum[, maximum]`
+/// (`flags & 1` names a maximum, `& 2` shared, `& 4` a 64-bit index type).
+fn read_limits(bytes: &[u8], mut pos: usize) -> Result<(MemoryType, usize)> {
     let flags = *bytes.get(pos).ok_or("truncated limits")?;
     pos += 1;
-    let (_, next) = read_uleb(bytes, pos)?;
+    let (minimum, next) = read_uleb(bytes, pos)?;
     pos = next;
-    if flags & 1 != 0 {
-        let (_, next) = read_uleb(bytes, pos)?;
+    let maximum = if flags & 1 != 0 {
+        let (maximum, next) = read_uleb(bytes, pos)?;
         pos = next;
-    }
-    if flags & 4 != 0 {
-        pos += 1; // shared memory
-    }
-    Ok(pos)
+        Some(u64::from(maximum))
+    } else {
+        None
+    };
+    Ok((
+        MemoryType {
+            minimum: u64::from(minimum),
+            maximum,
+            memory64: flags & 4 != 0,
+            shared: flags & 2 != 0,
+        },
+        pos,
+    ))
 }
 
 fn skip_valtype(bytes: &[u8], pos: usize) -> Result<usize> {

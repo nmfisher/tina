@@ -5,6 +5,9 @@ edition = "2024"
 
 [dependencies]
 serde = "1.0.228"
+# The componentizer's link checks and final validation (same version as the
+# wasmtime below embeds, so the lock does not fork).
+wasmparser = "0.252.0"
 serde_json = { version = "1.0.150", features = ["raw_value"] }
 # The discovery-time credential lift parses the user's tina config (the
 # same TOML crate wasmtime already pulls, so the lock does not fork).
@@ -40,6 +43,11 @@ libloading = "=0.8.7"
 # See build.rs and src/compile_profile.rs.
 [build-dependencies]
 wasmtime = { version = "47.0.2" }
+
+[dev-dependencies]
+# The componentizer's link and ffi-namespace tests build their small core
+# modules from WAT.
+wat = "1"
 
 [[bin]]
 name = "tina-wasm-host"

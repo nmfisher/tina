@@ -54,11 +54,14 @@ libtina_dart_compiler-deps-3.14.0-linux-x64/
                                            (dart_api.h, dart_native_api.h,
                                            dart_tools_api.h, dart_embedder_api.h,
                                            dart_api_dl.*, bin/dart_io_api.h, ...)
-  dart2wasm/dart2wasm_product.snapshot     from the official SDK at the same tag
+  dart2wasm/dart2wasm_product.snapshot     built from the patched pkg/dart2wasm
+                                           sources (see "The two SDK patches"),
+                                           by this checkout's gen_snapshot
   dart2wasm/dart2wasm_standalone_platform.dill
                                            the --standalone platform summary dart2wasm
                                            takes as --platform (compile_service's
-                                           PLATFORM_DILL), same SDK
+                                           PLATFORM_DILL), from the official SDK
+                                           at the same tag
   MANIFEST.txt                             provenance + the link recipe (below)
   SHA256SUMS                               every file in the bundle
 libtina_dart_compiler-deps-3.14.0-linux-x64.tar.gz
@@ -196,7 +199,9 @@ has). Found when PR 3's first add-on crashed: the smoke now runs
 script refuses to continue unless the built runtime's banner equals the
 official SDK's.
 
-## The one SDK patch: `-fPIC`
+## The two SDK patches
+
+### `-fPIC`
 
 `dartaotruntime_product` is an executable, so the SDK compiles every unit
 `-fPIE`. That is fine for the executable and wrong for the archive: PIE
@@ -218,6 +223,47 @@ asserts `-fPIC` and `-DPRODUCT` are on the objects. If a future SDK moves
 those lines, `git apply --check` fails first and the build stops with the
 patch name in the message.
 
+### `dart2wasm` — FFI imports and the `WasmI32` constructor
+
+`patches/dart-sdk-<tag>-dart2wasm-ffi.patch` is what lets the same
+`@Native` FFI declarations that run natively compile under dart2wasm
+(PR 2's proof, `host/testdata/c_fixture`):
+
+- **Import module/name.** dart2wasm's FFI transform turns
+  `@Native<...>() external` into a core import whose module is the native
+  asset id and whose name is the symbol. It used to spell that as one
+  `wasm:import` string (`"<asset id>.<symbol>"`) and split at the FIRST
+  dot — wrong for the ffigen default `@DefaultAsset('package:x/x.dart')`,
+  whose asset id itself contains dots: the module came out as
+  `package:c_fixture/src/c_fixture_native` and the name as `dart.fix_free`.
+  The transform now writes the pair `wasm:import-module` /
+  `wasm:import-name`, and `getWasmImportPragma` reads it (the one-string
+  form is unchanged for `dart:` and user pragmas, whose item names may
+  contain dots — `component.canon.context.get_i32_0`).
+- **The `WasmI32` constructor.** `WasmI32` has an unboxed `i32`
+  representation, so `preciseThisLocal` in a constructor body is the
+  unboxed value, not the struct. The two "read a parameter back from its
+  field" loads in `_setupConstructorBodyParametersAndContexts` used it as
+  the `struct.get` receiver, producing an invalid core module for any
+  non-constant `WasmI32(value)` call (`local.get $preciseThis` where the
+  struct reference was needed). They now read `this` — the struct, and
+  `preciseThisFor` returns the struct for a constructor (a constructor's
+  `this` is the allocated struct, not the unboxed representation its
+  instance members use). On top of that, the constructor *allocator* now
+  recognizes an unboxed numeric class and returns the value itself — the
+  single field the initializer yields, converted the way
+  `WasmI32.fromInt`/`WasmF32.fromDouble` do, with no `struct_new` and no
+  body call — so a non-constant construction is a usable `WasmI32`
+  instead of a struct that traps on the first instance member.
+
+Both are applied by `build_dart_embedder.sh` with the same
+apply-or-already-applied check as `-fPIC`; a tree with any other tracked
+change, or a patch that neither applies nor reverses cleanly, fails the
+build naming the patch. The dart2wasm snapshot in the bundle is built by
+the same checkout's `gen_snapshot` (`ninja dart2wasm_product.snapshot`), so
+it carries the patch; the platform dill is unchanged by it and comes from
+the official SDK.
+
 ## Building
 
 ```
@@ -228,13 +274,15 @@ host/toolchain/build_dart_embedder.sh --target linux-x64 --sdk-root ~/dart-sdk-r
 
 First run: clones depot_tools (`gclient`) and the SDK at the tag, `gclient
 sync` (~7 GB: the Fuchsia clang, Debian sysroots, gn, ninja, third_party),
-applies the patch, `gn gen`, `ninja` (~1100 units; 7-9 min with `-j5` on
-4 cores here), then the bundle and the smoke test. Later runs reuse
-`--sdk-root` (default `~/.cache/tina/dart-embedder/dart-<tag>`) and only pay
-the ninja increment. `--dart-sdk` is an official SDK at the same version:
-the bundle's snapshot and dill come from it and the smoke compiles against
-it. `--skip-sync`, `--skip-build`, `--skip-smoke` exist for iteration; CI
-uses none of them. After `gn gen` the script asserts `args.gn` is the
+applies the patches, `gn gen`, `ninja` (~1100 units plus the dart2wasm
+snapshot; 7-9 min with `-j5` on 4 cores here), then the bundle and the
+smoke test. Later runs reuse `--sdk-root` (default
+`~/.cache/tina/dart-embedder/dart-<tag>`) and only pay the ninja increment.
+`--dart-sdk` is an official SDK at the same version: the bundle's platform
+dill comes from it, the snapshot runs on its `dartaotruntime` (the build
+checks the two runtimes' banners match), and the smoke compiles against it.
+`--skip-sync`, `--skip-build`, `--skip-smoke` exist for iteration; CI uses
+none of them. After `gn gen` the script asserts `args.gn` is the
 release-mode recipe (`is_release = true`, `is_product = false`,
 `dart_runtime_mode = "develop"`): `gn.py` also honours `DART_GN_ARGS` /
 `--gn-args`, and a `--mode=product` runtime is the one configuration that
@@ -295,6 +343,14 @@ shared object, whose `NEEDED` is exactly the reference runtime's
 floor `GLIBC_2.18`). Two independent builds produced byte-identical tarballs
 (sha256 `8093c7c4…` for this host's run) — the inner `SHA256SUMS` is the
 content identity to pin if a different toolchain host ever differs.
+
+With the dart2wasm patch (PR 2), the same recipe builds 1571 ninja steps in
+954 s (`dartaotruntime_product` + `dart2wasm_product.snapshot`) on 4 cores;
+the snapshot is 26.7 MB, and a `pkg/dart2wasm` change alone rebuilds it in
+~1 min (6 steps: the two platform dills, GEN_KERNEL, GEN_SNAPSHOT, COPY).
+The smoke then compiles `hello.dart` `--standalone` through the archive with
+the patched snapshot (71 KB core module) — the same smoke the official
+snapshot passes, so the patch changes no non-FFI compile.
 
 macos-arm64: not built here (no Mac). The first CI run (PR #112, before the
 release-mode fix was in that tree) got through the SDK build (1086 steps,

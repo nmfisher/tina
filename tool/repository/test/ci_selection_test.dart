@@ -163,6 +163,26 @@ void main() {
       {'tina_repository_tools'},
     );
   });
+  test('the host Rust job runs on what it exercises, or on a full run', () {
+    for (final path in hostRustPaths) {
+      expect(needsHostRust(['$path/changed']), isTrue, reason: path);
+    }
+    expect(needsHostRust(hostRustPaths), isTrue);
+    expect(
+      needsHostRust([
+        'packages/core/lib/api.dart',
+        'tool/repository/test/import_boundary_test.dart',
+        'apps/tina_cli/pubspec.yaml',
+        'README.md',
+        'host/testdata/c_fixture/fixture.c',
+      ]),
+      isFalse,
+      reason:
+          "an unrelated change must not start the job (the fixture is "
+          "dart-embedder.yml's)",
+    );
+    expect(needsHostRust([], full: true), isTrue);
+  });
   test('known executable smoke fixtures select UI consumers only', () {
     final smokeDirectories = {...directories, 'tina_tui': 'packages/tina_tui'};
     final smokeDependencies = {
@@ -247,6 +267,56 @@ dependency_overrides:
       expect(triggers.containsKey('workflow_dispatch'), isTrue);
       expect((jobs['changes'] as Map)['outputs'], contains('packages'));
       expect((jobs['changes'] as Map)['outputs'], contains('full'));
+      // A job condition sees only the outputs the `changes` job declares.
+      // The selector once emitted `host_fixture` without the job listing
+      // it, so that job never ran (every run: "skipped"). Every output a
+      // condition reads must be declared.
+      final declared = ((jobs['changes'] as Map)['outputs'] as Map).keys.toSet();
+      final read = <String>{};
+      for (final job in jobs.values.cast<Map>()) {
+        final condition = job['if'];
+        if (condition is! String) continue;
+        read.addAll(
+          RegExp(
+            r'needs\.changes\.outputs\.([A-Za-z_]+)',
+          ).allMatches(condition).map((match) => match.group(1)!),
+        );
+      }
+      expect(read, isNotEmpty);
+      expect(declared, containsAll(read));
+      final hostRust = jobs['host_rust'] as Map;
+      expect(hostRust['needs'], 'changes');
+      expect(hostRust['if'], "needs.changes.outputs.host_rust == 'true'");
+      // The Dart-calls-C fixture needs the patched dart2wasm only
+      // dart-embedder.yml builds; ci.yml must not pretend to run it, and
+      // that workflow's job must run the whole pipeline.
+      expect(jobs.containsKey('host_fixture'), isFalse);
+      final embedder =
+          loadYaml(
+                File(
+                  path.join(root, '.github/workflows/dart-embedder.yml'),
+                ).readAsStringSync(),
+              )
+              as Map;
+      final fixtureSteps = ((embedder['jobs']['fixture'] as Map)['steps']
+              as List)
+          .cast<Map>()
+          .map(
+            (step) =>
+                (step['run'] as String? ?? '') + (step['name'] as String? ?? ''),
+          )
+          .toList();
+      for (final script in [
+        'link_failure_cases.sh',
+        'sibling_order_test.sh',
+        'wasm_test.sh',
+      ]) {
+        expect(
+          fixtureSteps.any((step) => step.contains(script)),
+          isTrue,
+          reason: 'the fixture job must run $script',
+        );
+      }
       final native = jobs['linux_interactive'] as Map;
       expect(native['needs'], 'changes');
       expect(native['if'], "needs.changes.outputs.interactive == 'true'");

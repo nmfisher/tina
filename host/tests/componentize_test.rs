@@ -23,6 +23,8 @@ use std::time::Instant;
 use tina_wasm_host::compile_service::{CompileService, CompileServiceConfig, stamp_embedder_abi};
 use tina_wasm_host::componentize::abi::{Abi, AbiJson, ImportResolution};
 use tina_wasm_host::componentize::core::{bodies, CoreModule, Transform};
+use tina_wasm_host::componentize::component::Linker;
+use tina_wasm_host::componentize::{componentize, memory_providers, ExtraModule, Inputs};
 use tina_wasm_host::plugin_loader::{EchoBroker, PluginBoundary, PluginPolicy};
 
 const ABI_JSON: &[u8] = include_bytes!(
@@ -57,8 +59,9 @@ fn the_embedded_abi_reads_the_standard_world() {
         &abi.imports[1].resolution,
         ImportResolution::ResourceDrop { .. }
     ));
-    // The plugin interface exports its five functions through the five
-    // component_N core exports the bindings define.
+    // The plugin interface exports its six functions through the six
+    // component_N core exports the bindings define (`on-input` is
+    // component_2; the names after it shifted when it landed in #115).
     assert_eq!(abi.exports.len(), 1);
     let plugin = &abi.exports[0];
     assert_eq!(plugin.interface, "tina:plugin-probe/plugin@0.1.0");
@@ -71,9 +74,10 @@ fn the_embedded_abi_reads_the_standard_world() {
         wired,
         [
             ("describe", "component_1"),
-            ("execute-tool", "component_4"),
-            ("list-tools", "component_3"),
-            ("release-plugin", "component_2"),
+            ("execute-tool", "component_5"),
+            ("list-tools", "component_4"),
+            ("on-input", "component_2"),
+            ("release-plugin", "component_3"),
             ("run", "component_0"),
         ]
     );
@@ -583,4 +587,698 @@ fn the_reference_subprocess_path_and_the_in_process_path_agree() {
     assert_ne!(new_output, old_output);
     assert_ne!(new_bytes, old_bytes, "the envelopes differ by construction");
     let _ = std::fs::remove_dir_all(&root);
+}
+
+// --- the link checks (PR #117 follow-up), the memory provider and the
+// --- address space (PR #118) ---------------------------------------------------
+//
+// The packaging boundary's policy, exercised through the public
+// `componentize`: every import on every edge against its provider, the
+// module names, the shared-memory layout contract, the resolution of the
+// program's memory imports (dart:ffi's, under whatever module name) to
+// the runtime memory provider, and the address-space contract that
+// follows from it. These are ungated — the modules are built from WAT and
+// the runtime helpers are the committed asset — so they run without the
+// Dart toolchain.
+
+/// The real runtime helpers: the provider every C module is linked
+/// against, and the module whose memory the layout contract protects.
+const RUNTIME_HELPERS: &[u8] = include_bytes!("../toolchain/assets/runtime_helpers.wasm");
+
+/// The fixture app's witgen document (committed): the world these link
+/// tests package for. `componentize` reads it before the checks run.
+const FIXTURE_ABI_JSON: &[u8] = include_bytes!(
+    "../testdata/c_fixture/dart/lib/src/components/wasmdart_tests_fixture_app.json"
+);
+
+fn wat_module(source: &str) -> Vec<u8> {
+    wat::parse_str(source).expect("the test module compiles")
+}
+
+/// Packages [program] with [extras] and requires the failure, with
+/// [expected] somewhere in the message.
+fn link_fails(program: &[u8], extras: &[(&str, Vec<u8>)], expected: &str) {
+    let modules: Vec<ExtraModule<'_>> = extras
+        .iter()
+        .map(|(name, bytes)| ExtraModule { name, bytes })
+        .collect();
+    let error = componentize(&Inputs {
+        core_module: program,
+        abi_json: FIXTURE_ABI_JSON,
+        runtime_helpers: RUNTIME_HELPERS,
+        world: "fixture-app",
+        extra_modules: &modules,
+        admit_clocks: false,
+    })
+    .expect_err("the packaging step must reject the link");
+    assert!(
+        error.contains(expected),
+        "the error must name the problem; expected {expected:?} in:\n  {error}"
+    );
+}
+
+/// A program whose only extra-module import is `fixture.fix_count`, the
+/// signature the fixture's `@pragma('wasm:import')` declaration lowers to.
+fn program_importing_fix_count() -> Vec<u8> {
+    wat_module(
+        r#"(module
+             (import "fixture" "fix_count" (func (param i32 i32) (result i32))))"#,
+    )
+}
+
+/// A valid fixture module: exports `fix_count` with the imported
+/// signature and imports only the runtime helpers' memory.
+fn valid_fixture_module() -> Vec<u8> {
+    wat_module(
+        r#"(module
+             (import "env" "memory" (memory 1))
+             (func (export "fix_count") (param i32 i32) (result i32)
+               i32.const 0))"#,
+    )
+}
+
+#[test]
+fn a_missing_export_fails_the_link_with_the_symbol() {
+    link_fails(
+        &program_importing_fix_count(),
+        &[(
+            "fixture",
+            wat_module(
+                r#"(module
+                     (func (export "fix_fill") (param i32 i32) (result i32) i32.const 0))"#,
+            ),
+        )],
+        "no function export named fix_count in extra module fixture",
+    );
+}
+
+#[test]
+fn a_missing_second_import_from_a_valid_provider_fails_the_link() {
+    // `env.memory` is satisfied by the runtime helpers; `env.strlen` is
+    // not. A check that stops at the first import from a seen provider
+    // would let this through to instantiation.
+    link_fails(
+        &program_importing_fix_count(),
+        &[(
+            "fixture",
+            wat_module(
+                r#"(module
+                     (import "env" "memory" (memory 1))
+                     (import "env" "strlen" (func (param i32) (result i32)))
+                     (func (export "fix_count") (param i32 i32) (result i32)
+                       i32.const 0))"#,
+            ),
+        )],
+        "no function export named strlen in the runtime helpers",
+    );
+}
+
+#[test]
+fn a_wrong_signature_fails_the_link_naming_both_signatures() {
+    link_fails(
+        &program_importing_fix_count(),
+        &[(
+            "fixture",
+            wat_module(
+                r#"(module
+                     (func (export "fix_count") (param i32) (result i32) i32.const 0))"#,
+            ),
+        )],
+        "has signature [i32] -> [i32], but the import needs [i32, i32] -> [i32]",
+    );
+}
+
+#[test]
+fn a_wrong_kind_fails_the_link() {
+    // The program imports a memory; the module exports a function of that
+    // name.
+    link_fails(
+        &wat_module(r#"(module (import "fixture" "mem" (memory 1)))"#),
+        &[(
+            "fixture",
+            wat_module(r#"(module (func (export "mem")))"#),
+        )],
+        "is exported by extra module fixture as a function, not a memory",
+    );
+}
+
+#[test]
+fn an_incompatible_memory_type_fails_the_link_with_both_limits() {
+    link_fails(
+        &program_importing_fix_count(),
+        &[(
+            "fixture",
+            wat_module(
+                r#"(module
+                     (import "env" "memory" (memory 100))
+                     (func (export "fix_count") (param i32 i32) (result i32)
+                       i32.const 0))"#,
+            ),
+        )],
+        "the memory export memory in the runtime helpers is memory 17, which does not satisfy the import (memory 100)",
+    );
+}
+
+#[test]
+fn a_duplicate_module_name_fails_before_any_instantiation() {
+    link_fails(
+        &program_importing_fix_count(),
+        &[
+            ("fixture", valid_fixture_module()),
+            ("fixture", valid_fixture_module()),
+        ],
+        "duplicate extra module name fixture",
+    );
+}
+
+#[test]
+fn a_reserved_module_name_fails() {
+    link_fails(
+        &program_importing_fix_count(),
+        &[("libc", valid_fixture_module())],
+        "extra module name libc is reserved",
+    );
+}
+
+#[test]
+fn a_dependency_cycle_fails_with_the_modules() {
+    link_fails(
+        &program_importing_fix_count(),
+        &[
+            (
+                "fixture",
+                wat_module(
+                    r#"(module
+                         (import "b" "tick" (func))
+                         (func (export "fix_count") (param i32 i32) (result i32)
+                           i32.const 0)
+                         (func (export "tock")))"#,
+                ),
+            ),
+            (
+                "b",
+                wat_module(
+                    r#"(module
+                         (import "fixture" "tock" (func))
+                         (func (export "tick")))"#,
+                ),
+            ),
+        ],
+        "extra modules have a dependency cycle: fixture, b",
+    );
+}
+
+#[test]
+fn a_self_import_fails() {
+    link_fails(
+        &program_importing_fix_count(),
+        &[(
+            "fixture",
+            wat_module(
+                r#"(module
+                     (import "fixture" "ghost" (func))
+                     (func (export "fix_count") (param i32 i32) (result i32)
+                       i32.const 0))"#,
+            ),
+        )],
+        "extra module fixture imports itself (fixture.ghost)",
+    );
+}
+
+#[test]
+fn a_sibling_import_is_checked_against_the_sibling() {
+    // The sibling exists but does not export the name: the provider is
+    // valid, the symbol is not.
+    link_fails(
+        &program_importing_fix_count(),
+        &[
+            (
+                "fixture",
+                wat_module(
+                    r#"(module
+                         (import "base" "divisor" (func (result i32)))
+                         (func (export "fix_count") (param i32 i32) (result i32)
+                           i32.const 0))"#,
+                ),
+            ),
+            ("base", wat_module(r#"(module (func (export "other") (result i32) i32.const 2))"#)),
+        ],
+        "no function export named divisor in extra module base",
+    );
+}
+
+#[test]
+fn a_valid_reverse_ordered_pair_passes_the_link_checks() {
+    // The consumer is passed before its provider; the link checks accept
+    // the pair (and the instantiation order is the linker's job). The
+    // packaging step still fails later — the hand-built program does not
+    // implement the world — but not with a link error, which is what this
+    // test pins.
+    let extras = [
+        (
+            "fixture",
+            wat_module(
+                r#"(module
+                     (import "env" "memory" (memory 1))
+                     (import "base" "divisor" (func (result i32)))
+                     (func (export "fix_count") (param i32 i32) (result i32)
+                       i32.const 0))"#,
+            ),
+        ),
+        (
+            "base",
+            wat_module(
+                r#"(module
+                     (import "env" "memory" (memory 1))
+                     (func (export "divisor") (result i32) i32.const 2))"#,
+            ),
+        ),
+    ];
+    let modules: Vec<ExtraModule<'_>> = extras
+        .iter()
+        .map(|(name, bytes)| ExtraModule { name, bytes })
+        .collect();
+    let error = componentize(&Inputs {
+        core_module: &program_importing_fix_count(),
+        abi_json: FIXTURE_ABI_JSON,
+        runtime_helpers: RUNTIME_HELPERS,
+        world: "fixture-app",
+        extra_modules: &modules,
+        admit_clocks: false,
+    })
+    .expect_err("the hand-built program does not implement the world");
+    for link_error in [
+        "no module provides",
+        "no function export named",
+        "dependency cycle",
+        "duplicate extra module name",
+        "is reserved",
+        "imports itself",
+        "shared memory",
+        "linear stack",
+    ] {
+        assert!(
+            !error.contains(link_error),
+            "the link checks must accept a valid reverse-ordered pair; got:\n  {error}"
+        );
+    }
+}
+
+// --- the shared-memory contract ----------------------------------------------
+
+#[test]
+fn an_active_data_segment_in_the_shared_memory_is_rejected() {
+    // The collision reproduction's shape: a module that keeps static data
+    // in the memory it imports. Two such modules overwrite each other's
+    // data at instantiation; the conservative contract rejects the layout
+    // before anything is instantiated.
+    link_fails(
+        &program_importing_fix_count(),
+        &[(
+            "fixture",
+            wat_module(
+                r#"(module
+                     (import "env" "memory" (memory 1))
+                     (func (export "fix_count") (param i32 i32) (result i32)
+                       i32.const 0)
+                     (data (i32.const 1024) "\02\00\00\00"))"#,
+            ),
+        )],
+        "writes static data into the shared memory",
+    );
+}
+
+#[test]
+fn a_linear_stack_in_a_shared_memory_module_is_rejected() {
+    // A mutable global the code reads: the stack-pointer convention. The
+    // module imports the shared memory, so its stack's placement is
+    // uncoordinated.
+    link_fails(
+        &program_importing_fix_count(),
+        &[(
+            "fixture",
+            wat_module(
+                r#"(module
+                     (import "env" "memory" (memory 1))
+                     (global $sp (mut i32) i32.const 65536)
+                     (func (export "fix_count") (param i32 i32) (result i32)
+                       (global.get $sp)
+                       i32.load
+                       ))"#,
+            ),
+        )],
+        "uses a linear stack",
+    );
+}
+
+#[test]
+fn a_module_with_its_own_memory_is_not_subject_to_the_shared_contract() {
+    // Defines its own memory (imports none): its data and stack are its
+    // own, so the layout checks leave it alone. The packaging step still
+    // fails later on the hand-built program, but not with a layout error.
+    let extras = [(
+        "fixture",
+        wat_module(
+            r#"(module
+                 (memory 1)
+                 (global $sp (mut i32) i32.const 0)
+                 (func (export "fix_count") (param i32 i32) (result i32)
+                   (global.get $sp)
+                   i32.load)
+                 (data (i32.const 0) "\02\00\00\00"))"#,
+        ),
+    )];
+    let modules: Vec<ExtraModule<'_>> = extras
+        .iter()
+        .map(|(name, bytes)| ExtraModule { name, bytes })
+        .collect();
+    let error = componentize(&Inputs {
+        core_module: &program_importing_fix_count(),
+        abi_json: FIXTURE_ABI_JSON,
+        runtime_helpers: RUNTIME_HELPERS,
+        world: "fixture-app",
+        extra_modules: &modules,
+        admit_clocks: false,
+    })
+    .expect_err("the hand-built program does not implement the world");
+    assert!(
+        !error.contains("shared memory") && !error.contains("linear stack"),
+        "a module that owns its memory is outside the contract; got:\n  {error}"
+    );
+}
+
+// --- the validator -----------------------------------------------------------
+
+#[test]
+fn the_validator_features_match_the_host_compile_profile() {
+    // Mirrors host/src/compile_profile.rs: the features the host's engine
+    // enables are the features the assembled component is validated with,
+    // so "assembles" means "loads".
+    let features = tina_wasm_host::componentize::wasm_features();
+    for flag in [
+        wasmparser::WasmFeatures::GC,
+        wasmparser::WasmFeatures::FUNCTION_REFERENCES,
+        wasmparser::WasmFeatures::EXCEPTIONS,
+        wasmparser::WasmFeatures::COMPONENT_MODEL,
+        wasmparser::WasmFeatures::CM_ASYNC,
+        wasmparser::WasmFeatures::CM_MORE_ASYNC_BUILTINS,
+    ] {
+        assert!(
+            features.contains(flag),
+            "the validator must accept everything the host compiles: {flag:?} is off"
+        );
+    }
+}
+
+/// The component builder's instance/export encoding: a second exported
+/// instance refers to its OWN instance, not the first one's. (Re-homed
+/// from `component.rs`: the shared source is compiled by the standalone
+/// crate too, which has no wasmtime; the host crate keeps the test.)
+#[test]
+fn a_second_export_refers_to_its_own_instance() {
+    use tina_wasm_host::componentize::component::{ComponentBuilder, Sort};
+    use wasmtime::component::{types::ComponentItem, Component};
+    use wasmtime::Engine;
+
+    let mut builder = ComponentBuilder::new();
+    let first = builder.instance(vec![]);
+    builder.export("first", Sort::ComponentInstance, first);
+    let second = builder.instance(vec![("child".into(), Sort::ComponentInstance, first)]);
+    builder.export("second", Sort::ComponentInstance, second);
+
+    let engine = Engine::default();
+    let component = Component::new(&engine, builder.finish()).unwrap();
+    let ty = component.component_type();
+    let export = ty.get_export(&engine, "second").unwrap();
+    let ComponentItem::ComponentInstance(instance) = export.ty else {
+        panic!("expected an exported interface");
+    };
+    assert!(instance.exports(&engine).any(|(name, _)| name == "child"));
+}
+
+// --- the memory provider and the address space (PR #118) ---------------------
+//
+// The program imports a memory under a module name that is not the
+// runtime helpers' — dart:ffi's `ffi` in 3.14, whatever the SDK's FFI
+// support calls it. That name resolves to the runtime memory provider
+// (the one memory every C module is instantiated against), and the
+// program's pointers address it. `link_fails` drives the checks through
+// the public `componentize`; `program_component` drives the instantiation
+// the way `assemble` does and requires the component to load.
+
+/// Links [program] with [extras] (`(name, bytes)`) the way `assemble`
+/// does — each extra instantiated against the runtime helpers, then ONE
+/// program argument per module name, with a memory-provider name getting
+/// the runtime helpers' instance merged with the extra of that name —
+/// and returns the component.
+fn program_component(program: &[u8], extras: &[(&str, &[u8])]) -> Result<Vec<u8>, String> {
+    let json: AbiJson =
+        serde_json::from_slice(FIXTURE_ABI_JSON).expect("the pinned document parses");
+    let abi = Abi::from_json(&json, "fixture-app")?;
+    let info = CoreModule::parse(program)?;
+    let memory_names = memory_providers(&info);
+    let mut linker = Linker::new(abi);
+    let (libc, program_module) = linker.stage_modules(RUNTIME_HELPERS, program.to_vec());
+    let mut instances: Vec<(String, u32, CoreModule)> = Vec::new();
+    for (name, bytes) in extras {
+        let core = CoreModule::parse(bytes)?;
+        let args = core
+            .imports()
+            .iter()
+            .filter(|import| matches!(import.module.as_str(), "libc" | "env"))
+            .map(|import| (import.module.clone(), libc))
+            .collect();
+        let module = linker.define_extra_module(bytes.to_vec());
+        instances.push(((*name).to_owned(), linker.instantiate_module(module, args), core));
+    }
+    let mut args = Vec::new();
+    for (name, instance, core) in &instances {
+        if memory_names.contains(name) {
+            args.push(linker.memory_argument(libc, name, Some((*instance, core)))?);
+        } else {
+            args.push((name.clone(), *instance));
+        }
+    }
+    for name in &memory_names {
+        if !instances.iter().any(|(existing, _, _)| existing == name) {
+            args.push(linker.memory_argument(libc, name, None)?);
+        }
+    }
+    let component_instance = linker.core_inline_exports(vec![]);
+    linker.instantiate_program(program_module, libc, component_instance, &args);
+    Ok(linker.into_component())
+}
+
+fn assert_loads(component: &[u8]) {
+    wasmtime::component::Component::new(&wasmtime::Engine::default(), component)
+        .expect("the component parses and validates");
+}
+
+/// A program importing the runtime memory AND a function through the
+/// same name, the way an asset-less `@Native` binding would.
+fn ffi_program() -> Vec<u8> {
+    wat_module(
+        r#"(module
+             (import "ffi" "memory" (memory 1))
+             (import "ffi" "fix_count" (func (param i32 i32) (result i32))))"#,
+    )
+}
+
+/// The fixture's shape under the name `ffi`: exports the function,
+/// imports the shared memory (no memory of its own).
+fn ffi_extra_importing_memory() -> Vec<u8> {
+    wat_module(
+        r#"(module
+             (import "env" "memory" (memory 1))
+             (func (export "fix_count") (param i32 i32) (result i32) i32.const 0))"#,
+    )
+}
+
+#[test]
+fn the_memory_provider_name_merges_the_runtime_memory_with_a_module_of_that_name() {
+    // Before PR #118's finding 3 this produced two arguments named `ffi`
+    // and the component was rejected at load ("duplicate module
+    // instantiation argument named `ffi`").
+    let component = program_component(&ffi_program(), &[("ffi", &ffi_extra_importing_memory())])
+        .expect("the name merges");
+    assert_loads(&component);
+}
+
+#[test]
+fn without_a_module_of_that_name_the_runtime_helpers_provide_the_memory() {
+    let program = wat_module(r#"(module (import "ffi" "memory" (memory 1)))"#);
+    let component = program_component(&program, &[]).expect("the runtime provides ffi.memory");
+    assert_loads(&component);
+}
+
+#[test]
+fn the_memory_provider_resolution_does_not_depend_on_the_name_ffi() {
+    // dart:ffi's import module name is the SDK's choice; the resolution
+    // is "a memory import under a name that is not the runtime helpers'
+    // own", whatever the name.
+    let program = wat_module(r#"(module (import "sdk.pointers" "memory" (memory 1)))"#);
+    let component = program_component(&program, &[]).expect("any name resolves to the runtime");
+    assert_loads(&component);
+}
+
+#[test]
+fn function_imports_through_the_memory_provider_name_need_a_module_of_that_name() {
+    // The runtime helpers provide the memory under that name, not
+    // functions: `ffi.fix_count` has no provider unless a module named
+    // `ffi` is linked (an asset-less `@Native` names that module).
+    link_fails(
+        &wat_module(
+            r#"(module
+                 (import "ffi" "memory" (memory 1))
+                 (import "ffi" "fix_count" (func (param i32 i32) (result i32))))"#,
+        ),
+        &[],
+        "the program imports ffi.fix_count, which no module provides",
+    );
+}
+
+#[test]
+fn a_module_of_the_memory_provider_name_provides_the_functions() {
+    let program = wat_module(
+        r#"(module (import "ffi" "fix_count" (func (param i32 i32) (result i32))))"#,
+    );
+    let component = program_component(&program, &[("ffi", &ffi_extra_importing_memory())])
+        .expect("the module provides it");
+    assert_loads(&component);
+}
+
+#[test]
+fn the_memory_import_is_validated_against_the_runtime_helpers_under_any_name() {
+    // The import wants 100 pages; the runtime helpers export 17.
+    link_fails(
+        &wat_module(r#"(module (import "sdk.pointers" "memory" (memory 100)))"#),
+        &[],
+        "the program imports sdk.pointers.memory: the memory export memory in the runtime \
+         helpers is memory 17, which does not satisfy the import (memory 100)",
+    );
+}
+
+// --- the address-space contract ----------------------------------------------
+
+#[test]
+fn a_module_with_its_own_memory_behind_the_program_s_pointers_is_rejected() {
+    // The review's reproduction: the fixture rebuilt with a private
+    // memory packaged fine, reported the shared `ffi.memory`, and trapped
+    // out of bounds in `fix_count` — the module's loads and stores hit
+    // its own 64 KB memory, not the one the pointers address. A packaging
+    // failure now, naming the module, the memory and the pointer memory.
+    let private = wat_module(
+        r#"(module
+             (memory 1)
+             (func (export "fix_count") (param i32 i32) (result i32) i32.const 0))"#,
+    );
+    link_fails(
+        &ffi_program_with_fixture(),
+        &[("fixture", private)],
+        "extra module fixture defines its own linear memory (memory 0), but the program's \
+         pointers address the shared runtime memory (it imports ffi.memory, which the \
+         runtime helpers provide)",
+    );
+}
+
+/// The fixture's real shape: the program imports dart:ffi's memory, the
+/// fixture's functions through the asset-id module name, and its own
+/// heap from `libc`.
+fn ffi_program_with_fixture() -> Vec<u8> {
+    wat_module(
+        r#"(module
+             (import "ffi" "memory" (memory 0))
+             (import "libc" "memory" (memory 17))
+             (import "fixture" "fix_count" (func (param i32 i32) (result i32))))"#,
+    )
+}
+
+#[test]
+fn a_module_that_also_imports_the_shared_memory_is_still_rejected_when_it_defines_one() {
+    // Two memories: the shared one and its own. Its own is an address
+    // space the program's pointers do not address.
+    let extra = wat_module(
+        r#"(module
+             (import "env" "memory" (memory 1))
+             (memory 1)
+             (func (export "fix_count") (param i32 i32) (result i32) i32.const 0))"#,
+    );
+    link_fails(
+        &ffi_program_with_fixture(),
+        &[("fixture", extra)],
+        "extra module fixture defines its own linear memory (memory 1)",
+    );
+}
+
+#[test]
+fn a_module_named_like_the_memory_provider_with_its_own_memory_is_rejected() {
+    // Its `memory` export would have to be the runtime's; it is its own.
+    let extra = wat_module(
+        r#"(module
+             (memory (export "memory") 1)
+             (func (export "fix_count") (param i32 i32) (result i32) i32.const 0))"#,
+    );
+    link_fails(
+        &ffi_program(),
+        &[("ffi", extra)],
+        "extra module ffi defines its own linear memory (memory 0)",
+    );
+}
+
+#[test]
+fn the_linker_refuses_to_merge_a_module_that_exports_its_own_memory() -> Result<(), String> {
+    // Defense in depth behind the check above: `memory_argument` itself
+    // never merges a memory export into the provider's instance.
+    let json: AbiJson =
+        serde_json::from_slice(FIXTURE_ABI_JSON).expect("the pinned document parses");
+    let abi = Abi::from_json(&json, "fixture-app")?;
+    let mut linker = Linker::new(abi);
+    let (libc, _) = linker.stage_modules(RUNTIME_HELPERS, Vec::new());
+    let extra = wat_module(
+        r#"(module
+             (memory (export "memory") 1)
+             (func (export "fix_count") (param i32 i32) (result i32) i32.const 0))"#,
+    );
+    let module = linker.define_extra_module(extra.clone());
+    let instance = linker.instantiate_module(module, vec![]);
+    let error = linker
+        .memory_argument(libc, "ffi", Some((instance, &CoreModule::parse(&extra)?)))
+        .expect_err("a module with its own memory cannot join the provider");
+    assert!(
+        error.contains("exports its own memory"),
+        "the rejection must name the conflict:\n  {error}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_module_with_its_own_memory_is_fine_for_a_program_that_imports_none() {
+    // No memory import, no pointers into a module: a self-contained
+    // module is legitimate. (Not the case for a dart2wasm program, which
+    // imports its own heap.)
+    let extras = [(
+        "fixture",
+        wat_module(
+            r#"(module
+                 (memory 1)
+                 (func (export "fix_count") (param i32 i32) (result i32) i32.const 0))"#,
+        ),
+    )];
+    let modules: Vec<ExtraModule<'_>> = extras
+        .iter()
+        .map(|(name, bytes)| ExtraModule { name, bytes })
+        .collect();
+    let error = componentize(&Inputs {
+        core_module: &program_importing_fix_count(),
+        abi_json: FIXTURE_ABI_JSON,
+        runtime_helpers: RUNTIME_HELPERS,
+        world: "fixture-app",
+        extra_modules: &modules,
+        admit_clocks: false,
+    })
+    .expect_err("the hand-built program does not implement the world");
+    assert!(
+        !error.contains("defines its own linear memory"),
+        "a program without a memory import passes no pointers into a module; got:\n  {error}"
+    );
 }
