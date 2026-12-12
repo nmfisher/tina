@@ -215,13 +215,27 @@ Future<void> main(List<String> arguments) async {
     affected,
     appVersionOnly: appVersionOnly,
   );
+  // The host fixture job (ci.yml `host_fixture`): the Dart-calls-C-through-
+  // Wasm proof runs when anything it exercises changes — the fixture, the
+  // shared componentizer, the standalone packaging crate, the runtime
+  // helpers it links against, its own tests or the job definition.
+  const hostFixturePaths = [
+    'host/testdata/c_fixture/',
+    'host/src/componentize/',
+    'host/crates/tina_componentize/',
+    'host/toolchain/assets/',
+    'host/tests/componentize_test.rs',
+    '.github/workflows/ci.yml',
+  ];
+  final hostFixture =
+      full || files.any((file) => hostFixturePaths.any(file.startsWith));
   // Repository architecture guards check cross-package rules on every code change.
   final selected = {
     ...affected,
     if (affected.isNotEmpty) 'tina_repository_tools',
   }.toList()..sort();
   final outputs =
-      'packages=${jsonEncode(selected)}\ninteractive=$interactive\nfull=$full\n';
+      'packages=${jsonEncode(selected)}\ninteractive=$interactive\nfull=$full\nhost_fixture=$hostFixture\n';
   stdout.write(outputs);
   final outputFile = Platform.environment['GITHUB_OUTPUT'];
   if (outputFile != null) {
