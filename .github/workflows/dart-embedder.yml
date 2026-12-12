@@ -5,14 +5,28 @@
 # both as release assets, so normal tina CI never compiles the Dart VM.
 #
 # The recipe is host/toolchain/build_dart_embedder.sh (see its header for the
-# gn targets and the PRODUCT / -fPIC findings); this workflow only wires
-# runners, the official SDK the bundle's snapshot comes from, and publishing:
+# gn targets, the PRODUCT / -fPIC findings and the two checked-in SDK
+# patches: -fPIC and dart2wasm's FFI/WasmI32 fix); this workflow only wires
+# runners, the official SDK the bundle's platform dill comes from, and
+# publishing:
 #
 #   push to main touching the recipe   → both targets build and publish
 #   pull_request touching the recipe   → both targets build + smoke; nothing
 #                                        published (fork PRs cannot write)
 #   workflow_dispatch                  → build; publish (default) attaches the
 #                                        tarballs + .sha256 to the release
+#
+# The `fixture` job (PR 2's proof that the same `@Native` FFI declarations
+# run natively and under Wasm) consumes the bundle this run built — the
+# same artifact hand-off the publish job uses — so it always tests the
+# patched dart2wasm, never a stale release: it compiles the fixture's C
+# module from source, runs dart2wasm (the bundle's snapshot) on the same
+# binding file the native reference uses, componentizes with the C module
+# linked in, runs the component under the repo's case runner, and compares
+# the recorded values with a native AOT build of the same declarations. It
+# also runs the missing-export case: the packaging step must fail at build
+# time and name the symbol when the linked C module lacks an export the
+# Dart side imports.
 #
 # Durability is the RELEASE, not a workflow artifact: the publish job attaches
 #   libtina_dart_compiler-deps-<dart-sdk-tag>-<target>.tar.gz (+ .sha256)
@@ -23,8 +37,8 @@
 #     libtina_dart_compiler-deps-<tag>-<target>.tar.gz
 # and verify against the sidecar. make_latest=false: tina's /update resolves
 # the repository's latest release, and a deps bundle must never shadow it.
-# The upload-artifact step is only the hand-off between the build and publish
-# jobs (7 days, not the durable copy).
+# The upload-artifact step is only the hand-off between the build, fixture
+# and publish jobs (7 days, not the durable copy).
 #
 # Each target runs natively (no cross builds): the SDK's gn config and
 # toolchain are per-host, and macos-latest runners are Apple silicon, which
@@ -47,11 +61,17 @@ on:
     paths:
       - 'host/toolchain/build_dart_embedder.sh'
       - 'host/toolchain/dart_embedder/**'
+      - 'host/testdata/c_fixture/**'
+      - 'host/src/componentize/**'
+      - 'host/crates/tina_componentize/**'
       - '.github/workflows/dart-embedder.yml'
   pull_request:
     paths:
       - 'host/toolchain/build_dart_embedder.sh'
       - 'host/toolchain/dart_embedder/**'
+      - 'host/testdata/c_fixture/**'
+      - 'host/src/componentize/**'
+      - 'host/crates/tina_componentize/**'
       - '.github/workflows/dart-embedder.yml'
   workflow_dispatch:
     inputs:
@@ -64,7 +84,7 @@ on:
         type: boolean
         default: true
 
-# Superseded commits do not need to occupy two ~15-minute runners.
+# Superseded commits do not need to occupy the ~15-minute runners.
 concurrency:
   group: dart-embedder-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
@@ -141,7 +161,7 @@ jobs:
           ls -lh build/dart-embedder/libtina_dart_compiler-*
           cat build/dart-embedder/libtina_dart_compiler-*.bake.env
 
-      # Hand-off to the publish job only; the release is the durable copy.
+      # Hand-off to the fixture and publish jobs; the release is the durable copy.
       - name: Upload artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -154,9 +174,81 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # PR 2's proof: the same `@Native` FFI declarations compile natively and
+  # under Wasm and agree on the eight values the native reference test
+  # asserts, and a missing C export fails the packaging step by name. The
+  # dart2wasm it runs is the one this run built from the patched SDK — the
+  # artifact hand-off, not a release — so a patch that breaks the fixture
+  # fails here before anything is published.
+  fixture:
+    name: fixture (Dart calls C through Wasm)
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      # The official SDK at the bundle's tag runs the bundle's dart2wasm
+      # snapshot (the build checked the two runtimes' banners match), and
+      # `dart compile exe` builds the native AOT reference app.
+      - name: Set up Dart ${{ env.DART_SDK_VERSION }}
+        uses: dart-lang/setup-dart@7654d458321ee25acccccfdb86cd48bd95768ff1 # v1.8.0
+        with:
+          sdk: ${{ env.DART_SDK_VERSION }}
+
+      # The packaging tool (host/src/componentize through the standalone
+      # crate) and the repo's case runner, which hosts the component's
+      # `wasmdart:tests` world (the stock wasmtime CLI cannot: the component
+      # imports `wasm:dart/trace` and uses `future.write`).
+      - name: Set up Rust (stable)
+        uses: dtolnay/rust-toolchain@683b588c487a69c01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: stable
+
+      - name: Download the bundle this run built (linux-x64)
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: libtina_dart_compiler-deps-${{ env.DART_SDK_VERSION }}-linux-x64
+          path: bundle-artifact
+
+      - name: Verify the sidecar and unpack the patched dart2wasm
+        run: |
+          cd bundle-artifact
+          sha256sum -c *.sha256
+          tar xzf libtina_dart_compiler-deps-${{ env.DART_SDK_VERSION }}-linux-x64.tar.gz
+          ls -l libtina_dart_compiler-deps-${{ env.DART_SDK_VERSION }}-linux-x64/dart2wasm/
+
+      - name: Build the packaging tool and the case runner
+        run: |
+          (cd host/crates/tina_componentize && cargo build --release)
+          (cd host && cargo build -p tina-wasm-host --bin tina-case-runner)
+
+      # build.sh compiles fixture.c two ways (the native reference library
+      # and the wasm32 core module); wasm_test.sh builds the native AOT app
+      # and the component from the same declarations and compares them. The
+      # two envs point dart2wasm at the patched snapshot and the matching
+      # platform dill from this run's bundle.
+      - name: Build the fixture and run the pass condition
+        env:
+          DART2WASM_SNAPSHOT: ${{ github.workspace }}/bundle-artifact/libtina_dart_compiler-deps-${{ env.DART_SDK_VERSION }}-linux-x64/dart2wasm/dart2wasm_product.snapshot
+          PLATFORM_DILL: ${{ github.workspace }}/bundle-artifact/libtina_dart_compiler-deps-${{ env.DART_SDK_VERSION }}-linux-x64/dart2wasm/dart2wasm_standalone_platform.dill
+        run: |
+          host/testdata/c_fixture/build.sh
+          host/testdata/c_fixture/dart/tool/wasm_test.sh
+
+      - name: The missing-export case
+        env:
+          DART2WASM_SNAPSHOT: ${{ github.workspace }}/bundle-artifact/libtina_dart_compiler-deps-${{ env.DART_SDK_VERSION }}-linux-x64/dart2wasm/dart2wasm_product.snapshot
+          PLATFORM_DILL: ${{ github.workspace }}/bundle-artifact/libtina_dart_compiler-deps-${{ env.DART_SDK_VERSION }}-linux-x64/dart2wasm/dart2wasm_standalone_platform.dill
+        run: host/testdata/c_fixture/dart/tool/missing_export_test.sh
+
   publish:
     name: publish (release dart-embedder-${{ github.event.inputs.sdk_version || '3.14.0' }})
-    needs: build
+    # The fixture job gates publishing: a bundle whose dart2wasm cannot run
+    # the fixture (the very thing the patch is for) must not become the
+    # release consumers download.
+    needs: [build, fixture]
     # Every push to main and (by default) every dispatch publishes; pull
     # requests never do — they cannot write, and a PR's place is to prove the
     # recipe, which the build + smoke already did.
