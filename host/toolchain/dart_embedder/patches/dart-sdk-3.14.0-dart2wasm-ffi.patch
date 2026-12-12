@@ -1,8 +1,76 @@
 diff --git a/pkg/dart2wasm/lib/code_generator.dart b/pkg/dart2wasm/lib/code_generator.dart
-index 9ae8581d..79b9f916 100644
+index 9ae8581d..185e2d34 100644
 --- a/pkg/dart2wasm/lib/code_generator.dart
 +++ b/pkg/dart2wasm/lib/code_generator.dart
-@@ -4885,7 +4885,11 @@ class ConstructorBodyCodeGenerator extends ConstructorCodeGeneratorBase {
+@@ -4726,6 +4726,38 @@ class ConstructorAllocatorCodeGenerator extends ConstructorCodeGeneratorBase {
+       constructorInfo.initializerParameters,
+     );
+ 
++    // A class with an unboxed numeric representation (the `dart:_wasm`
++    // value classes `WasmI32`, `WasmI64`, `WasmF32`, `WasmF64`) has no
++    // struct to allocate: the value IS the unboxed representation. The
++    // constructor produces it from the single field the initializer list
++    // yields (the class's `_value`), with the same conversion
++    // `WasmI32.fromInt` / `WasmF32.fromDouble` perform; the constructor
++    // body is empty (the field is set by the initializer), so there is
++    // nothing to run. Without this, a non-constant construction returned
++    // the class struct where every instance member expects the unboxed
++    // value, and using it trapped on the unbox cast.
++    final builtin = translator.builtinTypes[member.enclosingClass];
++    if (builtin is w.NumType) {
++      b.comment("Calling $member initializer function");
++      for (final local in initializerArgs) {
++        b.local_get(local);
++      }
++      call(member.initializerReference);
++      if (!translator.isAllocatable(info.cls!)) {
++        b.unreachable();
++        b.end();
++        return;
++      }
++      // The initializer's outputs are the body arguments followed by the
++      // class's field values. An unboxed class has no body arguments and
++      // exactly one field, its value.
++      assert(bodyCallArgTypes.isEmpty);
++      assert(fieldTypes.length == 1);
++      _convertBuiltinFieldValue(b, fieldTypes.single.type.unpacked, builtin);
++      b.end();
++      return;
++    }
++
+     final bodyCallArgsReversed = <w.Local>[];
+     if (bodyCallArgTypes.isEmpty) {
+       // Common situation: Initializers don't capture constructor parameters,
+@@ -4798,6 +4830,28 @@ class ConstructorAllocatorCodeGenerator extends ConstructorCodeGeneratorBase {
+     b.local_get(receiverVar);
+     b.end();
+   }
++
++  /// The conversion an unboxed class's constructor performs on its single
++  /// field to produce the unboxed value: the same one `WasmI32.fromInt`
++  /// (`i32.wrap_i64`) and `WasmF32.fromDouble` (`f32.demote_f64`) perform.
++  void _convertBuiltinFieldValue(
++    w.InstructionsBuilder b,
++    w.ValueType field,
++    w.ValueType builtin,
++  ) {
++    if (field == builtin) return;
++    if (field == w.NumType.i64 && builtin == w.NumType.i32) {
++      b.i32_wrap_i64();
++      return;
++    }
++    if (field == w.NumType.f64 && builtin == w.NumType.f32) {
++      b.f32_demote_f64();
++      return;
++    }
++    throw StateError(
++      "unsupported unboxed-class constructor conversion: $field -> $builtin",
++    );
++  }
+ }
+ 
+ class ConstructorBodyCodeGenerator extends ConstructorCodeGeneratorBase {
+@@ -4885,7 +4939,11 @@ class ConstructorBodyCodeGenerator extends ConstructorCodeGeneratorBase {
      );
  
      // Populate type parameters and normal parameters from fields if we emitted
@@ -15,7 +83,7 @@ index 9ae8581d..79b9f916 100644
      final classInfo = translator.classInfo[member.enclosingClass]!;
      for (final typeParam in member.enclosingClass.typeParameters) {
        if (!typeLocals.containsKey(typeParam)) {
-@@ -4893,7 +4897,7 @@ class ConstructorBodyCodeGenerator extends ConstructorCodeGeneratorBase {
+@@ -4893,7 +4951,7 @@ class ConstructorBodyCodeGenerator extends ConstructorCodeGeneratorBase {
          final typeType =
              translator.classInfo[translator.typeClass]!.nonNullableType;
          final local = addLocal(typeType);
@@ -24,7 +92,7 @@ index 9ae8581d..79b9f916 100644
          b.struct_get(classInfo.struct, fieldIndex);
          b.local_set(local);
          typeLocals[typeParam] = local;
-@@ -4904,7 +4908,7 @@ class ConstructorBodyCodeGenerator extends ConstructorCodeGeneratorBase {
+@@ -4904,7 +4962,7 @@ class ConstructorBodyCodeGenerator extends ConstructorCodeGeneratorBase {
          final fieldIndex = translator.fieldIndex[field]!;
          final wasmType = translator.translateTypeOfField(field);
          w.Local local = addLocal(wasmType);
@@ -82,6 +150,27 @@ index 16468d65..d4d6ad40 100644
      currentLibrary.addProcedure(wasmImportProcedure);
  
      // Update the original procedure to call the Wasm import, converting
+diff --git a/pkg/dart2wasm/lib/functions.dart b/pkg/dart2wasm/lib/functions.dart
+index 8e428ee7..60c2c996 100644
+--- a/pkg/dart2wasm/lib/functions.dart
++++ b/pkg/dart2wasm/lib/functions.dart
+@@ -582,8 +582,15 @@ class _FunctionTypeGenerator extends MemberVisitor1<w.FunctionType, Reference> {
+       constructorInfo.allParameters,
+       translator.translateType,
+     );
++    // A class with an unboxed numeric representation (the `dart:_wasm`
++    // value classes) has no struct to return: its constructor produces the
++    // unboxed value itself.
++    final builtin = translator.builtinTypes[node.enclosingClass];
+     return translator.typesBuilder.defineFunction(inputs, [
+-      translator.classInfo[node.enclosingClass]!.nonNullableType.unpacked,
++      if (builtin is w.NumType)
++        builtin
++      else
++        translator.classInfo[node.enclosingClass]!.nonNullableType.unpacked,
+     ]);
+   }
+ 
 diff --git a/pkg/dart2wasm/lib/translator.dart b/pkg/dart2wasm/lib/translator.dart
 index 08e2a789..44031c15 100644
 --- a/pkg/dart2wasm/lib/translator.dart
