@@ -21,10 +21,11 @@
 # The packaging tool does the wiring: the program imports
 # `package:c_fixture/src/c_fixture_native.dart.fix_count` etc. (the asset
 # id is the import module name), the tool instantiates the module of that
-# name and passes it to the program instantiation. The same tool rewires
-# dart:ffi's `ffi.memory` import to `libc.memory`, the runtime helpers'
-# memory the C module is instantiated with — one linear memory, so a
-# pointer `fix_malloc` returns is valid where Dart reads it.
+# name and passes it to the program instantiation. The same tool resolves
+# dart:ffi's `ffi.memory` import to the runtime helpers' memory — the one
+# the C module is instantiated with, passed under the `ffi` name — so a
+# pointer `fix_malloc` returns is valid where Dart reads it (one linear
+# memory; a module with a memory of its own is rejected).
 #
 # Env:
 #   DART                 Dart 3.14.x executable (default: dart on PATH)

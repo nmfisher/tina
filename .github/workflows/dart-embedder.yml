@@ -19,14 +19,17 @@
 # The `fixture` job (PR 2's proof that the same `@Native` FFI declarations
 # run natively and under Wasm) consumes the bundle this run built — the
 # same artifact hand-off the publish job uses — so it always tests the
-# patched dart2wasm, never a stale release: it compiles the fixture's C
-# module from source, runs dart2wasm (the bundle's snapshot) on the same
-# binding file the native reference uses, componentizes with the C module
-# linked in, runs the component under the repo's case runner, and compares
-# the recorded values with a native AOT build of the same declarations. It
-# also runs the missing-export case: the packaging step must fail at build
-# time and name the symbol when the linked C module lacks an export the
-# Dart side imports.
+# patched dart2wasm, never a stale release. It is the WHOLE fixture
+# pipeline, the one place it can run (the `@Native` declarations do not
+# compile on the stock dart2wasm, so ci.yml cannot host it): the packaging
+# failure cases through the public CLI (a malformed or unsafe link — a
+# missing export, a module with its own memory behind the program's
+# pointers, a stale artifact at the output paths — must fail at packaging
+# with a named cause and leave nothing), the reverse-ordered sibling case,
+# the native reference test, and the pass condition (the native AOT app
+# and the Wasm component built from the same declarations agree on the
+# recorded values). It needs no Tina config: the fixture scripts run the
+# case runner with an empty HOME. Then the componentizer's Rust tests.
 #
 # Durability is the RELEASE, not a workflow artifact: the publish job attaches
 #   libtina_dart_compiler-deps-<dart-sdk-tag>-<target>.tar.gz (+ .sha256)
@@ -38,7 +41,10 @@
 # and verify against the sidecar. make_latest=false: tina's /update resolves
 # the repository's latest release, and a deps bundle must never shadow it.
 # The upload-artifact step is only the hand-off between the build, fixture
-# and publish jobs (7 days, not the durable copy).
+# and publish jobs (7 days, not the durable copy). The fixture job is the
+# whole Dart-calls-C-through-Wasm pipeline (see its comment); ci.yml keeps
+# only the host crate's Dart-free Rust tests (`host_rust`), because the
+# fixture needs the patched dart2wasm this workflow builds.
 #
 # Each target runs natively (no cross builds): the SDK's gn config and
 # toolchain are per-host, and macos-latest runners are Apple silicon, which
@@ -64,6 +70,17 @@ on:
       - 'host/testdata/c_fixture/**'
       - 'host/src/componentize/**'
       - 'host/crates/tina_componentize/**'
+      # The fixture job's other halves: the case runner (and the config
+      # discovery it boots with), the compile profile the componentizer's
+      # validator mirrors, the host crate's manifest and its tests.
+      - 'host/src/runner.rs'
+      - 'host/src/policy.rs'
+      - 'host/src/bin/case_runner.rs'
+      - 'host/src/main.rs'
+      - 'host/src/compile_profile.rs'
+      - 'host/Cargo.toml'
+      - 'host/Cargo.lock'
+      - 'host/tests/componentize_test.rs'
       - '.github/workflows/dart-embedder.yml'
   pull_request:
     paths:
@@ -72,6 +89,17 @@ on:
       - 'host/testdata/c_fixture/**'
       - 'host/src/componentize/**'
       - 'host/crates/tina_componentize/**'
+      # The fixture job's other halves: the case runner (and the config
+      # discovery it boots with), the compile profile the componentizer's
+      # validator mirrors, the host crate's manifest and its tests.
+      - 'host/src/runner.rs'
+      - 'host/src/policy.rs'
+      - 'host/src/bin/case_runner.rs'
+      - 'host/src/main.rs'
+      - 'host/src/compile_profile.rs'
+      - 'host/Cargo.toml'
+      - 'host/Cargo.lock'
+      - 'host/tests/componentize_test.rs'
       - '.github/workflows/dart-embedder.yml'
   workflow_dispatch:
     inputs:
@@ -174,24 +202,30 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # PR 2's proof: the same `@Native` FFI declarations compile natively and
-  # under Wasm and agree on the eight values the native reference test
-  # asserts, and a missing C export fails the packaging step by name. The
-  # dart2wasm it runs is the one this run built from the patched SDK — the
-  # artifact hand-off, not a release — so a patch that breaks the fixture
-  # fails here before anything is published.
+  # The whole fixture pipeline (see the header): the packaging failure
+  # cases, the reverse-ordered sibling case, the native reference test,
+  # the pass condition, then the componentizer's Rust tests. The dart2wasm
+  # it runs is the one this run built from the patched SDK — the artifact
+  # hand-off, not a release — so a patch that breaks the fixture fails here
+  # before anything is published.
   fixture:
     name: fixture (Dart calls C through Wasm)
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      # The bundle's dart2wasm (patched) and its matching platform dill,
+      # for every script that runs dart2wasm.
+      DART2WASM_SNAPSHOT: ${{ github.workspace }}/bundle-artifact/libtina_dart_compiler-deps-${{ env.DART_SDK_VERSION }}-linux-x64/dart2wasm/dart2wasm_product.snapshot
+      PLATFORM_DILL: ${{ github.workspace }}/bundle-artifact/libtina_dart_compiler-deps-${{ env.DART_SDK_VERSION }}-linux-x64/dart2wasm_standalone_platform.dill
+      WASM_CC: clang
     steps:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       # The official SDK at the bundle's tag runs the bundle's dart2wasm
       # snapshot (the build checked the two runtimes' banners match), and
-      # `dart compile exe` builds the native AOT reference app.
+      # `dart build cli` builds the native AOT reference app.
       - name: Set up Dart ${{ env.DART_SDK_VERSION }}
         uses: dart-lang/setup-dart@7654d458321ee25acccccfdb86cd48bd95768ff1 # v1.8.0
         with:
@@ -205,6 +239,14 @@ jobs:
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
           toolchain: stable
+
+      # A Clang/LLD pair with the wasm32 backend for the C module (the
+      # fixture builds freestanding, so the compiler version does not
+      # matter: no libc call can be emitted).
+      - name: Install the wasm32 C toolchain (clang + lld)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld
 
       - name: Download the bundle this run built (linux-x64)
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
@@ -224,25 +266,35 @@ jobs:
           (cd host/crates/tina_componentize && cargo build --release)
           (cd host && cargo build -p tina-wasm-host --bin tina-case-runner)
 
-      # build.sh compiles fixture.c two ways (the native reference library
-      # and the wasm32 core module); wasm_test.sh builds the native AOT app
-      # and the component from the same declarations and compares them. The
-      # two envs point dart2wasm at the patched snapshot and the matching
-      # platform dill from this run's bundle.
-      - name: Build the fixture and run the pass condition
-        env:
-          DART2WASM_SNAPSHOT: ${{ github.workspace }}/bundle-artifact/libtina_dart_compiler-deps-${{ env.DART_SDK_VERSION }}-linux-x64/dart2wasm/dart2wasm_product.snapshot
-          PLATFORM_DILL: ${{ github.workspace }}/bundle-artifact/libtina_dart_compiler-deps-${{ env.DART_SDK_VERSION }}-linux-x64/dart2wasm/dart2wasm_standalone_platform.dill
+      # Every script builds the C module from current source first
+      # (build.sh: freestanding, the two allocator imports allowed, the four
+      # ABI functions exported, the import set verified), and the first one
+      # to need it compiles the Dart app with the patched dart2wasm. The
+      # failure cases come first: a packaging boundary that lets a bad link
+      # through is the one failure the pass condition could hide.
+      - name: The packaging failure cases (through the CLI)
+        run: host/testdata/c_fixture/dart/tool/link_failure_cases.sh
+
+      - name: The reverse-ordered sibling case
+        run: host/testdata/c_fixture/dart/tool/sibling_order_test.sh
+
+      - name: The native reference test
+        working-directory: host/testdata/c_fixture/dart
         run: |
-          host/testdata/c_fixture/build.sh
-          host/testdata/c_fixture/dart/tool/wasm_test.sh
+          dart pub get --enforce-lockfile
+          dart test -r expanded
 
-      - name: The missing-export case
-        env:
-          DART2WASM_SNAPSHOT: ${{ github.workspace }}/bundle-artifact/libtina_dart_compiler-deps-${{ env.DART_SDK_VERSION }}-linux-x64/dart2wasm/dart2wasm_product.snapshot
-          PLATFORM_DILL: ${{ github.workspace }}/bundle-artifact/libtina_dart_compiler-deps-${{ env.DART_SDK_VERSION }}-linux-x64/dart2wasm/dart2wasm_standalone_platform.dill
-        run: host/testdata/c_fixture/dart/tool/missing_export_test.sh
+      # The pass condition: the native AOT app and the Wasm component from
+      # the same declarations, eight values each, plus the WasmI32
+      # constructor case the SDK patch fixes.
+      - name: The pass condition (native AOT and Wasm agree)
+        run: host/testdata/c_fixture/dart/tool/wasm_test.sh
 
+      - name: The componentizer tests
+        run: cargo test --manifest-path host/Cargo.toml --test componentize_test
+
+      - name: The standalone packaging crate's tests
+        run: cargo test --manifest-path host/crates/tina_componentize/Cargo.toml
   publish:
     name: publish (release dart-embedder-${{ github.event.inputs.sdk_version || '3.14.0' }})
     # The fixture job gates publishing: a bundle whose dart2wasm cannot run
