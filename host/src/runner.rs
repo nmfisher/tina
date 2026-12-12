@@ -139,6 +139,57 @@ fn stage_config(source: &std::path::Path) -> Result<ConfigMount, String> {
     Ok(ConfigMount { directory, token })
 }
 
+/// Whether a session needs the user's tina config (`~/.tina/config`, or
+/// `--config-file`).
+///
+/// The two entry points differ on purpose:
+///
+/// * the packaged host boots an engine session like native tina, so a
+///   missing config is a launch error ([`ConfigRequirement::Required`]:
+///   "run tina once to create one, or pass --config-file");
+/// * the case runner executes ONE case component, which may never read
+///   the config (the Dart-calls-C fixture does not). For it the config is
+///   [`ConfigRequirement::Optional`]: when the machine has one it is
+///   mounted read-only exactly as for the engine (an engine case that
+///   reads the config still finds it); when the default location has
+///   none, the session runs without a config mount — so a case run needs
+///   nothing but the component, on a clean CI machine as on a dev box.
+///
+/// In both modes an explicit `--config-file` that does not exist is an
+/// error (the user named it), and so is a config that exists but cannot
+/// be read or parsed: silently ignoring a broken config would hide the
+/// problem on exactly the machines that have one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConfigRequirement {
+    Required,
+    Optional,
+}
+
+/// Resolves the session's config mount: the explicit [config_file] when
+/// given, else default discovery under [home] (`.tina/config`). `Ok(None)`
+/// only under [`ConfigRequirement::Optional`], when there is no home or
+/// no config at the default location.
+fn resolve_config(
+    config_file: Option<&std::path::Path>,
+    home: Option<&std::ffi::OsStr>,
+    requirement: ConfigRequirement,
+) -> Result<Option<ConfigMount>, String> {
+    let Some(explicit) = config_file else {
+        let Some(home) = home else {
+            return match requirement {
+                ConfigRequirement::Required => Err("no HOME set; pass --config-file=<path>".into()),
+                ConfigRequirement::Optional => Ok(None),
+            };
+        };
+        let discovered = std::path::PathBuf::from(home).join(".tina").join("config");
+        if requirement == ConfigRequirement::Optional && !discovered.is_file() {
+            return Ok(None);
+        }
+        return stage_config(&discovered).map(Some);
+    };
+    stage_config(explicit).map(Some)
+}
+
 /// The WASI session log writes through one inode. A private hard link grants
 /// that inode without exposing any other file in the original directory.
 fn stage_session_store(source: &std::path::Path) -> Result<tempfile::TempDir> {
@@ -414,7 +465,8 @@ pub fn parse_flags(args: impl Iterator<Item = String>) -> Result<GuestFlags> {
 /// runtime), and the compiled component. `epoch` opts the engine into epoch
 /// interruption (the TUI leg's parked-guest kill); `raw_stdin` puts the
 /// terminal in raw mode BEFORE the stdin pump starts (the pump must see raw
-/// bytes - the TUI leg).
+/// bytes - the TUI leg); `config_requirement` is whether default discovery
+/// needs the user's tina config ([`ConfigRequirement`]).
 pub(crate) struct Prepared {
     pub engine: wasmtime::Engine,
     pub store: Store<HostState>,
@@ -435,6 +487,7 @@ pub(crate) fn prepare(
     flags: &GuestFlags,
     epoch: bool,
     raw_stdin: bool,
+    config_requirement: ConfigRequirement,
 ) -> Result<Prepared> {
     let flags = flags;
 
@@ -571,28 +624,41 @@ pub(crate) fn prepare(
             })?;
             let workspace = std::fs::canonicalize(&workspace)
                 .map_err(|e| wasmtime::Error::msg(format!("could not resolve the workspace: {e}")))?;
-            let config = match &flags.config_file {
-                Some(path) => path.clone(),
-                None => {
-                    let home = std::env::var_os("HOME")
-                        .ok_or_else(|| wasmtime::Error::msg("no HOME set; pass --config-file=<path>"))?;
-                    std::path::PathBuf::from(home).join(".tina").join("config")
+            // The user's config: `--config-file`, or `~/.tina/config`.
+            // The packaged host needs one; the case runner's is optional
+            // (see `ConfigRequirement`): present, it mounts exactly as for
+            // the engine; absent, the session runs without a config mount.
+            let home = std::env::var_os("HOME");
+            let mount = resolve_config(
+                flags.config_file.as_deref(),
+                home.as_deref(),
+                config_requirement,
+            )
+            .map_err(wasmtime::Error::msg)?;
+            let mut protected = Vec::new();
+            let mut policy = match mount {
+                Some(ConfigMount { directory, token }) => {
+                    if let Some(path) = &flags.config_file {
+                        protected.push(path.canonicalize()?);
+                    }
+                    protected.push(directory.path().canonicalize()?);
+                    let policy = policy::CapabilityPolicy::from_default_discovery(&workspace, directory.path());
+                    private_mounts.push(directory);
+                    if !has_provider_secret {
+                        if let Some((provider, token)) = token {
+                            wasi.env("TINA_LLM_TOKEN_PROVIDER", &provider);
+                            wasi.env("TINA_LLM_TOKEN", &token);
+                        }
+                    }
+                    policy
                 }
+                None => policy::CapabilityPolicy::from_workspace(&workspace),
             };
-            let ConfigMount { directory, token } = stage_config(&config)
-                .map_err(wasmtime::Error::msg)?;
-            let mut protected = vec![config.canonicalize()?, directory.path().canonicalize()?];
-            let mut policy = policy::CapabilityPolicy::from_default_discovery(&workspace, directory.path());
-            private_mounts.push(directory);
-            if !has_provider_secret {
-                if let Some((provider, token)) = token {
-                    wasi.env("TINA_LLM_TOKEN_PROVIDER", &provider);
-                    wasi.env("TINA_LLM_TOKEN", &token);
-                }
-            }
             if let Some(path) = &flags.store_file {
-                wasmtime::ensure!(config.canonicalize()? != path.canonicalize().unwrap_or_default(),
-                    "config and session store must be different files");
+                if let Some(config) = &flags.config_file {
+                    wasmtime::ensure!(config.canonicalize()? != path.canonicalize().unwrap_or_default(),
+                        "config and session store must be different files");
+                }
                 let absolute = if path.is_absolute() { path.clone() } else { workspace.join(path) };
                 let workspace_store = absolute.strip_prefix(&workspace).ok().filter(|relative| {
                     !relative.as_os_str().is_empty() && relative.components().all(|component|
@@ -1668,11 +1734,15 @@ pub fn build_linker(
 
 
 /// The headless pipes leg: the case-runner protocol over the embedded
-/// engine component (`docs/capability_merger.md`).
+/// engine component (`docs/capability_merger.md`). [config] is whether
+/// the session needs the user's tina config: the packaged host passes
+/// [`ConfigRequirement::Required`], the case runner
+/// [`ConfigRequirement::Optional`].
 pub async fn run_guest(
     component_bytes: Vec<u8>,
     precompiled: Option<&[u8]>,
     flags: GuestFlags,
+    config: ConfigRequirement,
 ) -> Result<()> {
     let Prepared {
         engine,
@@ -1683,7 +1753,7 @@ pub async fn run_guest(
         plugin_runtime,
         layout_runtime,
         plugin_admin,
-    } = prepare(&component_bytes, precompiled, &flags, false, false)?;
+    } = prepare(&component_bytes, precompiled, &flags, false, false, config)?;
     let Some(run_instance_index) = component.get_export_index(None, "wasmdart:tests/tested-module")
     else {
         wasmtime::bail!("Missing tests export");
@@ -2179,8 +2249,89 @@ mod tests {
 
 #[cfg(test)]
 mod discovery_tests {
-    use super::{discover_config_mount, stage_session_store};
+    use super::{ConfigRequirement, discover_config_mount, resolve_config, stage_session_store};
     use super::inline_provider_token;
+
+    // The config contract (review round 2, A3): the engine session needs a
+    // config, the case runner's is optional — present, mounted as for the
+    // engine; absent, no mount; named-but-missing or broken, an error for
+    // both.
+
+    #[test]
+    fn the_engine_session_requires_a_config() {
+        let home = fixture("required-absent");
+        std::fs::create_dir_all(&home).unwrap();
+        let error = resolve_config(None, Some(home.as_os_str()), ConfigRequirement::Required)
+            .expect_err("no config, no engine session");
+        assert!(error.contains("no tina config found"), "the error names the fix: {error}");
+        assert!(error.contains("--config-file"), "{error}");
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[test]
+    fn the_engine_session_without_a_home_is_refused_with_the_flag() {
+        let error = resolve_config(None, None, ConfigRequirement::Required).expect_err("no HOME");
+        assert!(error.contains("no HOME set"), "{error}");
+    }
+
+    #[test]
+    fn the_case_runner_runs_without_a_config() {
+        let home = fixture("optional-absent");
+        std::fs::create_dir_all(&home).unwrap();
+        assert!(
+            resolve_config(None, Some(home.as_os_str()), ConfigRequirement::Optional)
+                .expect("no config is fine for a case")
+                .is_none()
+        );
+        // And without a HOME at all.
+        assert!(
+            resolve_config(None, None, ConfigRequirement::Optional)
+                .expect("no HOME is fine for a case")
+                .is_none()
+        );
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[test]
+    fn the_case_runner_mounts_a_config_that_is_there() {
+        let home = fixture("optional-present");
+        std::fs::create_dir_all(home.join(".tina")).unwrap();
+        std::fs::write(home.join(".tina").join("config"), "version = 1\n").unwrap();
+        let mount = resolve_config(None, Some(home.as_os_str()), ConfigRequirement::Optional)
+            .expect("resolves")
+            .expect("a present config is mounted");
+        let mounted = std::fs::read_to_string(mount.directory.path().join("config")).expect("mounted config");
+        assert_eq!(mounted, "version = 1\n");
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[test]
+    fn a_named_config_file_must_exist_for_a_case_too() {
+        let home = fixture("optional-named");
+        std::fs::create_dir_all(&home).unwrap();
+        let named = home.join("named.conf");
+        let error = resolve_config(Some(&named), Some(home.as_os_str()), ConfigRequirement::Optional)
+            .expect_err("the user named it");
+        assert!(error.contains("no tina config found"), "{error}");
+        std::fs::write(&named, "version = 1\n").unwrap();
+        assert!(
+            resolve_config(Some(&named), Some(home.as_os_str()), ConfigRequirement::Optional)
+                .expect("resolves")
+                .is_some()
+        );
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[test]
+    fn a_broken_config_is_an_error_for_a_case_too() {
+        let home = fixture("optional-broken");
+        std::fs::create_dir_all(home.join(".tina")).unwrap();
+        std::fs::write(home.join(".tina").join("config"), "not toml at all ]]").unwrap();
+        let error = resolve_config(None, Some(home.as_os_str()), ConfigRequirement::Optional)
+            .expect_err("a present config is read, not skipped");
+        assert!(error.contains("invalid TOML"), "{error}");
+        std::fs::remove_dir_all(&home).ok();
+    }
 
     #[test]
     fn inline_key_under_default_provider_table() {

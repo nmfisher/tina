@@ -130,7 +130,11 @@ The chain:
 4. `tina-case-runner` (Wasmtime) runs the component, under a timeout
    (`CASE_RUNNER_TIMEOUT`, default 300 s). The guest records the values
    through the `wasmdart:tests` result collector and `wasm_test.sh`
-   compares them with the native reference.
+   compares them with the native reference. The case runner needs no
+   Tina config — its HOME is an empty directory for the run, so the
+   proof is the same on a clean CI machine and on a dev box with a
+   `~/.tina/config` (a config that is there is mounted; none is
+   required).
 
 Expected output ends with:
 

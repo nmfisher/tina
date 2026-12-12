@@ -54,6 +54,15 @@ fails with a friendly message pointing at the path (`run tina once to
 create one, or pass --preopen=config=<dir>`). The flags only fill in
 what is missing.
 
+`tina-case-runner` shares the flags but not that requirement: a case
+component may never read the config (the Dart-calls-C fixture does
+not), and the case suite must run on a clean machine. Its config is
+optional — `--config-file=<path>` still names one explicitly, a config
+at the default location is mounted read-only as for the engine, and
+when there is none the case runs without a config mount. A `--config-file`
+that does not exist, or a config that does not parse, is an error for
+both entry points.
+
 `--preopen` exposes a host directory inside the guest as a WASI preopen
 (read-write, yesterday's surface, still fully supported); `--env` sets a
 WASI environment variable. `--capabilities` replaces the flag surface

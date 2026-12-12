@@ -85,11 +85,16 @@ printf '%s\n' dart_realloc dart_free divisor > "$WORK/consumer.allow"
   --output "$OUT" \
   --report "$WORK/sibling-order-report.json" | grep -E "extra modules|shared memories"
 
-# 3. Run it and check the eight values.
+# 3. Run it and check the eight values. The case runner's HOME is an
+#    empty directory (as in wasm_test.sh): no Tina config is found, and
+#    none is needed.
+empty_home=$WORK/empty-home
+rm -rf "$empty_home"
+mkdir -p "$empty_home"
 if command -v timeout >/dev/null 2>&1; then
-  timeout "$CASE_RUNNER_TIMEOUT" "$CASE_RUNNER" "$OUT" > "$WORK/sibling-order-output.jsonl"
+  HOME=$empty_home timeout "$CASE_RUNNER_TIMEOUT" "$CASE_RUNNER" "$OUT" > "$WORK/sibling-order-output.jsonl"
 else
-  "$CASE_RUNNER" "$OUT" > "$WORK/sibling-order-output.jsonl"
+  HOME=$empty_home "$CASE_RUNNER" "$OUT" > "$WORK/sibling-order-output.jsonl"
 fi
 cat "$WORK/sibling-order-output.jsonl"
 

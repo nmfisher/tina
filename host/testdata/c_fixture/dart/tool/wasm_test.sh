@@ -41,13 +41,19 @@ WORK=${WORK:-$fixture_dir/build/wasm}
 [ -f "$OUT" ] || { echo "component not found: $OUT" >&2; exit 1; }
 
 mkdir -p "$WORK"
-# The case runner hosts the component; a wedged guest must fail the run,
-# not hang CI. `timeout` is not on every macOS, so it is used when present
-# and the CI job carries its own step timeout.
+# The case runner needs no Tina config (it must run on a clean CI
+# machine). The proof is made explicit here: the runner's HOME is an
+# empty directory, so on a dev box WITH ~/.tina/config the run is the
+# clean machine's — no config found, none needed. A wedged guest must
+# fail the run, not hang CI. `timeout` is not on every macOS, so it is
+# used when present and the CI job carries its own step timeout.
+empty_home=$WORK/empty-home
+rm -rf "$empty_home"
+mkdir -p "$empty_home"
 if command -v timeout >/dev/null 2>&1; then
-  timeout "$CASE_RUNNER_TIMEOUT" "$CASE_RUNNER" "$OUT" > "$WORK/case-output.jsonl"
+  HOME=$empty_home timeout "$CASE_RUNNER_TIMEOUT" "$CASE_RUNNER" "$OUT" > "$WORK/case-output.jsonl"
 else
-  "$CASE_RUNNER" "$OUT" > "$WORK/case-output.jsonl"
+  HOME=$empty_home "$CASE_RUNNER" "$OUT" > "$WORK/case-output.jsonl"
 fi
 cat "$WORK/case-output.jsonl"
 
