@@ -42,8 +42,10 @@ Constructs × files:
 | `WasmI32` constructor body (`$this`, not `$preciseThis`) | `pkg/dart2wasm/lib/code_generator.dart`, `pkg/dart2wasm/lib/translator.dart` | Two fixes. (a) `preciseThisFor` returned the unboxed `i32` for a constructor of a builtin class, so `_initializeThis` converted the allocated struct to an `i32` by unboxing a box class — a cast failure at runtime, and the reason the body's `this` was an `i32` in the first place; a constructor's `this` is now the struct. (b) The two "read a parameter back from its field" loads in `_setupConstructorBodyParametersAndContexts` used `preciseThisLocal` as the `struct.get` receiver; they now use `thisLocal`. Before: `wasm-tools validate` rejected the module (`type mismatch: expected (ref null $type), found i32`); after: it validates and the body runs. |
 
 The patch applies cleanly to a pristine `3.14.0` checkout (`git apply
---check`) and touches only `pkg/dart2wasm/lib/{code_generator,ffi_native_transformer,translator,util}.dart`
-(4 files, +47/−14).
+--check`) and touches only
+`pkg/dart2wasm/lib/{code_generator,ffi_native_transformer,functions,translator,util}.dart`
+(5 files; +141/−18 after the review pass added the unboxed-constructor
+fix in `functions.dart` and `code_generator.dart`).
 
 `build_dart_embedder.sh` now builds two ninja targets
 (`dartaotruntime_product` and `dart2wasm_product.snapshot`, 1571 steps,

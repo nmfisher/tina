@@ -246,7 +246,15 @@ patch name in the message.
   field" loads in `_setupConstructorBodyParametersAndContexts` used it as
   the `struct.get` receiver, producing an invalid core module for any
   non-constant `WasmI32(value)` call (`local.get $preciseThis` where the
-  struct reference was needed). They now read `this` — the struct.
+  struct reference was needed). They now read `this` — the struct, and
+  `preciseThisFor` returns the struct for a constructor (a constructor's
+  `this` is the allocated struct, not the unboxed representation its
+  instance members use). On top of that, the constructor *allocator* now
+  recognizes an unboxed numeric class and returns the value itself — the
+  single field the initializer yields, converted the way
+  `WasmI32.fromInt`/`WasmF32.fromDouble` do, with no `struct_new` and no
+  body call — so a non-constant construction is a usable `WasmI32`
+  instead of a struct that traps on the first instance member.
 
 Both are applied by `build_dart_embedder.sh` with the same
 apply-or-already-applied check as `-fPIC`; a tree with any other tracked
