@@ -3,7 +3,9 @@
 //! subprocess with file paths. An invalid link must exit nonzero, name
 //! the offender, and leave neither an output component nor a success
 //! report behind, so a failed rebuild never leaves an artifact a later
-//! run could pick up.
+//! run could pick up. Every case here is a rebuild over a previous run's
+//! artifacts at the SAME paths: the files exist before the CLI runs and
+//! must be gone after it fails.
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -39,7 +41,9 @@ impl Scratch {
 
     /// Runs the CLI with [modules] (`name=path` pairs) and requires the
     /// failure with [expected] in stderr, and no output component or
-    /// report on disk.
+    /// report on disk. A previous run's artifacts sit at both output
+    /// paths before the CLI runs: each case is a failed rebuild to the
+    /// same paths, and both files must be gone afterwards.
     fn assert_link_failure(&self, label: &str, modules: &[(&str, Vec<u8>)], expected: &str) {
         let program = self.write(
             "core.wasm",
@@ -50,8 +54,15 @@ impl Scratch {
         );
         let abi = self.write("abi.json", FIXTURE_ABI_JSON);
         let runtime = self.write("runtime_helpers.wasm", RUNTIME_HELPERS);
-        let output = self.dir.join("should-not-exist.component.wasm");
-        let report = self.dir.join("should-not-exist.report.json");
+        let output = self.dir.join("app.component.wasm");
+        let report = self.dir.join("app.report.json");
+        // What a successful previous run left at the same paths: every
+        // failure case is a rebuild over them, and both must be gone.
+        assert_eq!(
+            self.write("app.component.wasm", b"the previous run's component"),
+            output
+        );
+        assert_eq!(self.write("app.report.json", b"{}"), report);
 
         let mut command = Command::new(env!("CARGO_BIN_EXE_tina-componentize"));
         command
@@ -84,11 +95,13 @@ impl Scratch {
         );
         assert!(
             !output.exists(),
-            "{label}: the failed run left an output component behind"
+            "{label}: the failed rebuild left the previous run's output component at the \
+             same path behind"
         );
         assert!(
             !report.exists(),
-            "{label}: the failed run left a success report behind"
+            "{label}: the failed rebuild left the previous run's success report at the \
+             same path behind"
         );
     }
 }

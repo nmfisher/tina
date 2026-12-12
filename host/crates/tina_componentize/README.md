@@ -59,10 +59,15 @@ instantiation:
   the component model with its async ABI and the more-async builtins), so
   "assembles" means "loads".
 
-On any failure the process exits nonzero and writes **neither** the
-output component nor the success report — with fresh output paths,
-neither exists afterwards — so a failed rebuild never leaves an artifact
-a later run could pick up.
+The outputs are rebuilt **atomically**. Whatever a previous run left at
+the `--output` and `--report` paths is removed before the link is
+attempted, and the new files are written whole (a temporary file renamed
+into place). On any failure the process exits nonzero, names the cause
+and leaves no component and no success report at those paths — so a
+failed rebuild to the SAME paths never leaves the previous run's
+artifacts behind, looking fresh. (`link_failure_cases.sh`'s `stale-path`
+case is the proof: a real successful packaging, then a failing rebuild
+over it, then neither file.)
 
 ## The shared-memory contract
 

@@ -71,9 +71,10 @@ printf '%s\n' dart_realloc dart_free divisor > "$WORK/consumer.allow"
 
 # 2. Package with the CONSUMER FIRST: the provider is passed after the
 #    module that imports it, so the linker must reorder the
-#    instantiation. A stale output is removed first: a failed rebuild must
-#    not leave an older component to run.
-rm -f "$OUT" "$WORK/sibling-order-report.json"
+#    instantiation. The packaging tool removes a previous run's output
+#    and report at these paths before it links (the atomic-rebuild
+#    contract), so a failed rebuild cannot leave an older component to
+#    run.
 "$COMPONENTIZE" \
   --core "$CORE" \
   --abi lib/src/components/wasmdart_tests_fixture_app.json \

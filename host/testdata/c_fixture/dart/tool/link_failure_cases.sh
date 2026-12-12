@@ -2,8 +2,11 @@
 # The packaging boundary's failure cases, exercised through the public CLI
 # (`tina-componentize`). Every case must FAIL the packaging step with a
 # nonzero exit, name the offender in the error, and leave neither an
-# output component nor a success report behind — a failed rebuild never
-# leaves an artifact a later run could pick up.
+# output component nor a success report behind — and every case is a
+# rebuild to the SAME paths a previous run used: the previous artifacts
+# exist when the CLI starts and must be gone when it fails (the
+# atomic-rebuild contract: a failed rebuild never leaves a stale artifact
+# that looks fresh).
 #
 # Cases:
 #   missing-export      the linked module lacks an export the program imports
@@ -20,6 +23,9 @@
 #   self-import         a module importing its own name
 #   unsafe-layout       a module with static data in the shared memory
 #                       (the shared-memory collision reproduction)
+#   stale-path          a failed rebuild over a REAL previous run: the
+#                       successful component and report at the same paths
+#                       must be gone after the failure
 #
 # Env: DART, WASM_CC, TINA_COMPONENTIZE, RUNTIME_HELPERS, WORK (defaults
 #      as in build_wasm.sh).
@@ -52,15 +58,18 @@ mkdir -p "$CASES"
 FIXTURE=$fixture_dir/build/wasm32-unknown-unknown/release/fixture.wasm
 
 # package <case> <expected-error-substring> [--module <name>=<file>]...
-# Runs the packaging step with fresh output paths and requires the
-# failure, the message and the absence of both artifacts.
+# A previous run's artifacts are put at the output paths (unless the case
+# put real ones there), then the packaging step runs against those SAME
+# paths and must fail with the message and leave neither file behind.
 package() {
   case_name=$1
   expected=$2
   shift 2
-  out=$CASES/$case_name/should-not-exist.component.wasm
-  report=$CASES/$case_name/should-not-exist.report.json
+  out=$CASES/$case_name/app.component.wasm
+  report=$CASES/$case_name/app.report.json
   mkdir -p "$CASES/$case_name"
+  [ -e "$out" ] || echo "the previous run's component" > "$out"
+  [ -e "$report" ] || echo '{"stale": true}' > "$report"
   if "$COMPONENTIZE" \
       --core "$CORE" \
       --abi "$ABI" \
@@ -79,8 +88,8 @@ package() {
     cat "$CASES/$case_name/stderr.log" >&2
     exit 1
   }
-  [ ! -f "$out" ] || { echo "FAIL: $case_name: the failed step left an output component" >&2; exit 1; }
-  [ ! -f "$report" ] || { echo "FAIL: $case_name: the failed step left a success report" >&2; exit 1; }
+  [ ! -f "$out" ] || { echo "FAIL: $case_name: the failed rebuild left the previous run's component at the same path" >&2; exit 1; }
+  [ ! -f "$report" ] || { echo "FAIL: $case_name: the failed rebuild left the previous run's report at the same path" >&2; exit 1; }
   echo "PASS: $case_name"
 }
 
@@ -105,6 +114,30 @@ if b"fix_count" not in data:
 open(sys.argv[2], "wb").write(data.replace(b"fix_count", b"fix_counT"))
 PY
 package missing-export "no function export named fix_count" \
+  --module "fixture=$CASES/missing-export.wasm"
+
+# --- stale-path: a failed rebuild over a REAL previous run --------------------
+# First a successful packaging with the real fixture module, to the paths
+# the failing rebuild then uses: a component that loads and a success
+# report exist. The rebuild with the renamed-export module must fail —
+# and the previous component and report must be GONE, not left looking
+# fresh (the review's finding: before the fix both survived, and a later
+# step would have run the old artifact).
+stale_out=$CASES/stale-path/app.component.wasm
+stale_report=$CASES/stale-path/app.report.json
+mkdir -p "$CASES/stale-path"
+"$COMPONENTIZE" \
+  --core "$CORE" \
+  --abi "$ABI" \
+  --runtime-helpers "$RUNTIME_HELPERS" \
+  --world fixture-app \
+  --module "fixture=$FIXTURE" \
+  --output "$stale_out" \
+  --report "$stale_report" > "$CASES/stale-path/previous-run.log"
+[ -s "$stale_out" ] || { echo "FAIL: stale-path: the previous run left no component" >&2; exit 1; }
+grep -q '"extra_modules"' "$stale_report" || { echo "FAIL: stale-path: the previous run left no success report" >&2; exit 1; }
+echo "previous run: $(ls -l "$stale_out" | awk '{print $5}') bytes at $stale_out, report at $stale_report"
+package stale-path "no function export named fix_count" \
   --module "fixture=$CASES/missing-export.wasm"
 
 # --- unresolved-symbol: env.strlen has no provider ---------------------------

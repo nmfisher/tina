@@ -123,7 +123,10 @@ The chain:
    `component` instance, and `fixture` — the Dart side's
    `@pragma('wasm:import', 'fixture.fix_count')` resolves to the C
    module's export. An invalid link fails here, naming the cause, and
-   leaves no output component behind.
+   leaves no output component behind. The outputs are rebuilt atomically:
+   a previous component and report at the `--output`/`--report` paths
+   are removed before the link is attempted, so a failed rebuild to the
+   same paths leaves neither (the `stale-path` case, below).
 4. `tina-case-runner` (Wasmtime) runs the component, under a timeout
    (`CASE_RUNNER_TIMEOUT`, default 300 s). The guest records the values
    through the `wasmdart:tests` result collector and `wasm_test.sh`
@@ -146,14 +149,18 @@ host/testdata/c_fixture/dart/tool/link_failure_cases.sh
 host/testdata/c_fixture/dart/tool/sibling_order_test.sh
 ```
 
-`link_failure_cases.sh` runs ten invalid links through the public CLI
+`link_failure_cases.sh` runs eleven invalid links through the public CLI
 and requires each to fail at the packaging boundary, name the offender
 and leave neither an output component nor a report behind: a missing
 export, an unresolved `env.strlen` (the missing second import from a
 valid provider), a duplicate module name, a reserved name (`libc`), a
 dependency cycle, a wrong signature, an incompatible memory type, a
 self-import, and the shared-memory collision (below) — the pair and a
-single unsafe module on its own.
+single unsafe module on its own. Every case is a rebuild to the same
+paths a previous run used: stale files sit at the output paths before
+the CLI runs and must be gone after it fails. The `stale-path` case is
+the explicit one — a REAL successful packaging first (a component and a
+success report), then the failing rebuild over them; both must be gone.
 
 `sibling_order_test.sh` is the positive counterpart: a stateless sibling
 and the stackless fixture, passed in REVERSE dependency order, package
