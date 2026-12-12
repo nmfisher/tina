@@ -1410,16 +1410,16 @@ fn assemble(
     extras: &[Extra<'_>],
     report: &mut Report,
 ) -> Result<Vec<u8>> {
-    // Does the program import the dart:ffi module (`ffi.memory`)? Its
-    // memory is the runtime helpers' — the same instance the C modules are
-    // instantiated with — passed to the program instantiation under the
-    // `ffi` name. `patch_imports` left the import alone: the component
-    // model rejects two imports with the same name, so it cannot simply be
-    // renamed to the `libc.memory` the program already imports.
-    let imports_ffi = CoreModule::parse(&program)?
-        .imports()
-        .iter()
-        .any(|import| import.module == "ffi");
+    // The `ffi` namespace: dart:ffi's memory import and, when a module is
+    // actually NAMED `ffi`, that module's functions. The program
+    // instantiation gets ONE argument per namespace (two arguments named
+    // `ffi` are rejected as duplicates), so `Linker::ffi_argument` merges
+    // the runtime helpers' memory with the module's function exports when
+    // both are needed. `patch_imports` left the memory import alone: the
+    // component model also rejects two imports with the same name, so it
+    // cannot simply be renamed to the `libc.memory` the program already
+    // imports.
+    let program_module_info = CoreModule::parse(&program)?;
 
     let mut linker = Linker::new(abi.clone());
     let (libc, program_module) = linker.stage_modules(runtime_helpers, program);
@@ -1484,8 +1484,32 @@ fn assemble(
     }
     let component_instance = linker.core_inline_exports(inline);
     let mut program_args = instances.clone();
-    if imports_ffi {
-        program_args.push(("ffi".to_owned(), libc));
+    // One `ffi` argument per namespace, after the extras are instantiated:
+    // the runtime helpers' memory, the module named `ffi`'s functions, or
+    // the merge of both — never two arguments with the same name.
+    program_args.retain(|(name, _)| name != "ffi");
+    let ffi_extra = match extras.iter().position(|extra| extra.name == "ffi") {
+        Some(index) => {
+            // Parsed once in `parse_extras`; the same module `check_link`
+            // validated.
+            let module = &extras[index].core;
+            let instance = instances
+                .iter()
+                .find(|(name, _)| name == "ffi")
+                .map(|(_, instance)| *instance)
+                .ok_or_else(|| "the module named ffi was not instantiated".to_owned())?;
+            Some((instance, module))
+        }
+        None => None,
+    };
+    let ffi_argument = match &ffi_extra {
+        Some((instance, module)) => {
+            linker.ffi_argument(libc, &program_module_info, Some((*instance, module)))?
+        }
+        None => linker.ffi_argument(libc, &program_module_info, None)?,
+    };
+    if let Some(argument) = ffi_argument {
+        program_args.push(argument);
     }
     linker.instantiate_program(program_module, libc, component_instance, &program_args);
     let exports = linker.abi().exports.clone();
