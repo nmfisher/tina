@@ -202,7 +202,7 @@ jobs:
       # `wasmdart:tests` world (the stock wasmtime CLI cannot: the component
       # imports `wasm:dart/trace` and uses `future.write`).
       - name: Set up Rust (stable)
-        uses: dtolnay/rust-toolchain@683b588c487a69c01f6c6ddf40f036ff682cc2c8 # v1
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
           toolchain: stable
 
