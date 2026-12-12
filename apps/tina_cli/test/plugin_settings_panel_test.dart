@@ -118,27 +118,27 @@ void main() {
         app.settings.set(app.settings.catalog['tina/context-tui/enabled'], true,
             PluginScope.session);
       await drive([
-        CharInput('Plugins'),
+        CharInput('Plugin scopes'),
         enter,
         CharInput('tina/context'),
         scoped ? ArrowKey(ArrowDirection.left) : ArrowKey(ArrowDirection.right),
         space,
         if (!scoped) escape, // live viewer awaits the context plugin's restart
         escape,
-        escape,
+        escape, escape,
       ], resizeEachKey: false, scoped: scoped);
       expect(
           app.pluginSettings.overrideValue('tina/context', PluginScope.global),
           true);
       await drive([
-        CharInput('Plugins'),
+        CharInput('Plugin scopes'),
         enter,
         CharInput('tina/context-tui'),
         scoped ? ArrowKey(ArrowDirection.left) : ArrowKey(ArrowDirection.right),
         space,
         if (!scoped) escape,
         escape,
-        escape,
+        escape, escape,
       ], resizeEachKey: false, scoped: scoped);
       for (final id in ['tina/context', 'tina/context-tui']) {
         for (final scope in PluginScope.values) {
@@ -195,13 +195,13 @@ void main() {
             .apply('tina/goals', true, PluginScope.global, app.pluginManager);
       }
       await drive([
-        CharInput('Plugins'),
+        CharInput('Plugin scopes'),
         enter,
         CharInput('tina/goals'),
         scoped ? ArrowKey(ArrowDirection.left) : ArrowKey(ArrowDirection.right),
         space,
         escape,
-        escape,
+        escape, escape,
       ], resizeEachKey: false, scoped: scoped);
       for (final scope in PluginScope.values) {
         expect(
@@ -214,7 +214,7 @@ void main() {
 
     test('narrow plugin grid retains all four columns ($scoped)', () async {
       final output = await drive([
-        CharInput('Plugins'),
+        CharInput('Plugin scopes'),
         enter,
         CharInput('tina/goals'),
         if (scoped)
@@ -223,7 +223,7 @@ void main() {
           ArrowKey(ArrowDirection.right),
         space,
         escape,
-        escape,
+        escape, escape,
       ], resizeEachKey: false, scoped: scoped, onReady: (screen, _) {
         screen.resize(ScreenLayout.fromSize(40, 8, split: false));
       });
@@ -240,7 +240,7 @@ void main() {
           : app.pluginSettings.overrideValue('tina/goals', scope);
       final right = ArrowKey(ArrowDirection.right);
       final output = await drive([
-        CharInput('Plugins'),
+        CharInput('Plugin scopes'),
         enter,
         if (!scoped) ...[
           ArrowKey(ArrowDirection.left),
@@ -282,7 +282,7 @@ void main() {
               isNot(contains('enabled =')));
         },
         escape,
-        escape,
+        escape, escape,
       ], resizeEachKey: false, scoped: scoped);
       expect(output, matches(RegExp(r'Session\s+Workspace\s+Global\s+All')));
       expect(output, contains('[~]'));
@@ -294,11 +294,11 @@ void main() {
           'selected plugin description is visible without help ($scoped, $narrow)',
           () async {
         final output = await drive([
-          CharInput('Plugins'),
+          CharInput('Plugin scopes'),
           enter,
           CharInput('acme/notes'),
           escape,
-          escape,
+          escape, escape,
         ], resizeEachKey: narrow, scoped: scoped);
         expect(output, contains('Summarizes release notes'));
         expect(output, isNot(contains('About acme/notes')));
@@ -321,7 +321,7 @@ void main() {
       }
 
       await drive([
-        CharInput('Plugins'), enter,
+        CharInput('Plugin scopes'), enter,
         () {
           original = backend.surfaces.last.bounds.toString();
           creations = backend.surfaces.length;
@@ -349,7 +349,7 @@ void main() {
           original = bounds.toString();
           creations = backend.surfaces.length;
         },
-        space, stable, escape, escape,
+        space, stable, escape, escape, escape,
       ], resizeEachKey: false, scoped: scoped, onReady: (s, b) {
         screen = s;
         backend = b;
@@ -361,27 +361,23 @@ void main() {
     late _TrackingBackend backend;
     late Screen screen;
     void stable() {
-      final expected =
-          dialogBounds(screen.layout, preferredWidth: 80, preferredHeight: 22);
+      final area = dialogArea(screen.layout);
+      final expected = dialogBounds(screen.layout,
+          preferredWidth: (area.width - 6).clamp(80, 116),
+          preferredHeight: (area.height - 2).clamp(22, 32));
       expect(backend.surfaces.last.bounds.toString(), expected.toString());
     }
 
     final output = await drive([
       stable,
-      down, enter, stable, // Models category
-      enter, stable, escape, stable, // model picker
-      down, enter, stable, // provider tree
-      ArrowKey(ArrowDirection.right), down, stable, // inline credential
-      escape, stable,
-      down, enter, stable, escape, stable, // model profiles submenu
-      down, enter, stable, escape, stable, // model presets (Global only)
-      down, enter, stable, enter, stable, escape,
-      stable, // provider + generation editor
-      escape, stable, // root retains Models selection
-      down, enter, stable, enter, stable, // Appearance / Theme choices
-      down, escape, stable, escape, stable,
-      down, enter, stable, escape, stable, // Permissions
-      down, enter, stable, enter, stable, // Plugins / Enabled plugins
+      CharInput('Default model'), enter, stable, escape, stable, escape,
+      CharInput('Providers and models'), enter, stable,
+      ArrowKey(ArrowDirection.right), down, stable,
+      escape, stable, escape,
+      CharInput('Model profiles'), enter, stable, escape, stable, escape,
+      CharInput('Generation'), enter, stable, escape, stable, escape,
+      CharInput('Theme'), enter, stable, down, escape, stable, escape,
+      CharInput('Plugin scopes'), enter, stable,
       CharInput('acme/notes'), CharInput('?'), stable,
       () => screen.resize(ScreenLayout.fromSize(40, 8, split: false)),
       down, stable,
@@ -393,7 +389,7 @@ void main() {
       backend = b;
     });
     for (final category in [
-      'General',
+      'Limits',
       'Models',
       'Appearance',
       'Permissions',
@@ -417,8 +413,8 @@ void main() {
       CharInput('budget'), enter, // its name, back in the table
       enter, // main cell → the searchable model picker
       CharInput('sonnet'), enter, // pick anthropic/claude-sonnet-4-6
-      escape, // presets table done → save on change
-      escape, // settings root
+      ControlKey(ControlCode.ctrlS), // save the profile table
+      escape, escape, // settings root
     ], resizeEachKey: false);
     // The four-column table rendered.
     expect(output, contains('SUBAGENT'));
@@ -448,7 +444,7 @@ void main() {
       enter, // the Project permission instructions row
       CharInput('Deploys read .env; never print values.'), enter,
       escape, // back out of the manager
-      escape, // settings root
+      escape, escape, // settings root
     ], resizeEachKey: false);
     expect(output, contains('Project permission instructions'));
     final document = jsonDecode(permissions.readAsStringSync()) as Map;
@@ -465,7 +461,7 @@ void main() {
       'disabled plugin descriptions come from registration and open fully on narrow screens',
       () async {
     final output = await drive([
-      CharInput('Plugins'),
+      CharInput('Plugin scopes'),
       enter,
       CharInput('acme/notes'),
       CharInput('?'),
@@ -473,7 +469,7 @@ void main() {
       down,
       escape,
       escape,
-      escape,
+      escape, escape,
     ]);
     expect(output, contains('Summarizes release notes'));
     expect(output, contains('About acme/notes'));
@@ -490,13 +486,13 @@ void main() {
   test('About wraps the full plugin description within the menu width',
       () async {
     final output = await drive([
-      CharInput('Plugins'),
+      CharInput('Plugin scopes'),
       enter,
       CharInput('acme/notes'),
       CharInput('?'),
       escape,
       escape,
-      escape,
+      escape, escape,
     ], resizeEachKey: false);
     expect(output, contains('About acme/notes'));
     expect(output, contains('Summarizes release notes'));
@@ -507,7 +503,7 @@ void main() {
       'checkboxes save globally, load live, retain selection and reset inheritance',
       () async {
     final output = await drive([
-      CharInput('Plugins'),
+      CharInput('Plugin scopes'),
       enter,
       CharInput('tina/goals'),
       space,
@@ -527,7 +523,7 @@ void main() {
             isNull);
       },
       escape,
-      escape,
+      escape, escape,
     ]);
     expect(output, matches(RegExp(r'tina/goals[^\n]*\[✓\]')));
     expect(output, matches(RegExp(r'tina/goals[^\n]*\[ \]')));
@@ -542,19 +538,19 @@ void main() {
         .apply('tina/goals', true, PluginScope.global, app.pluginManager);
     app.settings.reload();
     await drive([
-      CharInput('Plugins'), enter, ArrowKey(ArrowDirection.left), // workspace
+      CharInput('Plugin scopes'), enter, ArrowKey(ArrowDirection.left), // workspace
       CharInput('tina/goals'), space,
       () {
         expect(app.commands['goal'], isNull);
         expect(app.pluginSettings.state('tina/goals').source, 'workspace');
       },
-      escape, escape,
+      escape, escape, escape,
     ]);
     final workspace = File('${project.path}/.tina/config');
     final persisted = workspace.readAsStringSync();
     expect(persisted, isNot(contains('enabled =')));
     await drive([
-      CharInput('Plugins'), enter, ArrowKey(ArrowDirection.left),
+      CharInput('Plugin scopes'), enter, ArrowKey(ArrowDirection.left),
       ArrowKey(ArrowDirection.left), // session
       CharInput('tina/goals'), space,
       () {
@@ -563,7 +559,7 @@ void main() {
       },
       reset,
       () => expect(app.commands['goal'], isNull),
-      escape, escape,
+      escape, escape, escape,
     ]);
     expect(workspace.readAsStringSync(), persisted);
     expect(
@@ -582,18 +578,18 @@ void main() {
       CharInput('Default model'),
       enter,
       CharInput('next-model'),
-      enter,
-      CharInput('Plugins'),
+      enter, escape,
+      CharInput('Plugin scopes'),
       enter,
       CharInput('tina/goals'),
       space,
-      escape,
-      CharInput('Plugins'),
+      escape, escape,
+      CharInput('Plugin scopes'),
       enter,
       CharInput('tina/tools'),
       space,
       escape,
-      escape,
+      escape, escape,
     ]);
     expect(loadTinaConfig(path: config.path).config.model, 'next-model');
     expect(app.commands['goal'], isNotNull);
@@ -609,12 +605,12 @@ void main() {
       'restart-only checkboxes report pending restart without constructing a store',
       () async {
     final output = await drive([
-      CharInput('Plugins'),
+      CharInput('Plugin scopes'),
       enter,
       CharInput('tina/persistence'),
       space,
       escape,
-      escape,
+      escape, escape,
     ]);
     expect(app.host.plugins.any((p) => p.id == 'tina/persistence'), false);
     expect(app.pluginSettings.state('tina/persistence').enabled, true);

@@ -15,10 +15,7 @@ enum _Kind {
 
 typedef _Row = ({_Kind kind, String id, String? model});
 
-/// The legacy settings tree: expand providers, paste a masked credential or
-/// endpoint inline, and check individual models. Config ownership stays with
-/// the settings document. Confirmed model additions are saved when returning;
-/// Escape still cancels an unfinished model entry or an unconfirmed draft.
+/// Provider and model changes stay in the draft until explicitly applied.
 final class ProvidersPanel {
   ProvidersPanel(
       {required this.screen,
@@ -27,18 +24,30 @@ final class ProvidersPanel {
       required this.descriptors,
       required this.editAdvanced,
       required this.onShow,
+      String? initialProvider,
+      String? initialModel,
       this.bounds,
       this.contextLine,
       this.title = 'Providers & models'}) {
     _checked.addAll(providers.keys);
     // The configured default is active even when it uses only built-in
     // settings or an environment credential and has no provider table yet.
-    final selected = draft.table('default')['provider'] as String? ?? 'anthropic';
+    final selected =
+        draft.table('default')['provider'] as String? ?? 'anthropic';
     if (_ids.contains(selected)) _checked.add(selected);
     for (final id in _ids) {
       _disabled[id] = _checked.contains(id)
           ? _disabledModels(id)
           : _models(id).keys.toSet();
+    }
+    if (initialProvider != null && _ids.contains(initialProvider)) {
+      _expanded.add(initialProvider);
+      _focus = _rows.indexWhere((row) =>
+          row.id == initialProvider &&
+          (initialModel == null
+              ? row.kind == _Kind.provider
+              : row.model == initialModel));
+      if (_focus < 0) _focus = 1;
     }
   }
   final Screen screen;
@@ -59,7 +68,6 @@ final class ProvidersPanel {
   String _query = '', _entry = '';
   _Row? _adding;
   bool _open = false;
-  bool _addedModel = false;
 
   List<String> get _ids =>
       {...descriptors.map((d) => d.id), ...providers.keys}.toList();
@@ -84,12 +92,18 @@ final class ProvidersPanel {
           ? 'auth_token'
           : 'api_key';
 
+  bool _matches(String id) {
+    final query = _query.toLowerCase();
+    return '$id ${_name(id)}'.toLowerCase().contains(query) ||
+        _models(id)
+            .entries
+            .any((m) => '${m.key} ${m.value}'.toLowerCase().contains(query));
+  }
+
   List<_Row> get _rows => [
         (kind: _Kind.search, id: '', model: null),
         for (final id in _ids)
-          if ('$id ${_name(id)}'
-              .toLowerCase()
-              .contains(_query.toLowerCase())) ...[
+          if (_matches(id)) ...[
             (kind: _Kind.provider, id: id, model: null),
             if (_expanded.contains(id)) ...[
               (kind: _Kind.key, id: id, model: null),
@@ -143,7 +157,6 @@ final class ProvidersPanel {
               values['models'] = [...models, text];
               _checked.add(adding.id);
               _disabled[adding.id]!.remove(id);
-              _addedModel = true;
             }
             _adding = null;
             _entry = '';
@@ -152,7 +165,14 @@ final class ProvidersPanel {
           _entry = _editText(_entry, event);
           continue;
         }
-        if (event is EscapeKey) return _addedModel ? _apply() : false;
+        if (event is EscapeKey) {
+          if (_query.isEmpty) return false;
+          _query = '';
+          _focus = 1;
+          continue;
+        }
+        if (event is ControlKey && event.code == ControlCode.ctrlS)
+          return _apply();
         final rows = _rows;
         _focus = _focus.clamp(0, rows.length - 1);
         final row = rows[_focus];
@@ -228,6 +248,15 @@ final class ProvidersPanel {
               _checked.add(row.id);
             }
           }
+          continue;
+        }
+        if (event is CharInput ||
+            event is PasteInput ||
+            event is EditingKey ||
+            event is ControlKey && event.code == ControlCode.backspace) {
+          _query = _editText(_query, event);
+          _focus = 1;
+          _offset = 0;
           continue;
         }
         if (event is ControlKey && event.code == ControlCode.enter) {
@@ -330,8 +359,7 @@ final class ProvidersPanel {
             body: lines,
             footer: _adding != null
                 ? 'Enter confirm model or provider · Esc cancel entry'
-                : '↑↓ move · → expand · space toggle · Enter apply · '
-                    '${_addedModel ? 'Esc save & back' : 'Esc cancel'}',
+                : 'Ctrl-S apply · ${_query.isEmpty ? "Esc cancel" : "Esc clear"} · → expand · Space toggle · type to filter',
             paint: (text) => screen.colorize(screen.theme.border.focus, text)));
   }
 

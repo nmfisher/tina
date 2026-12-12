@@ -51,15 +51,16 @@ settings editor for durable configuration changes.
 
 The first launch without config opens settings. Choose a provider and model,
 supply credentials in settings or the provider's environment variable, then
-close settings and launch Tina. Confirmed edits save immediately.
+close settings and launch Tina. Setup starts on **Default model** in Global scope.
 
-`/settings` uses a centered 80×22 frame that shrinks to fit smaller terminals.
-General, Models, Appearance, Permissions and Plugins share the same layout;
-lists scroll inside the frame. Type to find a section or setting, use arrows
-to navigate, Enter to edit/confirm, Space to toggle, and Escape to cancel/go back.
-Tab selects Session, Workspace or Global scope; Ctrl-R restores inheritance
-in setting lists. `?` opens descriptions and scope details. Supported changes
-apply immediately or on the next request, as shown in the status row.
+Open `/settings` and type a setting, plugin, provider or model name to search.
+Use ←/→ to switch categories and ↑/↓ to move between rows. Enter edits or
+confirms a value. Space toggles a switch. Escape cancels the current edit,
+then clears a search, then closes settings. Confirmed changes stay in place.
+
+Tab cycles through the selected setting’s supported scopes. Ctrl-R removes
+the override at that scope. Press `?` to see the description, inherited values
+and when the change takes effect. Small terminals show one category at a time.
 
 ## Configuration and plugins
 
@@ -78,10 +79,10 @@ enabled = ["tina/persistence", "tina/plans", "tina/goals",
            "tina/auto-compact", "tina/subagents", "tina/update"]
 ```
 
-Open `/settings` → **Plugins** to enable or disable plugins with checkboxes.
-Press Tab to choose Session, Workspace or Global scope; Space/Enter toggles, Ctrl-R restores
-inheritance. Changes save immediately and supported plugins load/unload live.
-Required plugins are locked; restart-only changes are marked pending restart.
+Open `/settings` → **Plugins** to see enabled, disabled and required plugins.
+Use Space to enable or disable a plugin and Enter to configure its settings.
+Changes save immediately. **Plugin scopes** compares the session, workspace
+and global values and lets you change all three together.
 
 Session overrides take precedence over workspace, then global and plugin defaults.
 Workspace config is `<workspace>/.tina/config`. Request limits, generation settings
@@ -94,9 +95,11 @@ UI plugins can register settings sections and other console contributions;
 see [UI contribution interfaces and lifecycle](docs/ui-contributions.md).
 See [scoped settings](docs/engine2-settings.md) for the plugin API and scope rules.
 
-In Settings → Models → Providers and models, confirm a new model ID with Enter.
-Esc then saves the confirmed addition and returns to Settings. Esc while typing
-an unfinished model cancels that entry. Adding a model does not switch to it.
+In **Providers**, select a provider to edit its credentials and models.
+Enter adds a new model ID to the draft. Ctrl-S applies the draft. Escape
+cancels an unfinished entry, clears a filter or discards the draft.
+Adding a model leaves your current model selected. In **Models → Model profiles**,
+use Ctrl-S to save changes or Escape to discard them.
 
 **Model profiles** bundle three legs — main (conversation), subagent
 (`launch_subagent` children) and approver (the permission classifier and
@@ -117,7 +120,7 @@ In the same section, **Auto-approval classifier timeout (seconds)** defaults to
 **60** and accepts positive whole seconds at Session, Workspace or Global scope.
 
 MCP servers, including Blender Lab's official server, are supported by `tina/mcp`.
-Configure them in Settings → Permissions → MCP servers; see [MCP setup](docs/engine2-mcp.md).
+Configure them in Settings → MCP servers; see [MCP setup](docs/engine2-mcp.md).
 
 See [configuration reference](docs/engine2-config.md) for pools, rates, token
 limits, reasoning/output controls, themes, credentials and completion.

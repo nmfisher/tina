@@ -157,7 +157,7 @@ void main() {
       enter,
       down, enter, down, enter, // choice; selection stayed on Text
       down, enter, // action; selection stayed on Choice
-      EscapeKey(), EscapeKey(),
+      EscapeKey(), EscapeKey(), EscapeKey(),
     ];
     final panel =
         SettingsPanel(screen, editor, readEvent: () async => keys.removeAt(0));
@@ -215,6 +215,7 @@ void main() {
     remove();
     await Future<void>.delayed(const Duration(milliseconds: 20));
     expect(io.written.toString(), contains('Settings'));
+    events.add(EscapeKey());
     events.add(EscapeKey());
     expect(await result, false);
     expect(changed, 0);

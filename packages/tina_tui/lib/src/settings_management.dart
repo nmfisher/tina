@@ -8,6 +8,9 @@ abstract interface class SettingsManagement {
   void Function() listen(void Function() listener);
   Map<String, PluginSettingInfo> get plugins;
   List<ProviderOption> get providers;
+  /// Public labels for browsing. Credentials and endpoints stay out of search.
+  List<({String id, String name, bool configured, Map<String, String> models})>
+      get providerCatalog;
   bool get hasCommandApprovals;
   List<Map<String, Object?>> get commandApprovals;
   void revokeCommandApproval(String id);

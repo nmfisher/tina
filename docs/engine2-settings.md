@@ -8,17 +8,27 @@ the plugins that need it.
 
 ## Editing and inheritance
 
-Open `/settings`. General, Models, Appearance, Permissions, Plugins and MCP use
-the same centered 80×22 frame, shrinking only when the terminal is smaller. Lists
-scroll inside it; typing searches sections and individual settings from the root.
-The header shows the editing scope; Tab cycles Session, Workspace and Global
-in menus. Rows show names and values; the status row shows inheritance and
-application timing. Enter edits a field, Space toggles, and Ctrl-R removes its
-override in setting lists. `?` opens descriptions and the values at each scope.
+Open `/settings`. Use ←/→ to switch categories and ↑/↓ to select an entry.
+Wide terminals show a category list alongside settings. Short or narrow
+terminals show the active category in the title. Type to search across
+categories, including disabled plugins and provider and model names.
+Browsing and search open the same editors. Returning from an editor retains
+the query and selection. Escape clears the query before closing the browser.
+
+The header shows the editing scope. Tab cycles only through supported scopes.
+A Global-only setting automatically targets Global while preserving your
+preferred scope on other rows. Ctrl-R removes the selected override. Press
+`?` for the description, values at each scope and application timing.
 An explicit value equal to the inherited value still creates an override.
-Confirmed edits save immediately. Generation forms save on Enter and cancel on
-Escape. Escape from a list returns to its parent. In Plugins, Space/Enter toggles
-and Ctrl-R removes an override; `?` shows the full description.
+The standalone `--configure` editor writes Global settings. In Wasm the
+panel marks in-memory configuration as session only.
+
+Enter edits a value and confirms the edit. Arrow keys change choices. Space
+toggles a switch. In Plugins, Enter opens a plugin’s settings if available.
+Use **Plugin scopes** to compare all scopes. The provider and profile tables
+stage changes until Ctrl-S. Enter also applies the provider tree on ordinary
+rows. Escape discards pending edits. A generation form saves independently
+on Enter, including when opened inside a provider draft.
 
 | Scope | Storage | Applies to |
 |---|---|---|
@@ -60,7 +70,7 @@ Keep **This terminal** for normal CLI use. **External app** sends requests to a
 connected client that must show and answer them. Permission mode (Approve or
 Auto) controls how actions are reviewed separately. Changing the prompt location
 applies to new conversations or after restarting Tina.
-The editor offers a supported scope when the selected one is unavailable.
+The editor automatically selects a supported scope when needed.
 Actions and temporary controls remain UI contributions with callbacks; they do
 not acquire inherited configuration merely because they appear in Settings.
 Provider identities/credentials use the specialized Global editor. This pass

@@ -229,9 +229,10 @@ one; `--models` appends the same listing for scripts.
 A config without a `[profiles]` table synthesizes a `default` profile from
 the `[default] provider`/`model` lines — legacy configs behave identically
 and nothing nags. Per-leg validation runs at load; failures name the
-profile and the leg. Settings → Models → **Model presets (Global only)**
-edits the table and the active profile; **Model profiles** edits the
-current conversation's copied legs.
+profile and the leg. Settings → Models → **Model profiles**
+edits the table and the active profile. Press Ctrl-S to save or Escape to
+discard the draft. The main, subagent and approver rows under **Conversation**
+edit the individual overrides.
 
 ## Web search
 

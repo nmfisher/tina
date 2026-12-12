@@ -61,6 +61,7 @@ SessionPresentation presentationForAssembly(SessionAssembly assembly,
       },
       settingsFor: (context) {
         final panel = SettingsPanel(context.screen, context.input,
+            temporary: !assembly.settingsBackend.persistsConfiguration,
             editors: modelRefEditors);
         return SessionSettingsView(
             open: () async {

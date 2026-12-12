@@ -123,7 +123,6 @@ enabled = ["tina/providers", "tina/session-controls"]
     expect(
         await settings([
           CharInput('Providers and models'), enter,
-          enter, // Edit Global providers
           down, enter, // Add provider
           PasteInput('custom'), enter,
           down, PasteInput('new-fixture-key'), // API key
@@ -131,7 +130,7 @@ enabled = ["tina/providers", "tina/session-controls"]
           down, down, enter, // Add model
           PasteInput('org/new-model|Live custom model'), enter,
           enter, // Apply tree draft
-          escape,
+          escape, escape,
         ]),
         true);
     expect(assembly.host.model, 'local/main');
@@ -214,14 +213,13 @@ enabled = ["tina/providers", "tina/session-controls"]
     expect(
         await settings([
           CharInput('Providers and models'), enter,
-          enter, // Edit Global providers
           right,
           down, down, down, down, down, // Hidden
           CharInput(' '), // Enable Hidden
           down, enter, // Add model
           PasteInput('another|Another model'), enter,
           enter,
-          escape,
+          escape, escape,
         ]),
         true);
     expect(await completions(assembly),
@@ -235,7 +233,6 @@ enabled = ["tina/providers", "tina/session-controls"]
         await settings([
           CharInput('Providers and models'),
           enter,
-          enter, // Edit Global providers
           right,
           down,
           down,
@@ -248,7 +245,7 @@ enabled = ["tina/providers", "tina/session-controls"]
           PasteInput('discarded|Discard me'),
           escape, // Cancel the unfinished model entry.
           escape,
-          escape,
+          escape, escape,
         ]),
         false);
     expect(config.readAsStringSync(), before);

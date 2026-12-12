@@ -7,16 +7,19 @@ import 'providers_panel.dart';
 import 'setting_editors.dart';
 import 'settings_management.dart';
 
-typedef _SettingsEntry = ({
-  String category,
-  String label,
-  Future<void> Function() open
-});
+part 'settings_browser.dart';
 
 /// Shared scope editor plus specialized provider forms and plugin UI actions.
 final class SettingsPanel {
   SettingsPanel(this.screen, this.input,
-      {this.readEvent, this.editors = const []});
+      {this.readEvent,
+      this.editors = const [],
+      this.temporary = false,
+      this.configure = false});
+  final bool temporary;
+
+  /// Standalone setup has no workspace or conversation to write to.
+  final bool configure;
   final Screen screen;
 
   /// The shared line input the panel reads keys from and hands the input
@@ -42,42 +45,29 @@ final class SettingsPanel {
   Completer<void> _cancel = Completer<void>();
   bool _cancelled = false;
   SettingScope _scope = SettingScope.session;
-  bool _usingScopes = false;
   Set<SettingScope> _availableScopes = {...SettingScope.values};
-
-  /// Whether the Plugins category also lists sections for plugins that are
-  /// off in this conversation. Off by default; the category's checkbox row
-  /// flips it. Search always finds every setting.
-  bool _showOffPlugins = false;
-  static const _menuWidth = 80, _menuMaxHeight = 22;
-  static const _categories = [
-    'General',
-    'Models',
-    'Appearance',
-    'Permissions',
-    'Plugins',
-    'MCP'
-  ];
-
-  /// The MCP category only exists when the MCP plugin registered its settings
-  /// section; the root list drops it otherwise.
-  static const _mcpSectionId = 'tina/mcp';
-  bool _hasMcpSection(SettingsRegistry? sections) =>
-      sections?.sections.any((s) => s.id == _mcpSectionId) ?? false;
+  static const _menuWidth = 116, _menuMaxHeight = 32;
   final _breadcrumbs = <String>[];
-  Rect get _frame => dialogBounds(screen.layout,
-      preferredWidth: _menuWidth, preferredHeight: _menuMaxHeight);
+  Rect get _frame {
+    final area = dialogArea(screen.layout);
+    return dialogBounds(screen.layout,
+        preferredWidth: (area.width - 6).clamp(80, _menuWidth),
+        preferredHeight: (area.height - 2).clamp(22, _menuMaxHeight));
+  }
+
   int get _contentWidth => (_frame.width - 4).clamp(1, _menuWidth);
-  String get _scopeLine => _usingScopes
-      ? 'Scope: ${[
-          for (final scope
-              in SettingScope.values.where(_availableScopes.contains))
-            scope == _scope ? '[${scope.name}]' : scope.name
-        ].join('  ')}'
-      : 'Scope: [global]';
+  String get _scopeLine =>
+      _availableScopes.isEmpty ? '' : _scopeLabel(_availableScopes, _scope);
+  String _scopeLabel(Set<SettingScope> scopes, SettingScope target) =>
+      'Edit in ${[
+        for (final s in SettingScope.values.where(scopes.contains))
+          s == target ? '[${s.name}]' : s.name
+      ].join('  ')}';
   String _title(String leaf) {
+    final prefix = temporary ? 'Session only · ' : '';
     final full = [..._breadcrumbs, leaf].join(' › ');
-    return visibleWidth(full) <= _contentWidth ? full : leaf;
+    return prefix +
+        (visibleWidth(prefix + full) <= _contentWidth ? full : leaf);
   }
 
   int get _aboutWidth => (_contentWidth - 2).clamp(1, _menuWidth);
@@ -129,9 +119,9 @@ final class SettingsPanel {
     _management = management;
     _state = management.settings.snapshot(refresh: true);
     _savedSection = false;
-    _usingScopes = true;
-    _scope = SettingScope.session;
-    _availableScopes = {...SettingScope.values};
+    _scope = configure ? SettingScope.global : SettingScope.session;
+    _availableScopes =
+        configure ? {SettingScope.global} : {...SettingScope.values};
     _cancelled = false;
     _breadcrumbs.clear();
     _cancel = Completer<void>();
@@ -146,7 +136,7 @@ final class SettingsPanel {
         OverlayRegion(screen, const Rect(row: 0, col: 0, width: 1, height: 1));
     _cursor = screen.claimCursor();
     try {
-      return await _scopedRun(sections: sections);
+      return await _SettingsBrowser(this, sections).run();
     } finally {
       try {
         unlisten?.call();
@@ -174,7 +164,7 @@ final class SettingsPanel {
             '${instructions == null ? '(none)' : clipDialogText(instructions, 48)}',
         for (final entry in entries)
           '${entry['scope']}${entry['decided_by'] == 'auto' ? ' (auto)' : ''}: '
-          '${entry['pattern'] == null ? entry['command'] : 'regex: ${entry['pattern']}'} (${entry['directory']})',
+              '${entry['pattern'] == null ? entry['command'] : 'regex: ${entry['pattern']}'} (${entry['directory']})',
         entries.isEmpty ? 'No remembered approvals — Back' : 'Back',
       ]);
       if (selected == null) return;
@@ -198,269 +188,11 @@ final class SettingsPanel {
     }
   }
 
-  SettingInfo get _defaultModelSetting =>
-      _state.catalog['tina/session-controls/default_model'];
-
-  Future<bool> _scopedRun({SettingsRegistry? sections}) async {
-    return _browseSettings(() {
-      final owners = _state.catalog.definitions
-          .map((d) => d.owner)
-          .toSet()
-          .where((id) =>
-              !id.startsWith('tina/providers') &&
-              id != 'tina/chat-tui' &&
-              id != 'tina/session-controls' &&
-              _state.catalog.definitions
-                  .any((d) => d.owner == id && !d.id.endsWith('/enabled')))
-          .where(_pluginSectionVisible)
-          .toList()
-        ..sort();
-      return [
-        if (_management.hasCommandApprovals)
-          (
-            category: 'Permissions',
-            label: 'Remembered permissions',
-            open: _manageCommandApprovals,
-          ),
-        (
-          category: 'Models',
-          label: 'Default model',
-          open: () async {
-            if (!await _allowedScope(_defaultModelSetting)) return;
-            final draft = _management.openDraft(_scope);
-            try {
-              await _withinScopes(_defaultModelSetting.scopes,
-                  () => _defaultModel(draft, _management.providers));
-              if (draft.hasChanges) {
-                _management.saveDraft(draft);
-                _savedSection = true;
-              }
-            } finally {
-              _management.closeDraft(draft);
-            }
-          }
-        ),
-        (
-          category: 'Models',
-          label: 'Providers and models (Global only)',
-          open: () async {
-            if (_scope != SettingScope.global) {
-              final enter = await _menu('Provider catalog is Global only',
-                  ['Edit Global providers', 'Back']);
-              if (enter != 0) return;
-              _scope = SettingScope.global;
-            }
-            final draft = _management.openDraft(SettingScope.global,
-                providerCatalog: true);
-            try {
-              await _withinScopes({SettingScope.global},
-                  () => _providers(draft, _management.providers));
-              if (draft.hasChanges) {
-                _management.saveDraft(draft);
-                _savedSection = true;
-              }
-            } finally {
-              _management.closeDraft(draft);
-            }
-          }
-        ),
-        (
-          category: 'Models',
-          label: 'Model profiles',
-          // THE profiles surface: the four-column table (name, main,
-          // subagent, approver) over the config file — one obvious
-          // door. The per-leg settings stay reachable through search
-          // as the per-scope override editor, relabeled as that; they
-          // are no longer this section's layout.
-          open: _openProfileTable,
-        ),
-        (
-          category: 'Models',
-          label: 'Generation settings',
-          open: () async {
-            final providers = _state.catalog.definitions
-                .where((d) => d.id.endsWith('/thinking'))
-                .map((d) => d.id.split('/')[2])
-                .toList();
-            final selected = await _menu('Generation settings', providers);
-            if (selected != null) {
-              final draft = _management.openDraft(_scope);
-              try {
-                await _generation(draft, provider: providers[selected]);
-              } finally {
-                _management.closeDraft(draft);
-              }
-            }
-          }
-        ),
-        (category: 'Plugins', label: 'Enabled plugins', open: _scopedPlugins),
-        (
-          category: 'Plugins',
-          label:
-              '[${_showOffPlugins ? '✓' : ' '}] Show settings for plugins that are off',
-          open: () async {
-            _showOffPlugins = !_showOffPlugins;
-          },
-        ),
-        (
-          category: 'General',
-          label: 'Request and token limits',
-          open: () => _definitions(
-              'Request and token limits',
-              () => _state.catalog.definitions
-                  .where((d) => d.configPath.first == 'limits')
-                  .toList())
-        ),
-        (
-          category: 'Appearance',
-          label: 'Theme',
-          open: () => _scopedValue(_state.catalog['tina/chat-tui/theme'])
-        ),
-        (
-          category: 'Appearance',
-          label: 'Terminal alerts',
-          open: () => _definitions('Terminal alerts',
-              () => [_state.catalog['tina/chat-tui/terminal_alerts']])
-        ),
-        for (final owner in owners)
-          (
-            category: _ownerCategory(owner),
-            label: _sectionTitle(owner),
-            open: () => _definitions(
-                _sectionTitle(owner),
-                () => _state.catalog.definitions
-                    .where(
-                        (d) => d.owner == owner && !d.id.endsWith('/enabled'))
-                    .toList())
-          ),
-        for (final section in sections?.sections ?? <SettingsSection>[])
-          (
-            category: _ownerCategory(section.id),
-            label: section.title,
-            open: () async {
-              await _section(sections!, section);
-              _management.refresh();
-              _refresh();
-            }
-          ),
-      ];
-    },
-        searchEntries: () => [
-              for (final definition in _state.catalog.definitions.where((d) =>
-                  !d.id.endsWith('/enabled') &&
-                  d.id != _defaultModelSetting.id &&
-                  d.id != 'tina/chat-tui/theme'))
-                (
-                  category: _ownerCategory(definition.owner),
-                  label:
-                      '${definition.label} · ${_sectionTitle(definition.owner)}',
-                  open: () => _scopedValue(definition)
-                ),
-            ],
-        attention: () => _state.applicationErrors.values.join('\n'),
-        sections: sections);
-  }
-
-  String _ownerCategory(String id) => id.startsWith('tina/providers')
-      ? 'Models'
-      : switch (id) {
-            'tina/mcp' => 'MCP',
-            'tina/mode' || 'tina/tools' || 'tina/approvals' => 'Permissions',
-            'tina/step-limit' || 'tina/subagents' || 'tina/goals' => 'General',
-            'tina/chat-tui' || 'tina/console' => 'Appearance',
-            _ => 'Plugins',
-          };
-
-  /// A plugin's settings section appears in the Plugins category only when the
-  /// plugin is on in this conversation (or has no enable switch). The
-  /// category's "Show settings for plugins that are off" row reveals the rest;
-  /// search finds every setting either way.
-  bool _pluginSectionVisible(String owner) {
-    if (_showOffPlugins) return true;
-    SettingInfo? toggle;
-    for (final d in _state.catalog.definitions) {
-      if (d.id == '$owner/enabled') {
-        toggle = d;
-        break;
-      }
-    }
-    if (toggle == null) return true; // not a toggleable plugin: always shown
-    return _state.read(toggle).value == true;
-  }
-
-  Future<bool> _browseSettings(List<_SettingsEntry> Function() entries,
-      {List<_SettingsEntry> Function()? searchEntries,
-      String Function()? attention,
-      SettingsRegistry? sections}) async {
-    var categorySelected = 0;
-    while (!_cancelled) {
-      var visible = <_SettingsEntry>[];
-      var searching = false;
-      List<String> items(String query) {
-        searching = query.isNotEmpty;
-        visible = [...entries(), if (searching) ...?searchEntries?.call()];
-        return searching
-            ? visible.map((e) => e.label).toList()
-            : [
-                for (final category in _categories)
-                  if (category != 'MCP' || _hasMcpSection(sections)) category
-              ];
-      }
-
-      final choice = await _menu('Settings', _categories,
-          initialSelected: categorySelected,
-          itemsForQuery: items,
-          detailFor: (_) => (attention?.call() ?? '').isEmpty
-              ? 'Changes save when confirmed · ? help'
-              : 'Changes need attention · ? help',
-          descriptionFor: (_) =>
-              '${attention?.call() ?? ''}\nChoose a category or type to find a setting. '
-              'Tab changes scope; Enter confirms edits; Escape cancels the current editor.');
-      if (choice == null) return _savedSection;
-      if (searching) {
-        await _openEntry(visible[choice]);
-      } else {
-        // items() may drop categories (MCP without its section), so re-derive
-        // the category from the rendered list instead of indexing _categories.
-        final shown = items('');
-        if (choice >= shown.length) continue;
-        final category = shown[choice];
-        categorySelected = choice;
-        var selectedIndex = 0;
-        var query = '';
-        _breadcrumbs.add('Settings');
-        try {
-          while (!_cancelled) {
-            visible = entries().where((e) => e.category == category).toList();
-            final selected =
-                await _menu(category, visible.map((e) => e.label).toList(),
-                    initialSelected: selectedIndex,
-                    initialQuery: query,
-                    onSelected: (value) => selectedIndex = value,
-                    onQuery: (value) => query = value,
-                    itemsNow: () {
-                      visible = entries()
-                          .where((e) => e.category == category)
-                          .toList();
-                      return visible.map((e) => e.label).toList();
-                    });
-            if (selected == null) break;
-            await _openEntry(visible[selected], fromCategory: true);
-          }
-        } finally {
-          _breadcrumbs.removeLast();
-        }
-      }
-    }
-    return _savedSection;
-  }
-
-  Future<void> _openEntry(_SettingsEntry entry,
-      {bool fromCategory = false}) async {
+  Future<void> _openEntry(String category, Future<void> Function() open) async {
     final count = _breadcrumbs.length;
-    _breadcrumbs.addAll([if (!fromCategory) 'Settings', entry.category]);
+    _breadcrumbs.addAll(['Settings', category]);
     try {
-      await entry.open();
+      await open();
     } catch (error) {
       await _menu('Could not apply setting', [
         error is FormatException
@@ -479,88 +211,36 @@ final class SettingsPanel {
     }
   }
 
-  String _sectionTitle(String id) => switch (id) {
-        'tina/step-limit' => 'Step limit',
-        'tina/subagents' => 'Subagents',
-        'tina/mode' => 'Mode and auto approval',
-        'tina/tools' => 'Tools',
-        'tina/mcp' => 'MCP servers',
-        'tina/approvals' => 'Approvals',
-        'tina/goals' => 'Goals',
-        _ => id,
-      };
-  String _settingValue(SettingInfo definition, Object? value) =>
-      definition.secret
-          ? (value == null || value == '' ? 'unset' : '••••')
-          : value == null
-              ? 'Inherit'
-              : value is int
-                  ? formatInteger(value)
-                  : value is bool
-                      ? (value ? 'On' : 'Off')
-                      : value is Map || value is List
-                          ? jsonEncode(value)
-                          : definition.choiceLabels[value.toString()] ?? value.toString();
+  String _settingValue(SettingInfo definition, Object? value) {
+    if (definition.secret)
+      return value == null || value == '' ? 'unset' : '••••';
+    if (value == null) return 'Inherit';
+    if (value is int) return formatInteger(value);
+    if (value is bool) return value ? 'On' : 'Off';
+    if (value is Map &&
+        definition.id == 'tina/session-controls/default_model') {
+      return [value['provider'], value['model']].whereType<String>().join('/');
+    }
+    if (value is Map && definition.id.endsWith('/thinking')) {
+      final budget = value['thinking_budget'];
+      return budget == null
+          ? (value['reasoning_effort'] ?? 'auto').toString()
+          : '$budget tokens';
+    }
+    if (value is Map || value is List) return jsonEncode(value);
+    return definition.choiceLabels[value.toString()] ?? value.toString();
+  }
+
   String _settingRow(SettingInfo definition) {
     final state = _state.read(definition, scope: _scope);
     return '${definition.label}: ${_settingValue(definition, state.value)}';
   }
 
-  Future<bool> _allowedScope(SettingInfo definition) async {
-    if (definition.scopes.contains(_scope)) return true;
-    final scopes =
-        SettingScope.values.where(definition.scopes.contains).toList();
-    final choice = await _menu(
-        '${definition.label} · ${definition.scopeReason}',
-        [for (final scope in scopes) 'Edit ${scope.name}', 'Back']);
-    if (choice == null || choice >= scopes.length) return false;
-    _scope = scopes[choice];
-    return true;
-  }
-
-  Future<void> _definitions(
-      String title, List<SettingInfo> Function() definitions) async {
-    var selected = 0;
-    var query = '';
-    while (true) {
-      var fields = definitions();
-      List<String> items() {
-        fields = definitions();
-        return fields.map((d) => _settingRow(d)).toList();
-      }
-
-      var reset = false;
-      final choice = await _menu(title, items(),
-          itemsNow: items,
-          initialSelected: selected,
-          initialQuery: query,
-          onSelected: (value) => selected = value,
-          onQuery: (value) => query = value,
-          canToggle: (i) => fields[i].kind == SettingKind.toggle,
-          onReset: () => reset = true,
-          detailFor: (i) {
-            final field = fields[i];
-            final state = _state.read(field, scope: _scope);
-            return '${state.source == _scope ? 'Set here' : 'Inherited from ${state.sourceLabel}'} · ${_applyLabel(field.applyAt)} · Ctrl-R inherit';
-          },
-          descriptionFor: (i) => _definitionHelp(fields[i]));
-      if (choice == null) return;
-      if (reset) {
-        if (await _allowedScope(fields[choice])) {
-          _management.settings.update(_scope,
-              expectedRevision: _state.revision, remove: {fields[choice].id});
-          _refresh();
-          _savedSection = true;
-        }
-      } else {
-        await _scopedValue(fields[choice]);
-      }
-    }
-  }
-
   Future<void> _scopedValue(SettingInfo definition,
       {bool Function()? valid, SettingsClient? client}) async {
-    if (!await _allowedScope(definition)) return;
+    if (!definition.scopes.contains(_scope)) {
+      _scope = SettingScope.values.firstWhere(definition.scopes.contains);
+    }
     await _withinScopes(definition.scopes,
         () => _contributedValue(definition, valid: valid, client: client));
   }
@@ -604,9 +284,10 @@ final class SettingsPanel {
   }
 
   Future<void> _editScopedValue(SettingInfo definition,
-      {bool Function()? valid, SettingsClient? client}) async {
+      {bool Function()? valid,
+      SettingsClient? client,
+      _SettingsBrowser? browser}) async {
     if (valid?.call() == false) return;
-    if (!await _allowedScope(definition)) return;
     final connection = client ?? _management.settings;
     final snapshot = connection.snapshot(refresh: true);
     final scope = _scope;
@@ -616,13 +297,20 @@ final class SettingsPanel {
       value = current != true;
     } else if (definition.kind == SettingKind.choice) {
       final options = definition.choices;
-      final selected = await _menu(definition.label,
-          [for (final option in options) definition.choiceLabels[option] ?? option],
-          valid: valid,
-          showDescription: true,
-          descriptionFor: (_) => definition.description,
-          initialSelected:
-              options.indexOf(current.toString()).clamp(0, options.length - 1));
+      final selected = browser != null
+          ? await browser.choose(definition, current)
+          : await _menu(
+              definition.label,
+              [
+                for (final option in options)
+                  definition.choiceLabels[option] ?? option
+              ],
+              valid: valid,
+              showDescription: true,
+              descriptionFor: (_) => definition.description,
+              initialSelected: options
+                  .indexOf(current.toString())
+                  .clamp(0, options.length - 1));
       if (selected == null) return;
       value = options[selected];
     } else {
@@ -634,6 +322,9 @@ final class SettingsPanel {
                   ? jsonEncode(current)
                   : current.toString(),
           numeric: definition.kind == SettingKind.integer,
+          inline: browser == null
+              ? null
+              : (input, error) => browser.paint(input: input, error: error),
           secret: definition.secret,
           valid: valid);
       if (text == null) return;
@@ -705,10 +396,7 @@ final class SettingsPanel {
                   '${fields[i - 1].owner}${pluginInfo[fields[i - 1].owner]?.required == true ? ' · required' : ''}',
                   [
                     for (final scope in SettingScope.values)
-                      _state
-                          .read(fields[i - 1], scope: scope)
-                          .value ==
-                          true,
+                      _state.read(fields[i - 1], scope: scope).value == true,
                   ],
                   column),
           showDescription: true,
@@ -742,70 +430,73 @@ final class SettingsPanel {
         continue;
       }
       final field = fields[choice - 1];
-      final info = pluginInfo[field.owner];
-      final required = info?.required == true;
-      // A dependency requires the plugin in the effective conversation, not
-      // necessarily in every scope. Allow promotion to missing scopes.
-      if (required &&
-          (reset ||
-              (column == 3
-                  ? SettingScope.values.every(
-                      (scope) => _state.read(field, scope: scope).value == true)
-                  : _state.read(field, scope: _scope).value == true))) continue;
-      if (reset) {
-        if (column == 3) {
-          _management.settings.setInAllScopes(field.id, null,
+      await _changePlugin(field, pluginInfo[field.owner],
+          reset: reset, all: column == 3);
+    }
+  }
+
+  Future<void> _changePlugin(SettingInfo field, PluginSettingInfo? info,
+      {required bool reset, bool all = false}) async {
+    final required = info?.required == true;
+    // A dependency requires the plugin in the effective conversation, not
+    // necessarily in every scope. Allow promotion to missing scopes.
+    if (required &&
+        (reset ||
+            (all
+                ? SettingScope.values.every(
+                    (scope) => _state.read(field, scope: scope).value == true)
+                : _state.read(field, scope: _scope).value == true))) return;
+    if (reset) {
+      if (all) {
+        _management.settings
+            .setInAllScopes(field.id, null, expectedRevision: _state.revision);
+      } else {
+        _management.settings.update(_scope,
+            expectedRevision: _state.revision, remove: {field.id});
+      }
+      _refresh();
+      _savedSection = true;
+      return;
+    }
+    // Enabling a plugin with unselected dependencies cascades them on;
+    // disabling one with live consumers cascades them off. Both ask once,
+    // then commit as one revision-checked write.
+    final effective = _state.read(field, scope: _scope).value == true;
+    final enabling = required ||
+        !effective ||
+        (all &&
+            !SettingScope.values
+                .every((scope) => _state.override(field, scope) == true));
+    final also = (enabling
+            ? info?.missingDependencies ?? const <String>[]
+            : info?.dependents ?? const <String>[])
+        .where((other) => other != field.owner)
+        .toList();
+    if (!await _confirmCascade(field.owner, enabling, also)) return;
+    try {
+      if (all) {
+        // One action across the three layers; dependencies/providers ride
+        // along so every intermediate selection stays valid.
+        for (final target in [
+          if (enabling) ...(info?.missingDependencies ?? const []).reversed,
+          field.owner,
+          if (!enabling) ...?info?.dependents,
+        ]) {
+          _management.settings.setInAllScopes('$target/enabled', enabling,
               expectedRevision: _state.revision);
-        } else {
-          _management.settings.update(_scope,
-              expectedRevision: _state.revision, remove: {field.id});
+          _refresh();
         }
-        _refresh();
-        _savedSection = true;
-        continue;
+      } else {
+        _management.settings
+            .update(_scope, expectedRevision: _state.revision, values: {
+          field.id: enabling,
+          for (final other in also) '$other/enabled': enabling,
+        });
       }
-      // Enabling a plugin with unselected dependencies cascades them on;
-      // disabling one with live consumers cascades them off. Both ask once,
-      // then commit as one revision-checked write.
-      final effective = _state.read(field, scope: _scope).value == true;
-      final enabling = required ||
-          !effective ||
-          (column == 3 &&
-              !SettingScope.values
-                  .every((scope) => _state.override(field, scope) == true));
-      final also = (enabling
-              ? info?.missingDependencies ?? const <String>[]
-              : info?.dependents ?? const <String>[])
-          .where((other) => other != field.owner)
-          .toList();
-      if (!await _confirmCascade(field.owner, enabling, also)) continue;
-      try {
-        if (column == 3) {
-          // One action across the three layers; dependencies/providers ride
-          // along so every intermediate selection stays valid.
-          for (final target in [
-            if (enabling) ...(info?.missingDependencies ?? const []).reversed,
-            field.owner,
-            if (!enabling) ...?info?.dependents,
-          ]) {
-            _management.settings.setInAllScopes(
-                '$target/enabled', enabling,
-                expectedRevision: _state.revision);
-            _refresh();
-          }
-        } else {
-          _management.settings.update(_scope,
-              expectedRevision: _state.revision,
-              values: {
-                field.id: enabling,
-                for (final other in also) '$other/enabled': enabling,
-              });
-        }
-        _refresh();
-        _savedSection = true;
-      } catch (error) {
-        await _menu('Could not change plugin', ['$error', 'Back']);
-      }
+      _refresh();
+      _savedSection = true;
+    } catch (error) {
+      await _menu('Could not change plugin', ['$error', 'Back']);
     }
   }
 
@@ -814,10 +505,7 @@ final class SettingsPanel {
       String owner, bool enabling, List<String> also) async {
     if (also.isEmpty) return true;
     final lines = [
-      if (enabling)
-        'Requires enabling:'
-      else
-        'Also disables:',
+      if (enabling) 'Requires enabling:' else 'Also disables:',
       for (final other in also) '  $other',
       'Continue? · Back',
     ];
@@ -828,12 +516,14 @@ final class SettingsPanel {
     return choice == lines.length - 1;
   }
 
-  Future<void> _generation(ProviderDraft document, {String? provider}) async {
+  Future<void> _generation(ProviderDraft document,
+      {String? provider, bool focusThinking = false}) async {
     final form = _management.generation(document, provider: provider);
     if (form.members.isNotEmpty) {
       final choice = await _menu('Generation for pool member', form.members);
       if (choice != null)
-        await _generation(document, provider: form.members[choice]);
+        await _generation(document,
+            provider: form.members[choice], focusThinking: focusThinking);
       return;
     }
     if (!form.exists) {
@@ -853,7 +543,7 @@ final class SettingsPanel {
             : form.labels[i]
     ];
     var thinking = form.selected;
-    var selected = 0;
+    var selected = focusThinking ? 1 : 0;
     String? error;
     _paint = () {
       final prefix = '${selected == 0 ? '›' : ' '} Output limit: ';
@@ -950,17 +640,10 @@ final class SettingsPanel {
   /// what the old leg-rows editor wrote and why its edits did not
   /// persist.
   Future<void> _openProfileTable() async {
-    if (_scope != SettingScope.global) {
-      final enter = await _menu('Model profiles live in the config file',
-          ['Edit Global profiles', 'Back']);
-      if (enter != 0) return;
-      _scope = SettingScope.global;
-    }
     final draft =
         _management.openDraft(SettingScope.global, providerCatalog: true);
     try {
-      await _presets(draft);
-      if (draft.hasChanges) {
+      if (await _presets(draft) && draft.hasChanges) {
         _management.saveDraft(draft);
         _savedSection = true;
       }
@@ -977,10 +660,9 @@ final class SettingsPanel {
   /// the name cell edits it in place (a duplicate name is refused with
   /// an inline error; the synthesized `default` counts as taken); `x`
   /// clears a leg back to its fallback; `a` adds a profile, `d`
-  /// deletes the selected one, `s` sets the selected profile active. Saved as `[profiles]` plus the top-level
-  /// `profile` key when the draft changes; Escape keeps the file as it
-  /// was.
-  Future<void> _presets(ProviderDraft draft) async {
+  /// deletes the selected one and `s` sets the active profile. Ctrl-S saves
+  /// the draft. Escape leaves the file unchanged.
+  Future<bool> _presets(ProviderDraft draft) async {
     const legs = ['main', 'subagent', 'approver'];
     const fallbacks = {
       'main': 'inherits default',
@@ -1026,13 +708,17 @@ final class SettingsPanel {
         focused ? clipCell('[$text]', columns) : clipCell(text, columns);
 
     void paint() {
-      final names = table.isEmpty
-          ? ['default']
-          : table.keys.cast<String>().toList()..sort();
+      final names =
+          table.isEmpty ? ['default'] : table.keys.cast<String>().toList()
+            ..sort();
       final active = draft.values['profile'] as String? ?? 'default';
       final width = _contentWidth;
-      final nameWidth =
-          (width >= 72 ? 16 : width >= 52 ? 12 : 8).clamp(4, width);
+      final nameWidth = (width >= 72
+              ? 16
+              : width >= 52
+                  ? 12
+                  : 8)
+          .clamp(4, width);
       final legWidth = ((width - nameWidth - 5) / 3).floor().clamp(4, width);
       final bodyHeight = (_frame.height - 7).clamp(1, 40);
       final first =
@@ -1059,22 +745,24 @@ final class SettingsPanel {
                 '${rowCell(cellFor(rawName, legs[2]), legWidth, selectedRow && column == 3)}';
           }(),
       ];
-      final view = renaming ? textFieldView(nameInput, width: nameWidth - 2) : null;
+      final view =
+          renaming ? textFieldView(nameInput, width: nameWidth - 2) : null;
       _show([
         'Model presets · Global',
         ...lines,
         error ??
-            'enter edit · x clear leg · a add · d delete · s set active · '
-            'esc back'
-      ], cursor: view == null
-          ? null
-          : (1 + (row - first), 4 + view.cursorColumn));
+            (renaming
+                ? 'Enter accept name · Esc cancel'
+                : 'Ctrl-S save · Esc cancel · Enter edit · x clear · a add · d delete · s set active')
+      ],
+          cursor:
+              view == null ? null : (1 + (row - first), 4 + view.cursorColumn));
     }
 
     while (!_cancelled) {
-      final names = table.isEmpty
-          ? ['default']
-          : table.keys.cast<String>().toList()..sort();
+      final names =
+          table.isEmpty ? ['default'] : table.keys.cast<String>().toList()
+            ..sort();
       row = row.clamp(0, names.length - 1);
       column = column.clamp(0, 3);
       _paint = paint;
@@ -1120,8 +808,8 @@ final class SettingsPanel {
             }
           case CharInput(:final text):
           case PasteInput(:final text):
-            nameInput = nameInput
-                .insert(text.replaceAll(RegExp(r'[\r\n]'), ''));
+            nameInput =
+                nameInput.insert(text.replaceAll(RegExp(r'[\r\n]'), ''));
           default:
             nameInput = _editKey(nameInput, event) ?? nameInput;
         }
@@ -1130,7 +818,10 @@ final class SettingsPanel {
 
       switch (event) {
         case EscapeKey():
-          return;
+        case ControlKey(code: ControlCode.ctrlC):
+          return false;
+        case ControlKey(code: ControlCode.ctrlS):
+          return true;
         case ArrowKey(:final direction):
           switch (direction) {
             case ArrowDirection.up:
@@ -1151,13 +842,14 @@ final class SettingsPanel {
             // Enter on the name cell: edit the name in place.
             renaming = true;
             final current = displayName(names[row]);
-            nameInput =
-                TextLineInput(buffer: current, cursor: current.length);
+            nameInput = TextLineInput(buffer: current, cursor: current.length);
           } else {
             final rawName = names[row];
             final leg = legs[column - 1];
             final picked = await _pickPresetModel(
-                draft, displayName(rawName), leg,
+                draft,
+                displayName(rawName),
+                leg,
                 _presetLegValue(draft, rawFor(rawName), leg) ??
                     (synthesized(rawName) && leg == 'main'
                         ? legacyDefault()
@@ -1189,7 +881,7 @@ final class SettingsPanel {
                     displayName(rawName)) {
                   draft.values.remove('profile');
                 }
-                row = row.clamp(0, names.length - 2);
+                row = row.clamp(0, names.length > 1 ? names.length - 2 : 0);
               }
             case 'x':
               if (column > 0) {
@@ -1209,6 +901,7 @@ final class SettingsPanel {
           break;
       }
     }
+    return false;
   }
 
   /// The searchable model picker for one profile leg, over the same
@@ -1254,12 +947,12 @@ final class SettingsPanel {
           String text => text.isEmpty ? null : text,
           // The `{provider = ..., model = ...}` table spelling of one
           // leg; an empty model means the leg is unset.
-          Map legTable => (legTable['model'] == null ||
-                  '${legTable['model']}'.isEmpty)
-              ? null
-              : (legTable['provider'] == null || legTable['provider'] == ''
-                  ? '${legTable['model']}'
-                  : '${legTable['provider']}/${legTable['model']}'),
+          Map legTable =>
+            (legTable['model'] == null || '${legTable['model']}'.isEmpty)
+                ? null
+                : (legTable['provider'] == null || legTable['provider'] == ''
+                    ? '${legTable['model']}'
+                    : '${legTable['provider']}/${legTable['model']}'),
           final other => other.toString(),
         };
     return switch (draft.table('profiles')[name]) {
@@ -1275,8 +968,7 @@ final class SettingsPanel {
   /// Enter-to-edit. A [SettingGroup] row opens this same list one level
   /// deeper over the group's controls, so sections can collapse many fields
   /// for one object into a single row (Enter for details).
-  Future<void> _controlList(
-      List<SettingControl> Function() controls,
+  Future<void> _controlList(List<SettingControl> Function() controls,
       {required String title,
       required bool Function() valid,
       String initialQuery = ''}) async {
@@ -1296,8 +988,7 @@ final class SettingsPanel {
         return [
           for (final control in built)
             switch (control) {
-              SettingGroup() =>
-                '${control.label}: ${control.value()}',
+              SettingGroup() => '${control.label}: ${control.value()}',
               SettingToggle() =>
                 '${control.label}: ${control.read() ? 'On' : 'Off'}',
               SettingText() =>
@@ -1327,63 +1018,49 @@ final class SettingsPanel {
       final built = current();
       if (chosenIndex >= built.length) return;
       final control = built[chosenIndex];
-      if (control is SettingGroup) {
-        // Rebuild the submenu on every open so it reflects live state; the
-        // group controls keep editing through their own change callbacks.
-        await _controlList(control.controls,
-            title: control.label, valid: valid);
-        continue;
-      }
-      // A control that supports exactly one scope edits it without a prompt;
-      // only genuinely multi-scope controls ask which layer to change.
-      if (_usingScopes && control.scopes != null) {
-        final scopes =
-            SettingScope.values.where(control.scopes!.contains).toList();
-        if (scopes.isNotEmpty && !scopes.contains(_scope)) {
-          if (scopes.length == 1) {
-            _scope = scopes.single;
-          } else {
-            final selectedScope = await _menu(
-                '${control.label} · choose a supported scope',
-                [for (final scope in scopes) 'Edit ${scope.name}', 'Back']);
-            if (selectedScope == null || selectedScope >= scopes.length) {
-              continue;
-            }
-            _scope = scopes[selectedScope];
-          }
+      await _openControl(control, controls, valid);
+    }
+  }
+
+  Future<void> _openControl(SettingControl control,
+      List<SettingControl> Function() controls, bool Function() valid) async {
+    if (control is SettingGroup) {
+      await _controlList(control.controls, title: control.label, valid: valid);
+      return;
+    }
+    final scopes = control.scopes;
+    if (scopes != null && scopes.isNotEmpty && !scopes.contains(_scope)) {
+      _scope = SettingScope.values.firstWhere(scopes.contains);
+    }
+    // Unloading while an editor is open invalidates its callback.
+    bool available() => valid() && controls().any((c) => c.id == control.id);
+    try {
+      await _withinScopes(control.scopes ?? _availableScopes, () async {
+        switch (control) {
+          case SettingGroup():
+            break;
+          case SettingToggle():
+            if (available()) await control.change(!control.read());
+          case SettingText():
+            final value = await _edit(control.label, control.read(),
+                secret: control.secret, valid: available);
+            if (value != null && available()) await control.change(value);
+          case SettingChoice():
+            final index =
+                await _menu(control.label, control.options, valid: available);
+            if (index != null && available())
+              await control.change(control.options[index]);
+          case SettingAction():
+            if (available()) await control.invoke();
+          case ScopedSettingControl():
+            if (available())
+              await _scopedValue(control.definition,
+                  valid: available, client: control.settings);
         }
-      }
-      // Unloading while an editor is open invalidates its callback.
-      bool available() =>
-          valid() && controls().any((c) => c.id == control.id);
-      try {
-        await _withinScopes(control.scopes ?? _availableScopes, () async {
-          switch (control) {
-            case SettingGroup():
-              break;
-            case SettingToggle():
-              if (available()) await control.change(!control.read());
-            case SettingText():
-              final value = await _edit(control.label, control.read(),
-                  secret: control.secret, valid: available);
-              if (value != null && available()) await control.change(value);
-            case SettingChoice():
-              final index =
-                  await _menu(control.label, control.options, valid: available);
-              if (index != null && available())
-                await control.change(control.options[index]);
-            case SettingAction():
-              if (available()) await control.invoke();
-            case ScopedSettingControl():
-              if (available())
-                await _scopedValue(control.definition,
-                    valid: available, client: control.settings);
-          }
-        });
-      } catch (_) {
-        if (valid())
-          await _menu('Could not apply setting', ['Back'], valid: valid);
-      }
+      });
+    } catch (_) {
+      if (valid())
+        await _menu('Could not apply setting', ['Back'], valid: valid);
     }
   }
 
@@ -1427,7 +1104,8 @@ final class SettingsPanel {
   }
 
   Future<bool> _providers(
-      ProviderDraft document, List<ProviderOption> descriptors) async {
+      ProviderDraft document, List<ProviderOption> descriptors,
+      {String? provider, String? model}) async {
     final draft = document.fork();
     late final ProvidersPanel panel;
     panel = ProvidersPanel(
@@ -1435,6 +1113,8 @@ final class SettingsPanel {
         readEvent: _formEvent,
         draft: draft,
         descriptors: descriptors,
+        initialProvider: provider,
+        initialModel: model,
         bounds: () => _frame,
         contextLine: () => _scopeLine,
         title: _title('Providers & models'),
@@ -1673,6 +1353,7 @@ final class SettingsPanel {
             : ['Sess', 'Work', 'Glob', 'All'])
           _pluginCell(name),
       ].join()}';
+
   /// Scope cells show what each scope resolves to — there is no inherit
   /// glyph. A check mark means that scope's world has the plugin on; empty
   /// means off. All summarizes the three, with `~` when they disagree.
@@ -1743,8 +1424,8 @@ final class SettingsPanel {
       final footer = onHorizontal != null
           ? '←→/Tab column · space toggle · ^R inherit · ? about · esc'
           : checkboxes
-              ? '${_usingScopes ? 'Tab scope · ' : ''}space toggle · ^R inherit · ? about · esc'
-              : '${_usingScopes ? 'Tab scope · ' : ''}↑↓ move · ${canToggle != null ? 'space toggle · ' : ''}enter select · esc back${descriptionFor != null ? ' · ? help' : ''}';
+              ? '${_availableScopes.length > 1 ? 'Tab scope · ' : ''}space toggle · ^R inherit · ? about · esc'
+              : '${_availableScopes.length > 1 ? 'Tab scope · ' : ''}↑↓ move · ${canToggle != null ? 'space toggle · ' : ''}enter select · esc back${descriptionFor != null ? ' · ? help' : ''}';
       if (filtered.isEmpty) {
         _show([
           if (titleRows > 0)
@@ -1810,7 +1491,7 @@ final class SettingsPanel {
         case ArrowKey(direction: ArrowDirection.right)
             when onHorizontal != null:
           onHorizontal(1);
-        case ControlKey(code: ControlCode.tab) when _usingScopes:
+        case ControlKey(code: ControlCode.tab) when _availableScopes.isNotEmpty:
           final scopes =
               SettingScope.values.where(_availableScopes.contains).toList();
           _scope = scopes[(scopes.indexOf(_scope) + 1) % scopes.length];
@@ -1899,10 +1580,12 @@ final class SettingsPanel {
       {bool secret = false,
       bool numeric = false,
       List<String> suggestions = const [],
+      void Function(TextLineInput, String?)? inline,
       bool Function()? valid}) async {
     var input = TextLineInput(buffer: initial, cursor: initial.length);
     String? error;
     _paint = () {
+      if (inline != null) return inline(input, error);
       final view = textFieldView(input,
           width: _contentWidth, secret: secret, numeric: numeric);
       _show([

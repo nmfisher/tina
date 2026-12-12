@@ -1,0 +1,725 @@
+part of 'settings_panel.dart';
+
+/// Both browsing and filtering select these same actions. Only public labels,
+/// identifiers and aliases enter the search index.
+final class _SettingRow {
+  _SettingRow(this.category, this.group, this.id, this.label,
+      {this.field,
+      this.open,
+      this.description = '',
+      this.value = '',
+      this.owner,
+      this.scopes = const {},
+      this.plugin = false,
+      this.toggle = false,
+      this.searchOnly = false,
+      String aliases = ''})
+      : terms = '$label $id $group $category $aliases'
+            .toLowerCase()
+            .replaceAll('_', ' ');
+
+  final String category, group, id, label, description, value, terms;
+  final String? owner;
+  final SettingInfo? field;
+  final Set<SettingScope> scopes;
+  final Future<void> Function()? open;
+  final bool plugin, toggle, searchOnly;
+}
+
+final class _SettingsBrowser {
+  _SettingsBrowser(this.panel, this.sections) {
+    if (panel.configure)
+      selections['Models'] = 'tina/session-controls/default_model';
+  }
+  final SettingsPanel panel;
+  final SettingsRegistry? sections;
+  SettingsManagement get management => panel._management;
+  SettingsSnapshot get state => panel._state;
+
+  static const _global = {SettingScope.global};
+  static const _categories = [
+    'Models',
+    'Providers',
+    'Limits',
+    'Appearance',
+    'Permissions',
+    'Plugins',
+    'MCP servers',
+  ];
+  late List<String> categories;
+  late Map<String, PluginSettingInfo> plugins;
+  late List<_SettingRow> catalog;
+  List<_SettingRow> rows = [];
+  final Map<String, String> selections = {};
+  String category = 'Models', query = '';
+  String? configuring;
+  int selected = 0;
+  bool moved = false;
+  _SettingRow? get current => rows.isEmpty ? null : rows[selected];
+
+  String _category(String owner) => switch (owner) {
+        'tina/providers' || 'tina/session-controls' => 'Models',
+        'tina/mcp' => 'MCP servers',
+        'tina/mode' || 'tina/tools' || 'tina/approvals' => 'Permissions',
+        'tina/step-limit' ||
+        'tina/subagents' ||
+        'tina/goals' ||
+        'tina/context' ||
+        'tina/auto-compact' =>
+          'Limits',
+        'tina/chat-tui' || 'tina/console' => 'Appearance',
+        _ => owner.startsWith('tina/providers/') ? 'Models' : 'Plugins',
+      };
+
+  String _name(String owner) {
+    if (!owner.startsWith('tina/')) return owner;
+    final name = owner.substring(5).replaceAll('-', ' ');
+    return switch (name) {
+      'mcp' => 'MCP',
+      'mcp tui' => 'MCP interface',
+      'chat tui' => 'Chat interface',
+      _ => name[0].toUpperCase() + name.substring(1),
+    };
+  }
+
+  _SettingRow _definition(SettingInfo d) {
+    final plugin =
+        d.id.endsWith('/enabled') && d.configPath.firstOrNull == 'plugins';
+    final generation = d.owner.startsWith('tina/providers/') &&
+        (d.id.endsWith('/thinking') || d.id.endsWith('/max_output'));
+    final limits = d.configPath.firstOrNull == 'limits';
+    final category = plugin
+        ? 'Plugins'
+        : limits
+            ? 'Limits'
+            : _category(d.owner);
+    final group = switch (category) {
+      'Plugins' when plugin => 'Installed plugins',
+      'Limits' when limits => d.id.contains('tokens') ? 'Tokens' : 'Requests',
+      'Models' when d.id == 'tina/session-controls/default_model' => 'Defaults',
+      'Models' when generation => 'Generation · ${d.owner.split('/').last}',
+      'Models' => 'Conversation',
+      'Appearance' => 'Terminal',
+      _ => _name(d.owner),
+    };
+    final label = plugin
+        ? _name(d.owner)
+        : switch (d.id) {
+            'tina/session-controls/default_model' => 'Default model',
+            _ => d.label.replaceFirst(' (conversation override)', ''),
+          };
+    return _SettingRow(category, group, d.id, label,
+        field: d,
+        scopes: panel.configure ? _global : d.scopes,
+        owner: d.owner,
+        plugin: plugin,
+        aliases: [
+          d.label,
+          if (limits) 'Request and token limits',
+          if (d.id == 'tina/chat-tui/terminal_alerts')
+            'notifications bell sound',
+          if (generation)
+            d.id.endsWith('/thinking')
+                ? 'reasoning effort'
+                : 'output limit max tokens',
+        ].join(' '),
+        description: plugin
+            ? plugins[d.owner]?.description ?? d.description
+            : d.description,
+        toggle: d.kind == SettingKind.toggle,
+        open: generation
+            ? () => _generation(d)
+            : d.id == 'tina/session-controls/default_model'
+                ? () => _draft(defaultModel: true)
+                : null);
+  }
+
+  Iterable<_SettingRow> _entries() sync* {
+    final definitions = state.catalog.definitions
+        .where(
+            (d) => !panel.configure || d.scopes.contains(SettingScope.global))
+        .map(_definition)
+        .toList();
+    // Keep the most common edits first. Each catalog field appears once.
+    for (final id in const [
+      'tina/providers/main_model',
+      'tina/providers/subagent_model',
+      'tina/providers/approver_model',
+      'tina/providers/profile',
+      'tina/session-controls/reasoning'
+    ]) {
+      yield* definitions.where((r) => r.id == id);
+      definitions.removeWhere((r) => r.id == id);
+    }
+    yield _SettingRow('Models', 'Defaults', 'profiles', 'Model profiles',
+        scopes: _global,
+        value: 'Manage ›',
+        open: panel._openProfileTable,
+        description: 'Edit named sets of main, subagent and approver models.');
+    yield* definitions
+        .where((r) => r.id == 'tina/session-controls/default_model');
+    definitions
+        .removeWhere((r) => r.id == 'tina/session-controls/default_model');
+    yield _SettingRow(
+        'Providers', 'Catalog', 'providers', 'Providers and models',
+        scopes: _global,
+        value: 'Manage ›',
+        open: _draft,
+        aliases: 'api key base url credentials',
+        description:
+            'Manage providers, credentials, endpoints and available models.');
+    for (final provider in management.providerCatalog) {
+      yield _SettingRow(
+          'Providers',
+          provider.configured ? 'Configured' : 'Available',
+          'provider/${provider.id}',
+          provider.name,
+          scopes: _global,
+          value:
+              '${provider.models.length} ${provider.models.length == 1 ? 'model' : 'models'} ›',
+          aliases: 'api key base url',
+          description: provider.id,
+          open: () => _draft(provider: provider.id));
+      for (final model in provider.models.entries) {
+        yield _SettingRow('Providers', provider.name,
+            'model/${provider.id}/${model.key}', model.value,
+            scopes: _global,
+            searchOnly: true,
+            value: provider.name,
+            description: '${provider.id}/${model.key}',
+            open: () => _draft(provider: provider.id, model: model.key));
+      }
+    }
+    if (management.hasCommandApprovals) {
+      yield _SettingRow(
+          'Permissions', 'Approvals', 'remembered', 'Remembered permissions',
+          open: panel._manageCommandApprovals,
+          value: 'Manage ›',
+          description:
+              'Review remembered commands and edit project permission instructions.');
+    }
+    final switches = definitions.where((r) => r.plugin).toList()
+      ..sort((a, b) => a.label.compareTo(b.label));
+    yield* switches;
+    if (!panel.configure)
+      yield _SettingRow('Plugins', 'Advanced', 'plugin-scopes', 'Plugin scopes',
+          open: panel._scopedPlugins,
+          value: 'Compare ›',
+          description:
+              'Compare and change plugin selection across all scopes.');
+    final groups = <String, List<_SettingRow>>{};
+    for (final row in definitions.where((r) => !r.plugin)) {
+      (groups[row.group] ??= []).add(row);
+    }
+    for (final group in groups.values) {
+      yield* group;
+    }
+    for (final section in sections?.sections ?? <SettingsSection>[]) {
+      if (section.id == 'tina/mcp') {
+        for (final control in section.build()) {
+          yield _SettingRow('MCP servers', section.title,
+              '${section.id}/${control.id}', control.label,
+              owner: section.id,
+              scopes: control.scopes ?? _global,
+              value: control is SettingGroup ? control.value() : '›',
+              open: () async {
+            if (!sections!.contains(section)) return;
+            await panel._openControl(
+                control, section.build, () => sections!.contains(section));
+            management.refresh();
+          });
+        }
+      } else {
+        yield _SettingRow(
+            _category(section.id), 'Extensions', section.id, section.title,
+            owner: section.id, value: 'Configure ›', open: () async {
+          await panel._section(sections!, section);
+          management.refresh();
+        });
+      }
+    }
+  }
+
+  void _reload() {
+    final id = current?.id;
+    plugins = management.plugins;
+    catalog = _entries().toList();
+    categories =
+        _categories.where((c) => catalog.any((r) => r.category == c)).toList();
+    if (!categories.contains(category)) category = categories.first;
+    if (configuring != null && !_hasSettings(configuring!)) configuring = null;
+    _filter(keep: id);
+  }
+
+  bool _hasSettings(String owner) =>
+      catalog.any((r) => r.owner == owner && !r.plugin);
+  void _filter({String? keep}) {
+    final term = query.toLowerCase().replaceAll('_', ' ').trim();
+    if (configuring != null) {
+      rows = catalog.where((r) => r.owner == configuring && !r.plugin).toList();
+    } else if (query.isEmpty) {
+      // Keep one entry per plugin. Enter on its switch reveals the owned
+      // fields. A section without an enable switch stays directly accessible.
+      final switches = {
+        for (final r in catalog)
+          if (r.plugin) r.owner
+      };
+      rows = catalog
+          .where((r) =>
+              r.category == category &&
+              !r.searchOnly &&
+              (category != 'Plugins' ||
+                  r.plugin ||
+                  !switches.contains(r.owner)))
+          .toList();
+      keep ??= selections[category];
+    } else {
+      final words = term.split(RegExp(r'\s+'));
+      final matches = catalog.where((r) => words.every(r.terms.contains));
+      // Prefer names over category, provider and identifier matches.
+      final ranked = [
+        <_SettingRow>[],
+        <_SettingRow>[],
+        <_SettingRow>[],
+        <_SettingRow>[]
+      ];
+      for (final row in matches) {
+        final label = row.label.toLowerCase();
+        ranked[label == term || row.owner == term && row.plugin
+                ? 0
+                : label.startsWith(term)
+                    ? 1
+                    : label.contains(term)
+                        ? 2
+                        : 3]
+            .add(row);
+      }
+      rows = ranked.expand((r) => r).toList();
+    }
+    final index = rows.indexWhere((r) => r.id == keep);
+    selected = index < 0 ? 0 : index;
+    moved = false;
+  }
+
+  SettingScope _target(_SettingRow row) =>
+      row.scopes.isEmpty || row.scopes.contains(panel._scope)
+          ? panel._scope
+          : SettingScope.values.firstWhere(row.scopes.contains);
+
+  Future<void> _draft(
+      {bool defaultModel = false, String? provider, String? model}) async {
+    final draft =
+        management.openDraft(panel._scope, providerCatalog: !defaultModel);
+    try {
+      final accepted = defaultModel
+          ? await panel._defaultModel(draft, management.providers)
+          : await panel._providers(draft, management.providers,
+              provider: provider, model: model);
+      if (accepted && draft.hasChanges) {
+        management.saveDraft(draft);
+        panel._savedSection = true;
+      }
+    } finally {
+      management.closeDraft(draft);
+    }
+  }
+
+  Future<void> _generation(SettingInfo field) async {
+    final draft = management.openDraft(panel._scope);
+    try {
+      await panel._generation(draft,
+          provider: field.owner.split('/').last,
+          focusThinking: field.id.endsWith('/thinking'));
+    } finally {
+      management.closeDraft(draft);
+    }
+  }
+
+  Future<void> _activate(_SettingRow row,
+      {bool toggle = false, bool reset = false, bool help = false}) async {
+    final field = row.field;
+    if (!toggle && !reset && !help && row.plugin && _hasSettings(row.owner!)) {
+      configuring = row.owner;
+      _filter();
+      return;
+    }
+    final preferred = panel._scope;
+    panel._scope = _target(row);
+    final target = panel._scope;
+    try {
+      await panel._openEntry(
+          row.category,
+          () => panel._withinScopes(row.scopes, () async {
+                if (help) {
+                  final text = [
+                    if (row.plugin) row.owner!,
+                    if (field != null)
+                      panel._definitionHelp(field)
+                    else
+                      row.description,
+                    if (field != null && field.scopeReason.isNotEmpty)
+                      field.scopeReason,
+                    if (row.plugin) ...?plugins[row.owner]?.blockingReasons,
+                  ].join('\n');
+                  List<String> lines() =>
+                      wrapDialogWords(text, panel._aboutWidth);
+                  await panel._menu('About ${row.label}', lines(),
+                      itemsNow: lines);
+                } else if (row.plugin) {
+                  await panel._changePlugin(field!, plugins[row.owner],
+                      reset: reset);
+                } else if (reset) {
+                  if (field != null && state.hasOverride(field, target)) {
+                    management.settings.update(target,
+                        expectedRevision: state.revision, remove: {field.id});
+                    panel._savedSection = true;
+                  }
+                } else if (row.open != null) {
+                  await row.open!();
+                } else if (field != null) {
+                  if (panel.editors.any((editor) => editor.handles(field))) {
+                    await panel._contributedValue(field);
+                  } else {
+                    await panel._editScopedValue(field, browser: this);
+                  }
+                }
+              }));
+    } finally {
+      panel._scope = preferred;
+      panel._paint = null;
+      panel._refresh();
+      _reload();
+    }
+  }
+
+  // A space inside a query such as "plugin scopes" must never change
+  // configuration just because a plugin currently heads the results.
+  bool _spaceToggles(_SettingRow row) {
+    if (query.isEmpty || moved || configuring != null) return true;
+    final term = query.toLowerCase();
+    if (row.owner == term) return true;
+    if (rows.any((r) => [r.label, r.group, r.category]
+        .any((text) => text.toLowerCase().startsWith('$term ')))) return false;
+    return rows.length == 1 || row.label.toLowerCase() == term;
+  }
+
+  Future<bool> run() async {
+    _reload();
+    while (!panel._cancelled) {
+      panel._paint = paint;
+      paint();
+      final event = await panel._nextEvent();
+      if (event == null) {
+        _reload();
+        continue;
+      }
+      final row = current;
+      switch (event) {
+        case ControlKey(code: ControlCode.ctrlC):
+          return panel._savedSection;
+        case EscapeKey():
+          if (configuring != null) {
+            final id = '$configuring/enabled';
+            configuring = null;
+            _filter(keep: id);
+          } else if (query.isNotEmpty) {
+            query = '';
+            _filter();
+          } else {
+            return panel._savedSection;
+          }
+        case ArrowKey(direction: ArrowDirection.left || ArrowDirection.right):
+          final delta = event.direction == ArrowDirection.right ? 1 : -1;
+          query = '';
+          configuring = null;
+          category = categories[
+              (categories.indexOf(category) + delta) % categories.length];
+          _filter();
+        case ArrowKey(:final direction):
+          _move(switch (direction) {
+            ArrowDirection.up => -1,
+            ArrowDirection.down => 1,
+            ArrowDirection.pageUp => -_room,
+            ArrowDirection.pageDown => _room,
+            _ => 0,
+          });
+        case ScrollEvent(:final up):
+          _move(up ? -1 : 1);
+        case ControlKey(code: ControlCode.tab):
+          if (row != null && row.scopes.length > 1) {
+            final allowed =
+                SettingScope.values.where(row.scopes.contains).toList();
+            panel._scope =
+                allowed[(allowed.indexOf(_target(row)) + 1) % allowed.length];
+          }
+        case ControlKey(code: ControlCode.enter):
+          if (row != null) await _activate(row);
+        case ControlKey(code: ControlCode.ctrlR):
+          if (row?.field != null) await _activate(row!, reset: true);
+        case CharInput(text: '?'):
+          if (row != null) await _activate(row, help: true);
+        case CharInput(text: ' ')
+            when row != null && row.toggle && _spaceToggles(row):
+          await _activate(row, toggle: true);
+        case CharInput(:final text):
+        case PasteInput(:final text):
+          if (configuring != null) query = '';
+          configuring = null;
+          query += text.replaceAll(RegExp(r'[\x00-\x1f\x7f]'), '');
+          _filter();
+        case ControlKey(code: ControlCode.backspace):
+        case EditingKey(action: EditingAction.killToStart):
+          if (query.isNotEmpty && configuring == null) {
+            query = event is EditingKey
+                ? ''
+                : String.fromCharCodes(query.runes.toList()..removeLast());
+            _filter();
+          }
+        default:
+          break;
+      }
+    }
+    return panel._savedSection;
+  }
+
+  void _move(int delta) {
+    if (rows.isEmpty) return;
+    selected = (selected + delta).clamp(0, rows.length - 1);
+    moved = true;
+    if (query.isEmpty && configuring == null)
+      selections[category] = current!.id;
+  }
+
+  Future<int?> choose(SettingInfo field, Object? value) async {
+    final options = field.choices;
+    if (options.isEmpty) return null;
+    var index = options.indexOf(value.toString()).clamp(0, options.length - 1);
+    var filter = '';
+    String label(int i) => field.choiceLabels[options[i]] ?? options[i];
+    panel._paint = () => paint(choice: label(index));
+    while (!panel._cancelled) {
+      panel.repaint();
+      switch (await panel._nextEvent()) {
+        case EscapeKey():
+        case ControlKey(code: ControlCode.ctrlC):
+          return null;
+        case ControlKey(code: ControlCode.enter):
+          return index;
+        case ArrowKey(:final direction):
+          final previous = direction == ArrowDirection.up ||
+              direction == ArrowDirection.left;
+          index = (index + (previous ? -1 : 1)) % options.length;
+          filter = '';
+        case CharInput(:final text):
+        case PasteInput(:final text):
+          filter += text.toLowerCase();
+          final match = options
+              .asMap()
+              .keys
+              .where((i) => label(i).toLowerCase().startsWith(filter))
+              .firstOrNull;
+          if (match != null) {
+            index = match;
+          } else {
+            filter = '';
+          }
+        default:
+          break;
+      }
+    }
+    return null;
+  }
+
+  int get _body => (panel._frame.height - (panel._frame.height >= 6 ? 5 : 4))
+      .clamp(1, SettingsPanel._menuMaxHeight);
+  int get _details => _body >= 10
+      ? 4
+      : _body >= 6
+          ? 2
+          : _body >= 3
+              ? 1
+              : 0;
+  int get _room => _body - _details;
+
+  String _cell(String text, int width) {
+    final clipped = clipDialogText(text, width);
+    return clipped + ' ' * (width - visibleWidth(clipped));
+  }
+
+  String _value(_SettingRow row) {
+    final field = row.field;
+    if (field == null) return row.value;
+    final value = state.read(field, scope: _target(row)).value;
+    if (row.plugin && plugins[row.owner]?.required == true && value == true)
+      return 'Required';
+    if (field.configPath.firstOrNull == 'limits' &&
+        value == 0 &&
+        field.id.endsWith('_tokens')) return 'Unlimited';
+    if (field.id.endsWith('/max_output') &&
+        state.read(field, scope: _target(row)).source == null)
+      return 'Automatic';
+    if (value == '' && !field.secret) {
+      return field.id.endsWith('_model') ? 'Follow profile' : 'Default';
+    }
+    return panel._settingValue(field, value);
+  }
+
+  String _detail(_SettingRow row) {
+    final field = row.field;
+    if (field == null) return row.scopes.isEmpty ? row.group : 'Global only';
+    final target = _target(row);
+    final resolved = state.read(field, scope: target);
+    final source = resolved.source == target
+        ? 'Set here'
+        : 'Inherited from ${resolved.sourceLabel}';
+    final when = row.plugin ? plugins[row.owner]?.status : null;
+    return [
+      source,
+      when ?? panel._applyLabel(field.applyAt),
+      if (state.hasOverride(field, target)) 'Ctrl-R inherit',
+      if (row.plugin) field.owner,
+    ].join(' · ');
+  }
+
+  void paint({TextLineInput? input, String? choice, String? error}) {
+    final row = current;
+    final field = row?.field;
+    final editing = input != null || choice != null;
+    final width = panel._contentWidth;
+    final room = _room;
+    final sidebar = width >= 74 &&
+        room >= categories.length &&
+        query.isEmpty &&
+        configuring == null;
+    final col = sidebar ? 19 : 0;
+    final right = width - col;
+    final labelWidth = ((right - 2) * .55).floor().clamp(1, 43);
+    final valueWidth =
+        (right - labelWidth - 3).clamp(1, SettingsPanel._menuWidth);
+    String focus(String text) =>
+        panel.screen.colorize(panel.screen.theme.border.focus, text);
+    final records = <({String? header, int index})>[];
+    String? previous;
+    var position = 0;
+    for (var i = 0; i < rows.length; i++) {
+      final item = rows[i];
+      final group =
+          query.isNotEmpty && configuring == null ? item.category : item.group;
+      if (room >= 5 && group != previous)
+        records.add((header: group, index: -1));
+      previous = group;
+      if (i == selected) position = records.length;
+      records.add((header: null, index: i));
+    }
+    final first = (position - room + 1).clamp(0, records.length);
+    final body = <String>[];
+    (int, int)? cursor;
+    for (var i = 0; i < room; i++) {
+      var prefix = '';
+      if (sidebar) {
+        final name = i < categories.length ? categories[i] : '';
+        final active = category == name;
+        final tab = _cell('${active ? "›" : " "} $name', 16);
+        prefix = '${active ? focus(tab) : tab} │ ';
+      }
+      if (i + first >= records.length) {
+        body.add(prefix + (i == 0 ? 'No matches · Esc clears search' : ''));
+        continue;
+      }
+      final record = records[i + first];
+      if (record.header != null) {
+        body.add(prefix + focus(clipDialogText(record.header!, right)));
+        continue;
+      }
+      final item = rows[record.index];
+      final active = record.index == selected;
+      var value = _value(item);
+      if (active && input != null) {
+        final view = textFieldView(input,
+            width: valueWidth,
+            numeric: field?.kind == SettingKind.integer,
+            secret: field?.secret ?? false);
+        value = view.text;
+        cursor = (1 + i, col + labelWidth + 3 + view.cursorColumn);
+      }
+      if (active && choice != null) value = '‹ $choice ›';
+      final grouped =
+          room >= 5 && query.isEmpty && item.group.startsWith('Generation · ');
+      final name = grouped ? item.label.split(' (').first : item.label;
+      final label = _cell(name, labelWidth);
+      final line =
+          '${active ? "›" : " "} $label ${clipDialogText(value, valueWidth)}';
+      body.add(prefix + (active ? focus(line) : line));
+    }
+    final scope = row == null || row.scopes.isEmpty
+        ? ''
+        : panel._scopeLabel(row.scopes, _target(row));
+    final search = configuring != null
+        ? _name(configuring!)
+        : query.isEmpty
+            ? 'Type to search all settings'
+            : 'Find: $query  (${rows.length})';
+    final info = row == null ? '' : _detail(row);
+    final description = row == null
+        ? ''
+        : state.applicationErrors[row.id] ??
+            (row.plugin && plugins[row.owner]?.required == true
+                ? plugins[row.owner]!.blockingReasons.join(' · ')
+                : row.description);
+    if (_details >= 4) body.add(focus('─' * width));
+    if (_details >= 1) body.add(clipDialogText(info, width));
+    if (_details >= 2) {
+      final lines = wrapDialogWords(description, width);
+      body.addAll(lines.take(_details == 4 ? 2 : 1));
+    }
+    final action = row != null && row.toggle && _spaceToggles(row)
+        ? 'Space toggle'
+        : 'Enter edit';
+    final back = configuring != null
+        ? 'back'
+        : query.isNotEmpty
+            ? 'clear'
+            : 'close';
+    final hints = [
+      if (row?.plugin == true && _hasSettings(row!.owner!)) 'Enter configure',
+      action,
+      'Esc $back',
+      if ((row?.scopes.length ?? 0) > 1) 'Tab scope',
+      if (query.isEmpty) '←→ category',
+      '? help',
+      '↑↓ move',
+    ];
+    var title = configuring != null
+        ? 'Settings · ${_name(configuring!)}'
+        : query.isNotEmpty
+            ? 'Settings · Search'
+            : 'Settings · $category';
+    final header = scope.isEmpty
+        ? search
+        : width >= visibleWidth(scope) + visibleWidth(search) + 2
+            ? '${_cell(search, width - visibleWidth(scope))}$scope'
+            : query.isEmpty
+                ? scope
+                : '${_cell(search, (width - visibleWidth(_target(row!).name) - 3).clamp(1, width))} [${_target(row).name}]';
+    if (panel._frame.height < 6) {
+      final scopeName = scope.isEmpty ? '' : ' [${_target(row!).name}]';
+      final context = query.isNotEmpty ? 'Find: $query' : category;
+      title =
+          '${clipDialogText(context, (width - visibleWidth(scopeName)).clamp(1, width))}$scopeName';
+    }
+    panel._show([
+      state.applicationErrors.isEmpty
+          ? title
+          : '$title · Changes need attention',
+      ...body,
+      error ??
+          (editing
+              ? (choice == null
+                  ? 'Enter save · Esc cancel · Ctrl-U clear'
+                  : '←→ change · Enter save · Esc cancel')
+              : width < 46
+                  ? '$action · ${query.isEmpty ? "←→ tabs" : "Esc clear"} · ?'
+                  : hints.join(' · ')),
+    ], contextLine: header, cursor: cursor);
+  }
+}

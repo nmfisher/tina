@@ -166,6 +166,24 @@ final class ConfigSettingsManagement implements SettingsManagement {
               }),
       ]);
   @override
+  List<({String id, String name, bool configured, Map<String, String> models})>
+      get providerCatalog {
+    final config = _backend.document(SettingScope.global);
+    final entries = (config['providers'] as Map?) ?? const {};
+    final options = {for (final option in providers) option.id: option};
+    final selected = (config['default'] as Map?)?['provider'] ?? 'anthropic';
+    return [
+      for (final id in {...entries.keys.cast<String>(), ...options.keys})
+        (
+          id: id,
+          name: (entries[id] as Map?)?['name'] as String? ?? options[id]?.name ?? id,
+          configured: entries.containsKey(id) || id == selected,
+          models: providerModels(options[id], (entries[id] as Map?)?.cast<String, dynamic>() ?? {}),
+        ),
+    ];
+  }
+
+  @override
   bool get hasCommandApprovals => _backend.permissionStore.filePath != null;
 
   @override

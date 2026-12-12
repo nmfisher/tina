@@ -375,7 +375,7 @@ Future<bool> runSettingsEditor(SettingsManagement management,
   final terminal = startup ?? StartupTerminal.open(backend: backend);
   final screen = terminal.screen;
   final editor = terminal.editor;
-  final panel = SettingsPanel(screen, editor);
+  final panel = SettingsPanel(screen, editor, configure: true);
   StreamSubscription<ProcessSignal>? resize;
   try {
     await editor.input.ready;
