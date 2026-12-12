@@ -1,11 +1,17 @@
 /// The platform-independent half of the fixture binding.
+///
+/// There is one backend for every platform: `c_fixture_native.dart`, the
+/// `@Native` FFI declarations over `dart:ffi`. On a native build they
+/// resolve through the `@DefaultAsset` code asset; under dart2wasm (built
+/// with `--enable-experimental-ffi`) the same declarations lower to core
+/// imports named `<asset id>.<symbol>`, and `Pointer<T>` is a wasm32
+/// address in the shared linear memory. The patched dart2wasm
+/// (`host/toolchain/dart_embedder/patches/dart-sdk-3.14.0-dart2wasm-ffi.patch`)
+/// is what makes the second half true: it resolves an import module whose
+/// asset id contains dots, and fixes the `WasmI32` constructor.
 library;
 
-// The wasm backend is the default (dart2wasm has no dart:ffi); the native
-// backend is selected wherever dart:ffi exists. `dart.library.io` cannot
-// be used: dart:io is absent on wasm too, but the wasm backend must not be
-// selected for a VM build that happens to lack dart:io.
-import 'c_fixture_wasm.dart' if (dart.library.ffi) 'c_fixture_native.dart' as impl;
+import 'c_fixture_native.dart' as impl;
 
 /// What `fix_count` returns: the number of code points it counted, and
 /// the byte length it wrote through its `size_t *` out-parameter.

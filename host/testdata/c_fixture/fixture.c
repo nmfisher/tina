@@ -1,7 +1,7 @@
 // The C fixture for the Dart-calls-C-through-wasm proof. Two shapes,
 // copied from the dart_notcurses bindings the survey documents:
 //
-//   fix_count(const char *utf8, size_t *out_len)
+//   fix_count(const char *utf8, int32_t *out_len)
 //       a UTF-8 string into C (the `Plane.putStr` shape), with an
 //       out-parameter the C side writes and Dart reads back;
 //
@@ -56,7 +56,7 @@ static size_t fix_strlen(const char *s) {
     return n;
 }
 
-int32_t fix_count(const char *utf8, size_t *out_len) {
+int32_t fix_count(const char *utf8, int32_t *out_len) {
     if (utf8 == 0 || out_len == 0) {
         return -1;
     }
@@ -69,7 +69,7 @@ int32_t fix_count(const char *utf8, size_t *out_len) {
             code_points++;
         }
     }
-    *out_len = bytes;
+    *out_len = (int32_t)bytes;
     return (int32_t)code_points;
 }
 

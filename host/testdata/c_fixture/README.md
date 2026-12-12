@@ -1,11 +1,11 @@
-# C fixture — Dart calls C through Wasm (PR 1)
+# C fixture — Dart calls C through Wasm (PR 1, extended by PR 2)
 
 A tiny C library with the two shapes the dart_notcurses bindings use
 (`docs/dart-calls-c-wasm-p1-binding-survey.md`):
 
 | Function | Shape it proves |
 |---|---|
-| `int32_t fix_count(const char *utf8, size_t *out_len)` | a UTF-8 string into C, with an out-parameter C writes and Dart reads back |
+| `int32_t fix_count(const char *utf8, int32_t *out_len)` | a UTF-8 string into C, with an out-parameter C writes and Dart reads back |
 | `int32_t fix_fill(fix_record *out, int32_t count)` | a caller-allocated struct with mixed-type fields (`int32`, `double`, `bool`) |
 | `void *fix_malloc(size_t)` / `void fix_free(void *, size_t)` | allocation in the C module's linear memory |
 
@@ -55,21 +55,37 @@ The link is pinned twice, and the script verifies the result:
 module reads and writes, which is what makes a pointer returned by C
 meaningful on the Dart side.
 
-## The Dart binding
+## The Dart binding: one set of declarations, two backends
 
 `dart/` is the `c_fixture` package. One public API (`fixture.count`,
-`fixture.fill`), two backends selected by a conditional import:
+`fixture.fill`) and ONE binding file — the same `@Native` FFI
+declarations the native reference test uses:
 
 - `lib/src/c_fixture_native.dart` — `dart:ffi` `@Native` externals over
-  the shared library, loaded through `@DefaultAsset` (the dart_notcurses
-  style; no `DynamicLibrary.open`).
-- `lib/src/c_fixture_wasm.dart` — `@pragma('wasm:import', 'fixture.*')`
-  externals over the wasm32 module, with raw reads and writes through
-  `package:wasm_components`'s `memory` (the runtime helpers' memory).
+  `fixture.c`, loaded through `@DefaultAsset` (the dart_notcurses style;
+  no `DynamicLibrary.open`).
 
-Both backends allocate the string and the struct with `fix_malloc` and
-free them with `fix_free`; the wasm backend allocates in the C module's
-linear memory.
+On a native build they resolve through the `@DefaultAsset` code asset.
+Under dart2wasm they lower to core imports named
+`<asset id>.<symbol>` (`package:c_fixture/src/c_fixture_native.dart.fix_count`,
+...) with `Pointer<T>` passed as a wasm32 address in the shared linear
+memory. That is what the dart2wasm patch is for:
+
+- `host/toolchain/dart_embedder/patches/dart-sdk-3.14.0-dart2wasm-ffi.patch`
+  — the FFI transform spells the import module/name as a pair
+  (`wasm:import-module` / `wasm:import-name`) so a dotted asset id (the
+  ffigen `package:x/x.dart` default) is not split at the wrong dot; and
+  the `WasmI32` constructor body reads `this`'s fields off the struct
+  instead of off the unboxed `i32` (an invalid core module — PR 1
+  worked around it with `WasmI32.fromInt`).
+- `--enable-experimental-ffi` — the dart2wasm flag that admits
+  `dart:ffi` and runs the FFI transform. `dart/tool/build_wasm.sh`
+  passes it.
+
+The declarations allocate the string and the struct with `fix_malloc`
+and free them with `fix_free`, so on wasm the allocations land in the C
+module's linear memory — the same memory the dart:ffi loads and stores
+read.
 
 ## Native reference test
 
@@ -87,14 +103,16 @@ Expected values:
 - `fixture.fill(0)` → `RecordResult(count: 0, ratio: 0.0, ok: false)`.
 
 The test also pins `sizeof(fix_record) == 24` and the field offsets
-(count 0, ratio 8, ok 16) through the C ABI — the same offsets the wasm
-backend reads.
+(count 0, ratio 8, ok 16) through the C ABI — the same offsets the
+`Pointer<FixtureRecord>` field accesses read on wasm.
 
-## The wasm pipeline
+## The wasm pipeline (the pass condition)
 
 `dart/tool/wasm_test.sh` is the single entry point. It builds the C
-module from current source, compiles the Dart app, packages, runs the
-component and checks the recorded values:
+module from current source, builds the native AOT app
+(`bin/fixture_native_app.dart`, `dart build cli` — the hook-built
+library) and runs it, compiles the Dart component from the same
+declarations, runs that under the case runner, and compares the records:
 
 ```sh
 # from the repository root, with the pinned Dart 3.14 SDK on PATH:
@@ -103,7 +121,7 @@ cargo build --manifest-path host/Cargo.toml --bin tina-case-runner
 host/testdata/c_fixture/dart/tool/wasm_test.sh
 ```
 
-The chain:
+The wasm chain:
 
 1. `build.sh` compiles `fixture.c` to the wasm32 core module
    (`build/wasm32-unknown-unknown/release/fixture.wasm`). It runs on
@@ -113,38 +131,47 @@ The chain:
    `C_MODULE=<file>` overrides it (a prebuilt module); `SKIP_BUILD=1` in
    `wasm_test.sh` is the explicit reuse of an already-packaged component.
 2. `dart/tool/build_wasm.sh` runs dart2wasm on `bin/fixture_app.dart`
-   (the same flag set `wasm_tools`' compiler uses) and hands the core
-   module to `tina-componentize` with `--module fixture=...`.
+   with `--enable-experimental-ffi` and hands the core module to
+   `tina-componentize` with
+   `--module package:c_fixture/src/c_fixture_native.dart=...`.
 3. `tina-componentize` (host/src/componentize, the packaging tool)
    validates the whole link first — module names, every import on every
    edge, the instantiation order, the shared-memory layout — then
    instantiates the C module against the runtime helpers' memory and
    allocator, and instantiates the Dart program with `libc`, the
-   `component` instance, and `fixture` — the Dart side's
-   `@pragma('wasm:import', 'fixture.fix_count')` resolves to the C
-   module's export. An invalid link fails here, naming the cause, and
-   leaves no output component behind. The outputs are rebuilt atomically:
-   a previous component and report at the `--output`/`--report` paths
-   are removed before the link is attempted, so a failed rebuild to the
-   same paths leaves neither (the `stale-path` case, below).
+   `component` instance, and the module named by the asset id — the
+   Dart side's `@Native` import resolves to the C module's export of
+   the same name. dart:ffi's `ffi.memory` import is wired to
+   `libc.memory`, the same shared linear memory. An invalid link fails
+   here, naming the cause, and leaves no output component behind. The
+   outputs are rebuilt atomically: a previous component and report at
+   the `--output`/`--report` paths are removed before the link is
+   attempted, so a failed rebuild to the same paths leaves neither (the
+   `stale-path` case, below).
 4. `tina-case-runner` (Wasmtime) runs the component, under a timeout
    (`CASE_RUNNER_TIMEOUT`, default 300 s). The guest records the values
-   through the `wasmdart:tests` result collector and `wasm_test.sh`
-   compares them with the native reference. The case runner needs no
-   Tina config — its HOME is an empty directory for the run, so the
-   proof is the same on a clean CI machine and on a dev box with a
-   `~/.tina/config` (a config that is there is mounted; none is
+   through the `wasmdart:tests` result collector; its second case
+   exercises the `WasmI32` constructor the SDK patch fixes. The case
+   runner needs no Tina config — its HOME is an empty directory for the
+   run, so the proof is the same on a clean CI machine and on a dev box
+   with a `~/.tina/config` (a config that is there is mounted; none is
    required).
+5. `wasm_test.sh` compares the wasm records with the native AOT
+   records and the expected eight values.
 
 Expected output ends with:
 
 ```text
-PASS: 8 recorded values match the native reference
+native AOT: 8 recorded values match the reference
+wasm: 8 recorded values match the native reference
+wasm: the WasmI32 constructor case recorded the value (the dart2wasm patch is in effect)
+PASS: native AOT and Dart/Wasm agree on the 8 recorded values
 ```
 
 Overrides: `DART` (a full 3.14.x SDK), `WASM_CC` (default `clang`, must
-target wasm32), `TINA_COMPONENTIZE`, `CASE_RUNNER`, `RUNTIME_HELPERS`,
-`OUT` and `WORK`.
+target wasm32), `DART2WASM_SNAPSHOT` / `PLATFORM_DILL` (see below),
+`TINA_COMPONENTIZE`, `CASE_RUNNER`, `CASE_RUNNER_TIMEOUT`,
+`RUNTIME_HELPERS`, `OUT`, `NATIVE_DIR` and `WORK`.
 
 ## The packaging failure cases
 
@@ -199,3 +226,22 @@ C-to-C layout; that module must still satisfy the contract. Coordinated
 placement (a relocating loader, or disjoint data/stack ranges reserved
 through the runtime allocator) is outside this contract.
 
+`missing_export_test.sh` is the export check through the real pipeline:
+it renames the C module's `fix_count` export (the packaging-regression
+shape: a symbol the Dart side imports but the linked module no longer
+provides) and requires the packaging step to fail naming the symbol:
+
+```sh
+host/testdata/c_fixture/dart/tool/missing_export_test.sh
+```
+
+```text
+PASS: the missing export fails at componentize time and names the symbol
+```
+
+`DART2WASM_SNAPSHOT` and `PLATFORM_DILL` name the dart2wasm snapshot
+`build_wasm.sh` runs and its platform dill. The SDK's own work for
+everything except the two constructs the patch fixes (a dotted asset id
+and the `WasmI32` constructor); the patched ones come from
+`host/toolchain/build_dart_embedder.sh` (the bundle ships them under
+`dart2wasm/`).

@@ -81,6 +81,10 @@ pub struct Report {
     pub wired: Vec<String>,
     /// The extra core modules instantiated, in instantiation order.
     pub extra_modules: Vec<String>,
+    /// The memory imports wired to the shared runtime-helpers memory
+    /// (`libc`'s `memory`), the memory the C modules are instantiated
+    /// with: `ffi.memory` (dart:ffi's linear memory).
+    pub shared_memories: Vec<String>,
     /// The interfaces the component imports.
     pub imports: Vec<String>,
     pub core_module_bytes: usize,
@@ -777,6 +781,19 @@ fn patch_imports(
         if import.module == "libc" {
             continue;
         }
+        // dart:ffi's linear memory (`ffi.memory`, imported by the dart:ffi
+        // intrinsics for pointer loads/stores) is the shared memory: the
+        // same runtime-helpers memory the C module is instantiated with.
+        // The import keeps its name — the component model rejects two
+        // imports of the same name, so it cannot be renamed to the
+        // `libc.memory` the program already imports — and `assemble`
+        // passes the runtime helpers' instance under the `ffi` name too.
+        // Function imports from `ffi` fall through to the extra-module
+        // branch below (an asset-less `@Native` names that module).
+        if import.module == "ffi" && matches!(import.kind, ImportKind::Memory(_)) {
+            report.shared_memories.push("ffi.memory".to_owned());
+            continue;
+        }
         // A C module: the program imports `fixture.fix_count` and the
         // linker instantiates the module named `fixture`, passing it to
         // the program. The import stays exactly as dart2wasm emitted it;
@@ -1393,6 +1410,17 @@ fn assemble(
     extras: &[Extra<'_>],
     report: &mut Report,
 ) -> Result<Vec<u8>> {
+    // Does the program import the dart:ffi module (`ffi.memory`)? Its
+    // memory is the runtime helpers' — the same instance the C modules are
+    // instantiated with — passed to the program instantiation under the
+    // `ffi` name. `patch_imports` left the import alone: the component
+    // model rejects two imports with the same name, so it cannot simply be
+    // renamed to the `libc.memory` the program already imports.
+    let imports_ffi = CoreModule::parse(&program)?
+        .imports()
+        .iter()
+        .any(|import| import.module == "ffi");
+
     let mut linker = Linker::new(abi.clone());
     let (libc, program_module) = linker.stage_modules(runtime_helpers, program);
 
@@ -1455,7 +1483,11 @@ fn assemble(
         report.wired.push(import.import_name);
     }
     let component_instance = linker.core_inline_exports(inline);
-    linker.instantiate_program(program_module, libc, component_instance, &instances);
+    let mut program_args = instances.clone();
+    if imports_ffi {
+        program_args.push(("ffi".to_owned(), libc));
+    }
+    linker.instantiate_program(program_module, libc, component_instance, &program_args);
     let exports = linker.abi().exports.clone();
     for export in &exports {
         let instance = linker.instantiate_exported_interface(export)?;

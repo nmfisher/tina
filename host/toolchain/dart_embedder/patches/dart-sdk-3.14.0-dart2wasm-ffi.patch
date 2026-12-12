@@ -1,0 +1,133 @@
+diff --git a/pkg/dart2wasm/lib/code_generator.dart b/pkg/dart2wasm/lib/code_generator.dart
+index 9ae8581d..79b9f916 100644
+--- a/pkg/dart2wasm/lib/code_generator.dart
++++ b/pkg/dart2wasm/lib/code_generator.dart
+@@ -4885,7 +4885,11 @@ class ConstructorBodyCodeGenerator extends ConstructorCodeGeneratorBase {
+     );
+ 
+     // Populate type parameters and normal parameters from fields if we emitted
+-    // them from the body function signature.
++    // them from the body function signature. These loads read `this`'s
++    // fields, so they go through the struct reference, not through
++    // [preciseThisLocal]: for a class with an unboxed representation (e.g.
++    // `WasmI32`, whose `this` is an `i32`), [preciseThisLocal] holds the
++    // unboxed value and is not a struct to read a field from.
+     final classInfo = translator.classInfo[member.enclosingClass]!;
+     for (final typeParam in member.enclosingClass.typeParameters) {
+       if (!typeLocals.containsKey(typeParam)) {
+@@ -4893,7 +4897,7 @@ class ConstructorBodyCodeGenerator extends ConstructorCodeGeneratorBase {
+         final typeType =
+             translator.classInfo[translator.typeClass]!.nonNullableType;
+         final local = addLocal(typeType);
+-        b.local_get(preciseThisLocal!);
++        b.local_get(thisLocal!);
+         b.struct_get(classInfo.struct, fieldIndex);
+         b.local_set(local);
+         typeLocals[typeParam] = local;
+@@ -4904,7 +4908,7 @@ class ConstructorBodyCodeGenerator extends ConstructorCodeGeneratorBase {
+         final fieldIndex = translator.fieldIndex[field]!;
+         final wasmType = translator.translateTypeOfField(field);
+         w.Local local = addLocal(wasmType);
+-        b.local_get(preciseThisLocal!);
++        b.local_get(thisLocal!);
+         b.struct_get(classInfo.struct, fieldIndex);
+         b.local_set(local);
+         local = _upcastParameterLocalIfNeeded(
+diff --git a/pkg/dart2wasm/lib/ffi_native_transformer.dart b/pkg/dart2wasm/lib/ffi_native_transformer.dart
+index 16468d65..d4d6ad40 100644
+--- a/pkg/dart2wasm/lib/ffi_native_transformer.dart
++++ b/pkg/dart2wasm/lib/ffi_native_transformer.dart
+@@ -179,9 +179,6 @@ class WasmFfiNativeTransformer extends FfiNativeTransformer {
+     final functionName = (nameField is StringConstant)
+         ? nameField
+         : StringConstant(node.name.text);
+-    final nativeFunctionName = StringConstant(
+-      "${assetName.value}.${functionName.value}",
+-    );
+ 
+     // Original function should be external and without body
+     assert(node.isExternal == true);
+@@ -210,10 +207,21 @@ class WasmFfiNativeTransformer extends FfiNativeTransformer {
+     // function will be calling this one with arguments converted to right Wasm
+     // types, and it will convert the return value to the right Dart type.
+     final wasmImportName = Name('${node.name.text}_\$import', currentLibrary);
+-    final wasmImportPragma = ConstantExpression(
++
++    // The import's module is the asset id, which may itself contain dots
++    // ('package:foo/src/bar.dart'), so the module and the item name are
++    // spelled as a pair rather than as one '<module>.<name>' string, whose
++    // module part ends at the first dot.
++    final wasmImportPragmaModule = ConstantExpression(
++      InstanceConstant(pragmaClass.reference, DartTypeList.empty, {
++        pragmaName.fieldReference: StringConstant("wasm:import-module"),
++        pragmaOptions.fieldReference: assetName,
++      }),
++    );
++    final wasmImportPragmaName = ConstantExpression(
+       InstanceConstant(pragmaClass.reference, DartTypeList.empty, {
+-        pragmaName.fieldReference: StringConstant("wasm:import"),
+-        pragmaOptions.fieldReference: nativeFunctionName,
++        pragmaName.fieldReference: StringConstant("wasm:import-name"),
++        pragmaOptions.fieldReference: functionName,
+       }),
+     );
+ 
+@@ -253,7 +261,8 @@ class WasmFfiNativeTransformer extends FfiNativeTransformer {
+       isStatic: true,
+       isSynthetic: true,
+     )..fileOffset = node.fileOffset;
+-    wasmImportProcedure.addAnnotation(wasmImportPragma);
++    wasmImportProcedure.addAnnotation(wasmImportPragmaModule);
++    wasmImportProcedure.addAnnotation(wasmImportPragmaName);
+     currentLibrary.addProcedure(wasmImportProcedure);
+ 
+     // Update the original procedure to call the Wasm import, converting
+diff --git a/pkg/dart2wasm/lib/translator.dart b/pkg/dart2wasm/lib/translator.dart
+index 08e2a789..44031c15 100644
+--- a/pkg/dart2wasm/lib/translator.dart
++++ b/pkg/dart2wasm/lib/translator.dart
+@@ -1893,7 +1893,13 @@ class Translator with KernelNodes {
+     assert(member.isInstanceMember || member is Constructor);
+ 
+     Class cls = member.enclosingClass!;
+-    final w.StorageType? builtin = builtinTypes[cls];
++    // A constructor's `this` is the allocated struct, not the unboxed
++    // representation its instance members use (e.g. `WasmI32`, whose
++    // receivers are an `i32`): the constructor body reads and writes the
++    // struct's fields through it, and converting the struct to the
++    // unboxed type would try to unbox a box class instead.
++    final w.StorageType? builtin =
++        member is Constructor ? null : builtinTypes[cls];
+     final boxClass = boxedClasses[builtin];
+     if (boxClass != null) {
+       // We represent `this` as an unboxed type.
+diff --git a/pkg/dart2wasm/lib/util.dart b/pkg/dart2wasm/lib/util.dart
+index 74fe214f..e63ffc5a 100644
+--- a/pkg/dart2wasm/lib/util.dart
++++ b/pkg/dart2wasm/lib/util.dart
+@@ -67,10 +67,24 @@ T? getPragma<T>(
+ }
+ 
+ bool hasWasmImportPragma(CoreTypes coreTypes, Member member) {
+-  return hasPragma(coreTypes, member, "wasm:import");
++  return hasPragma(coreTypes, member, "wasm:import") ||
++      hasPragma(coreTypes, member, "wasm:import-module");
+ }
+ 
+ ImportName? getWasmImportPragma(CoreTypes coreTypes, Member member) {
++  // An import is spelled either as one string, '<module>.<name>', where the
++  // module name may not contain a dot (the item name may), or as the pair
++  // 'wasm:import-module' / 'wasm:import-name' when the module name does
++  // contain dots. The FFI transform uses the pair: its module name is the
++  // native asset id, e.g. 'package:foo/src/bar.dart', which the one-string
++  // form would split at the wrong dot.
++  final module = getPragma<String>(coreTypes, member, 'wasm:import-module');
++  final name = getPragma<String>(coreTypes, member, 'wasm:import-name');
++  if (module != null && name != null) {
++    assert(!member.isInstanceMember);
++    return ImportName(module, name);
++  }
++
+   String? importName = getPragma(coreTypes, member, "wasm:import");
+   if (importName != null) {
+     int dot = importName.indexOf('.');

@@ -46,9 +46,11 @@
 #   print does not work without it); the DartEngine_* helpers of
 #   //runtime/engine are NOT included: they compile without PRODUCT in release
 #   mode, and PRODUCT and non-PRODUCT VM objects must not be mixed.
-# One patch to the checkout (-fPIC instead of -fPIE, see below): the archive
-# must link into a shared object, and PIE code's thread-local relocations
-# cannot.
+# One patch to the checkout for the runtime (-fPIC instead of -fPIE, see
+# below) and one for dart2wasm (FFI import module/name and the WasmI32
+# constructor): the archive must link into a shared object, and PIE code's
+# thread-local relocations cannot; the dart2wasm patch is what lets the same
+# `@Native` FFI declarations that run natively compile to Wasm.
 #
 # --with-compiler: after the bundle (and its smoke), build PR 3's add-on from
 # it — host/crates/tina_dart_compiler, `cargo build --release` with the
@@ -252,30 +254,40 @@ fi
 [ -x "$SDK/buildtools/gn" ] || { echo "$SDK/buildtools/gn missing — run without --skip-sync" >&2; exit 1; }
 [ -x "$SDK/buildtools/ninja/ninja" ] || { echo "ninja missing under $SDK/buildtools — run without --skip-sync" >&2; exit 1; }
 
-# --- the one SDK patch: -fPIC ------------------------------------------------
-# dartaotruntime is an executable, so the SDK compiles every unit -fPIE. That
-# is fine for an executable and wrong for a shared object: PIE code reaches
-# thread_locals with local-exec relocations (R_X86_64_TPOFF32 against
-# dart::Roots::current_), which ld rejects in a .so — and PR 3's cdylib is a
-# shared object. The SDK's _shared toolchain compiles -fPIC but does not
-# generate the runtime's targets, so the recipe flips the two flag lines in
-# build/config/compiler/BUILD.gn (dart_embedder/patches/dart-sdk-<tag>-fpic.patch);
-# executables built from PIC objects are unchanged.
-PATCH="$EMBEDDER/patches/dart-sdk-$SDK_VERSION-fpic.patch"
-[ -f "$PATCH" ] || { echo "no -fPIC patch for $SDK_VERSION under $EMBEDDER/patches" >&2; exit 1; }
-if git -C "$SDK" apply --check "$PATCH" 2>/dev/null; then
-  git -C "$SDK" apply "$PATCH"
-  echo "=== applied $(basename "$PATCH")"
-elif git -C "$SDK" apply --reverse --check "$PATCH" 2>/dev/null; then
-  echo "=== $(basename "$PATCH") already applied"
-else
-  echo "refusing: $PATCH neither applies nor is already applied — the SDK's compiler config changed" >&2
-  exit 1
-fi
+# --- the SDK patches ---------------------------------------------------------
+# Two patches to the checkout, both checked in under dart_embedder/patches
+# and applied against the pinned tag. Each must either apply cleanly or be
+# already applied; anything else is drift and fails the build.
+#   dart-sdk-<tag>-fpic.patch       -fPIC instead of -fPIE in
+#                                    build/config/compiler/BUILD.gn (above)
+#   dart-sdk-<tag>-dart2wasm-ffi.patch
+#                                    pkg/dart2wasm: FFI `@Native` externals
+#                                    resolve their import module/name with a
+#                                    dot-containing asset id (the ffigen
+#                                    `package:x/x.dart` default), and the
+#                                    WasmI32 constructor body reads `this`'s
+#                                    fields off the struct, not off the
+#                                    unboxed i32 (an invalid core module).
+apply_patch() {
+  PATCH="$1"
+  [ -f "$PATCH" ] || { echo "no patch $(basename "$PATCH") under $EMBEDDER/patches" >&2; exit 1; }
+  if git -C "$SDK" apply --check "$PATCH" 2>/dev/null; then
+    git -C "$SDK" apply "$PATCH"
+    echo "=== applied $(basename "$PATCH")"
+  elif git -C "$SDK" apply --reverse --check "$PATCH" 2>/dev/null; then
+    echo "=== $(basename "$PATCH") already applied"
+  else
+    echo "refusing: $PATCH neither applies nor is already applied — the SDK's sources changed" >&2
+    exit 1
+  fi
+}
+apply_patch "$EMBEDDER/patches/dart-sdk-$SDK_VERSION-fpic.patch"
+apply_patch "$EMBEDDER/patches/dart-sdk-$SDK_VERSION-dart2wasm-ffi.patch"
 # Nothing else may differ from the tag.
-OTHER="$(git -C "$SDK" status --short --untracked-files=no | grep -v 'build/config/compiler/BUILD.gn' || true)"
+OTHER="$(git -C "$SDK" status --short --untracked-files=no |
+  grep -v -e 'build/config/compiler/BUILD.gn' -e 'pkg/dart2wasm/lib/' || true)"
 [ -z "$OTHER" ] || {
-  echo "refusing: $SDK has tracked modifications beyond the -fPIC patch:" >&2
+  echo "refusing: $SDK has tracked modifications beyond the two SDK patches:" >&2
   echo "$OTHER" >&2
   exit 1
 }
@@ -283,7 +295,13 @@ OTHER="$(git -C "$SDK" status --short --untracked-files=no | grep -v 'build/conf
 # --- configure + build --------------------------------------------------------
 GN_MODE=release
 RUNTIME_TARGET=dartaotruntime_product
-NINJA_TARGETS="$RUNTIME_TARGET"
+# The dart2wasm AOT snapshot is built from the patched pkg/dart2wasm
+# sources (the patch above), with the same SDK's gen_snapshot: the bundle
+# ships this snapshot, not the official SDK's, so the compile service — and
+# anything else that runs the bundle's dart2wasm — compiles with the patch.
+# The output file name is the ninja target (the gn label lives in
+# utils/dart2wasm/BUILD.gn; the file name is the stable contract).
+NINJA_TARGETS="$RUNTIME_TARGET dart2wasm_product.snapshot"
 # out dir naming is gn.py's (out/ProductX64 on Linux, xcodebuild/ProductARM64
 # on macOS), so ask it rather than guess.
 OUT_DIR="$( cd "$SDK" && python3 -c '
@@ -310,6 +328,15 @@ if [ "$SKIP_BUILD" = 0 ]; then
   "$SDK/buildtools/ninja/ninja" -C "$SDK/$OUT_DIR" -j "$JOBS" $NINJA_TARGETS
   echo "=== ninja done in $(( $(date +%s) - BUILD_START )) s"
 fi
+# The dart2wasm snapshot the bundle ships: built from the patched sources
+# above (or left in place by --skip-build). It must be there before the
+# bundle is assembled; assemble_bundle.sh refuses to fall back to the
+# official SDK's unpatched snapshot.
+[ -f "$SDK/$OUT_DIR/dart2wasm_product.snapshot" ] || {
+  echo "refusing: $SDK/$OUT_DIR/dart2wasm_product.snapshot is missing — the dart2wasm target did not build" >&2
+  exit 1
+}
+echo "=== dart2wasm_product.snapshot: $(ls -l "$SDK/$OUT_DIR/dart2wasm_product.snapshot" | awk '{print $5}') bytes (patched pkg/dart2wasm)"
 
 # The archive must load the official SDK's snapshots: the VM refuses a snapshot
 # whose version hash (md5 over the snapshot-format sources) or feature string
