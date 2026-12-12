@@ -6,16 +6,17 @@
 # no stack, only the shared memory import — and the consumer is the
 # stackless fixture dividing by the sibling's value. The packaging step
 # reorders the instantiation (provider first) and the case runner records
-# the same eight values as the native reference: 6 / divisor() = 6 / 2 =
-# 3.0.
+# the same values as the native reference (the fixture app's two cases):
+# 6 / divisor() = 6 / 2 = 3.0, and the WasmI32 constructor's 5.
 #
 # This is the counterpart to link_failure_cases.sh's unsafe-layout case:
 # the same graph shape (a consumer importing a sibling) is fine when the
 # modules stay within the shared-memory contract.
 #
-# Env: DART, WASM_CC, TINA_COMPONENTIZE, RUNTIME_HELPERS, CASE_RUNNER,
-#      OUT, WORK (defaults as in build_wasm.sh), SKIP_BUILD=1 to reuse an
-#      existing core module.
+# Env: DART, DART2WASM_SNAPSHOT, PLATFORM_DILL, WASM_CC, TINA_COMPONENTIZE,
+#      RUNTIME_HELPERS, CASE_RUNNER, CASE_RUNNER_TIMEOUT, OUT, WORK
+#      (defaults as in build_wasm.sh), SKIP_BUILD=1 to reuse an existing
+#      core module.
 set -eu
 cd "$(dirname "$0")/.."
 package=$PWD
@@ -31,7 +32,10 @@ CASE_RUNNER_TIMEOUT=${CASE_RUNNER_TIMEOUT:-300}
 OUT=${OUT:-$fixture_dir/build/sibling-order.component.wasm}
 WORK=${WORK:-$fixture_dir/build/wasm}
 CORE="$WORK/app.dart2.wasm"
-CASES="$WORK/negative"
+# The import module name of the FFI externals (the binding file's asset
+# id): the consumer is the fixture, linked under the name the program
+# imports it by.
+ASSET_ID='package:c_fixture/src/c_fixture_native.dart'
 
 [ -x "$COMPONENTIZE" ] || { echo "packaging tool not found: $COMPONENTIZE (cargo build --release -p tina-componentize)" >&2; exit 1; }
 [ -f "$RUNTIME_HELPERS" ] || { echo "runtime_helpers.wasm not found: $RUNTIME_HELPERS" >&2; exit 1; }
@@ -80,12 +84,12 @@ printf '%s\n' dart_realloc dart_free divisor > "$WORK/consumer.allow"
   --abi lib/src/components/wasmdart_tests_fixture_app.json \
   --runtime-helpers "$RUNTIME_HELPERS" \
   --world fixture-app \
-  --module "fixture=$WORK/consumer.wasm" \
+  --module "$ASSET_ID=$WORK/consumer.wasm" \
   --module "base=$WORK/provider.wasm" \
   --output "$OUT" \
   --report "$WORK/sibling-order-report.json" | grep -E "extra modules|shared memories"
 
-# 3. Run it and check the eight values. The case runner's HOME is an
+# 3. Run it and check the recorded values. The case runner's HOME is an
 #    empty directory (as in wasm_test.sh): no Tina config is found, and
 #    none is needed.
 empty_home=$WORK/empty-home
@@ -102,6 +106,9 @@ python3 - "$WORK/sibling-order-output.jsonl" <<'PY'
 import json
 import sys
 
+# The fixture app's two cases, as in wasm_test.sh: case 0 the eight
+# values (here 6 / divisor() = 6 / 2 = 3.0), case 1 the WasmI32
+# constructor value.
 expected = [
     ("int", 5),
     ("int", 6),
@@ -112,8 +119,11 @@ expected = [
     ("double", 0.0),
     ("bool", False),
 ]
-records = []
-events = []
+ctor_expected = [("int", 5)]
+
+records = {}
+events = {}
+current = None
 with open(sys.argv[1]) as source:
     for line in source:
         line = line.strip()
@@ -121,17 +131,27 @@ with open(sys.argv[1]) as source:
             continue
         event = json.loads(line)
         kind = event.get("type")
-        if kind in ("start", "end"):
-            events.append(kind)
+        test = event.get("test")
+        if kind == "start":
+            current = test
+            events.setdefault(test, []).append("start")
+        elif kind == "end":
+            events.setdefault(test, []).append("end")
         elif kind in ("int", "double", "bool", "string"):
-            records.append((kind, event["value"]))
-if events != ["start", "end"]:
-    raise SystemExit(f"expected one start/end pair, got {events}")
-if records != expected:
+            records.setdefault(current, []).append((kind, event["value"]))
+if events.get(0) != ["start", "end"] or events.get(1) != ["start", "end"]:
+    raise SystemExit(f"expected one start/end pair for tests 0 and 1, got {events}")
+if records.get(0) != expected:
     raise SystemExit(
         "the reverse-ordered pair recorded values that differ from the native reference:\n"
         f"  expected: {expected}\n"
-        f"  recorded: {records}"
+        f"  recorded: {records.get(0)}"
+    )
+if records.get(1) != ctor_expected:
+    raise SystemExit(
+        "the WasmI32 constructor case did not record the constructor value:\n"
+        f"  expected: {ctor_expected}\n"
+        f"  recorded: {records.get(1)}"
     )
 print("PASS: valid reverse-ordered dependencies package and execute correctly")
 PY
