@@ -186,14 +186,12 @@ fires.
    both backends. dart_notcurses' `Plane.putStr` uses `toNativeUtf8`, so
    PR 3 will need a linear-memory-backed `asTypedList` (or an SDK-side
    rewrite of that construct) — the largest remainder of this PR.
-5. **A non-constant `WasmI32(value)` still produces the class struct where
-   an unboxed `i32` is expected.** The constructor body is fixed (the
-   module validates and the body runs — case 1), but the constructor
-   allocator returns the struct while instance members take an unboxed
-   receiver, so *using* the value as a `WasmI32` traps. Making the
-   builtin-class constructor return the unboxed value is a further
-   dart2wasm change (upstream-worthy), not needed by the fixture: the
-   generated-bindings style keeps using `WasmI32.fromInt`.
+5. **A non-constant `WasmI32(value)` now produces the unboxed value.**
+   Resolved in the review pass (finding 2 below): the constructor
+   allocator recognizes a class with an unboxed numeric representation and
+   returns the value itself — no struct, no body call — with the same
+   conversion `WasmI32.fromInt` performs. Case 1 round-trips a
+   runtime-constructed `WasmI32` through `toIntSigned()`.
 6. **Native AOT is `dart build cli`.** `dart compile exe` refuses packages
    with build hooks in 3.14 ("use 'dart build' instead"), so the native
    reference app is built with `dart build cli` and run from its bundle
@@ -210,6 +208,71 @@ fires.
    compile service and the add-on through the existing bundle path.
 9. **Branch.** `asb/dart2wasm-ffi-p2`, cut fresh from `origin/main` at
    `cb72ff9f`. Nothing pushed.
+
+## Review fixes (PR #118 review)
+
+Four findings, one commit each (`0a46e615`, `753cd53d`, `ec598c6a`,
+`c7806eae`), plus `ea902519` for a pre-existing test failure found while
+running the suite. Nothing pushed.
+
+1. **CI action SHA (blocking).** The fixture job's `dtolnay/rust-toolchain`
+   pin was a typo of the build job's (`...69c01...` for `...69d01...`); the
+   job died before checkout (run 48919173211). Copied the working SHA.
+2. **The `WasmI32` constructor must produce a usable value (high).** The
+   constructor-body fix made the module valid, but the allocator still
+   returned the class struct where instance members expect an unboxed
+   `i32`, so using the value trapped on the unbox cast. The allocator
+   (`ConstructorAllocatorCodeGenerator`) now recognizes an unboxed
+   numeric class: it calls the initializer, converts the single field
+   that yields with the `WasmI32.fromInt` / `WasmF32.fromDouble`
+   conversions (`i32.wrap_i64` / `f32.demote_f64`), and returns the
+   unboxed value — no `struct_new`, no body call (the body is empty; the
+   field is set by the initializer). `_getConstructorAllocatorType`
+   returns the unboxed type for those classes. The SDK patch grew by
+   `pkg/dart2wasm/lib/functions.dart` and the allocator change in
+   `code_generator.dart`; it still applies cleanly to a pristine
+   `3.14.0` checkout. Case 1 is now the required test — the constructed
+   value flows through `toIntSigned()` — and the pass output is:
+
+   ```text
+   {"type":"start","test":1}
+   {"type":"int","value":5}
+   {"type":"end","test":1}
+   native AOT: 8 recorded values match the reference
+   wasm: 8 recorded values match the native reference
+   wasm: the WasmI32 constructor case recorded the value (the dart2wasm patch is in effect)
+   PASS: native AOT and Dart/Wasm agree on the 8 recorded values
+   ```
+
+3. **No duplicate `ffi` instantiation argument (high).** The program
+   instantiation pushed `("ffi", libc)` whenever the program imported
+   `ffi.memory`, so an extra C module actually named `ffi` produced two
+   arguments with that name and the component was rejected at load
+   (`duplicate module instantiation argument named 'ffi'`, reproduced with
+   `--module ffi=fixture.wasm`). `Linker::ffi_argument` now assembles ONE
+   instance for the namespace: the runtime helpers' (`ffi.memory` only),
+   the module named `ffi`'s (functions only), a synthetic merge of the
+   runtime memory plus the module's function exports (memory import and a
+   module named `ffi` without a memory export), or a clear rejection when
+   the module named `ffi` exports its own memory — the namespace's
+   `memory` cannot be both the runtime's and the module's. Five tests in
+   `host/tests/componentize_test.rs` drive `ffi_argument` the way
+   `assemble` does and require the component to load.
+4. **SDK provenance without directory-wide exclusions (medium).** The
+   drift check grepped `-v pkg/dart2wasm/lib/` out of the modification
+   list, so any unrelated edit under that directory passed. It is now
+   exact: staged/added/deleted/renamed paths are refused outright, and
+   the working tree's tracked files must equal a pristine export of the
+   tag (`git archive HEAD`) with both patches applied, compared file by
+   file — content, executable bit, symlink targets — naming the file on
+   any drift. Verified both ways (an in-progress edit failed by name; the
+   regenerated patch brought back "the checkout is the tag plus the two
+   patches, file for file").
+
+**Also fixed (`ea902519`), pre-existing on main:** the
+`the_embedded_abi_reads_the_standard_world` assertion still expected the
+five-function plugin world; #115 added `on-input` (`component_2`) and
+shifted the names after it. Updated to the six-function document.
 
 ## Reproduce
 
