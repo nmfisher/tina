@@ -13,10 +13,11 @@
 ///
 /// Case 1 is the dart2wasm regression the SDK patch fixes: a
 /// non-constant `WasmI32(value)` used to emit an invalid core module
-/// (`local.get $preciseThis` where the struct reference was needed), which
-/// PR 1 worked around with `WasmI32.fromInt`. The constructor is used here
-/// on a value that comes back from C, so the module only validates with the
-/// patched compiler.
+/// (`local.get $preciseThis` where the struct reference was needed), and
+/// after that fix it still produced the class struct where instance
+/// members expect the unboxed `i32`. The constructor now yields the
+/// unboxed value, and this case proves it by round-tripping a
+/// runtime-constructed `WasmI32` through `toIntSigned()`.
 ///
 /// The same public API (`package:c_fixture/c_fixture.dart`) the native
 /// test uses; only the backend behind it differs.
@@ -67,16 +68,14 @@ final class _TestedModule implements tests.TestedModule {
       case 1:
         // The value comes back from C, so the constructor's argument is a
         // runtime value: `const WasmI32(7)` is constant-folded and never
-        // reaches the constructor body the bug miscompiled. The result is
-        // dropped on purpose: a non-constant constructor still produces
-        // the class struct where an unboxed `i32` is expected, so using
-        // the value as a `WasmI32` (any instance member, even `identical`)
-        // would unbox it and trap — a further change, see the PR 2
-        // report. What this case proves is that the module is valid and
-        // the constructor body runs to completion.
+        // reaches the constructor body the bug miscompiled. The
+        // constructed value must be USABLE: it flows through
+        // `toIntSigned()` like any other `WasmI32`, which is what the
+        // representation fix (the constructor produces the unboxed value,
+        // not the class struct) makes true.
         final fromC = fixture.count('héllo').codePoints;
-        wasm.WasmI32(fromC);
-        collector.recordInt(e: fromC);
+        final value = wasm.WasmI32(fromC);
+        collector.recordInt(e: value.toIntSigned());
       default:
         throw StateError('only cases 0 and 1 exist, got $number');
     }
