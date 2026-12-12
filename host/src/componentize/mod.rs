@@ -35,8 +35,10 @@ type Result<T> = std::result::Result<T, String>;
 
 /// One extra core module the program imports by name (the C fixture:
 /// `@pragma('wasm:import', 'fixture.fix_count')` lowers to a core import
-/// `fixture.fix_count`, and the linker instantiates the module whose name
-/// is `fixture` and passes it to the program).
+/// `fixture.fix_count`, and dart2wasm's FFI transform lowers an `@Native`
+/// external under `@DefaultAsset('package:x/x.dart')` to
+/// `package:x/x.dart.fix_count`; the linker instantiates the module
+/// passed under that name and passes it to the program).
 #[derive(Clone, Copy)]
 pub struct ExtraModule<'a> {
     /// The import module name (`fixture` in `fixture.fix_count`).
@@ -110,8 +112,14 @@ pub fn componentize(inputs: &Inputs<'_>) -> Result<(Vec<u8>, Report)> {
     // exists — so nothing downstream can run an older artifact.
     let runtime = CoreModule::parse(inputs.runtime_helpers)?;
     let extras = parse_extras(inputs.extra_modules)?;
+    // The names the program imports a memory through, other than `libc`:
+    // dart:ffi's `ffi` in 3.14. Each resolves to the runtime memory
+    // provider, which fixes the one memory the program's pointers
+    // address — for every module.
+    let memory_names = memory_providers(&module);
     check_module_names(&extras)?;
     check_link(&module, &extras, &runtime)?;
+    check_address_space(&module, &extras)?;
     check_layouts(&extras)?;
     check_order(&extras)?;
 
@@ -121,7 +129,14 @@ pub fn componentize(inputs: &Inputs<'_>) -> Result<(Vec<u8>, Report)> {
         let _ = std::fs::create_dir_all(&dir);
         let _ = std::fs::write(std::path::Path::new(&dir).join("core.transformed.wasm"), &transformed);
     }
-    let component = assemble(&abi, inputs.runtime_helpers, transformed, &extras, &mut report)?;
+    let component = assemble(
+        &abi,
+        inputs.runtime_helpers,
+        transformed,
+        &extras,
+        &memory_names,
+        &mut report,
+    )?;
     if let Some(dir) = std::env::var_os("TINA_COMPONENTIZE_DUMP") {
         let _ = std::fs::write(std::path::Path::new(&dir).join("component.wasm"), &component);
     }
@@ -205,6 +220,34 @@ fn check_link(program: &CoreModule, extras: &[Extra<'_>], runtime: &CoreModule) 
         match import.module.as_str() {
             "dart" | "component" => continue,
             "libc" | "env" => {
+                validate_import(program, "the program", import, "the runtime helpers", runtime)?
+            }
+            // A memory imported under any OTHER name is the memory the
+            // program's pointers address (dart:ffi's `ffi.memory`), and
+            // its provider is the runtime helpers — whatever the name,
+            // and whether or not a module of that name is linked (that
+            // module's functions join the same instantiation argument in
+            // `assemble`; it cannot bring its own memory, see
+            // `check_address_space`).
+            _ if matches!(import.kind, ImportKind::Memory(_)) => {
+                if let Some(extra) = extras.iter().find(|extra| extra.name == import.module) {
+                    // The name is also a linked module's (its functions
+                    // join the same instantiation argument in `assemble`).
+                    // A memory export there is a second memory behind the
+                    // program's pointers — `check_address_space` names it;
+                    // anything else the module exports under the name is
+                    // the kind mismatch, named against the module.
+                    if extra.core.export(&import.name).is_some_and(|(kind, _)| kind != 2) {
+                        validate_import(
+                            program,
+                            "the program",
+                            import,
+                            &format!("extra module {}", import.module),
+                            &extra.core,
+                        )?;
+                        continue;
+                    }
+                }
                 validate_import(program, "the program", import, "the runtime helpers", runtime)?
             }
             name => {
@@ -365,6 +408,8 @@ struct Layout {
     /// a provider (the runtime helpers or a sibling), so the module shares
     /// that memory with everyone else instantiated against it.
     imported_memories: u32,
+    /// The number of memories the module DEFINES (its own address space).
+    defined_memories: u32,
     /// The memory indices an active data segment writes at instantiation.
     active_data: Vec<u32>,
     /// The module's code reads or writes a mutable global: the linear
@@ -407,6 +452,9 @@ impl Layout {
                             mutable_globals.insert(imported_globals + defined as u32);
                         }
                     }
+                }
+                Payload::MemorySection(reader) => {
+                    layout.defined_memories = reader.count();
                 }
                 Payload::DataSection(reader) => {
                     for data in reader {
@@ -525,6 +573,74 @@ fn check_order(extras: &[Extra<'_>]) -> Result<()> {
             return Err(format!(
                 "extra modules have a dependency cycle: {}",
                 remaining.iter().map(|extra| extra.name).collect::<Vec<_>>().join(", ")
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The module names the program imports a memory through, other than
+/// `libc` (the one argument the program instantiation always gets):
+/// dart:ffi's `ffi` in 3.14, or `env`, the runtime helpers' other alias.
+/// Each resolves to the runtime memory provider. In import order, without
+/// repeats.
+pub fn memory_providers(program: &CoreModule) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for import in program.imports() {
+        if matches!(import.kind, ImportKind::Memory(_))
+            && import.module != "libc"
+            && !names.contains(&import.module)
+        {
+            names.push(import.module.clone());
+        }
+    }
+    names
+}
+
+// --- the address-space contract ----------------------------------------------
+
+/// The program's pointers (dart:ffi `Pointer<T>` values: i32 addresses)
+/// are addresses in the memory its memory imports resolve to — the
+/// runtime helpers'. A C module is only usable behind those pointers if
+/// its own loads and stores hit the SAME memory: it must import it from
+/// the runtime helpers (`libc`/`env`), as `build.sh` builds the fixture
+/// (`-Wl,--import-memory`). A module that DEFINES a memory has its own
+/// address space: a pointer the runtime allocator returns is out of
+/// bounds or wrong inside it. The review's reproduction: the fixture
+/// rebuilt with a private memory packaged fine, reported the shared
+/// `ffi.memory`, and trapped out of bounds in `fix_count` — a packaging
+/// failure is what it must be.
+///
+/// A program that imports no memory passes no pointers into a module, so
+/// for it a self-contained module is fine (not the case for a dart2wasm
+/// program: it imports its own heap).
+fn check_address_space(program: &CoreModule, extras: &[Extra<'_>]) -> Result<()> {
+    let memories = program
+        .imports()
+        .iter()
+        .filter(|import| matches!(import.kind, ImportKind::Memory(_)))
+        .collect::<Vec<_>>();
+    let Some(pointer_memory) = memories
+        .iter()
+        .find(|import| !matches!(import.module.as_str(), "libc" | "env"))
+        .or_else(|| memories.first())
+    else {
+        return Ok(());
+    };
+    for extra in extras {
+        if extra.layout.defined_memories > 0 {
+            return Err(format!(
+                "extra module {} defines its own linear memory (memory {}), but the \
+                 program's pointers address the shared runtime memory (it imports \
+                 {}.{}, which the runtime helpers provide): the module's loads and \
+                 stores would hit a different address space, so a pointer the \
+                 runtime allocator returns is out of bounds or wrong inside it. \
+                 Build the module against the shared memory (import it: \
+                 -Wl,--import-memory, so it imports env.memory or libc.memory)",
+                extra.name,
+                extra.layout.imported_memories,
+                pointer_memory.module,
+                pointer_memory.name
             ));
         }
     }
@@ -781,17 +897,18 @@ fn patch_imports(
         if import.module == "libc" {
             continue;
         }
-        // dart:ffi's linear memory (`ffi.memory`, imported by the dart:ffi
-        // intrinsics for pointer loads/stores) is the shared memory: the
-        // same runtime-helpers memory the C module is instantiated with.
-        // The import keeps its name — the component model rejects two
+        // The program's pointer memory (dart:ffi's `ffi.memory`, imported
+        // by the dart:ffi intrinsics for pointer loads/stores — under
+        // whatever module name the SDK's FFI support uses) is the shared
+        // memory: the runtime helpers', the one every C module is
+        // instantiated with. `check_link` validated the import against
+        // it. The import keeps its name — the component model rejects two
         // imports of the same name, so it cannot be renamed to the
         // `libc.memory` the program already imports — and `assemble`
-        // passes the runtime helpers' instance under the `ffi` name too.
-        // Function imports from `ffi` fall through to the extra-module
-        // branch below (an asset-less `@Native` names that module).
-        if import.module == "ffi" && matches!(import.kind, ImportKind::Memory(_)) {
-            report.shared_memories.push("ffi.memory".to_owned());
+        // passes the runtime helpers' instance (merged with a module of
+        // that name, if one is linked) under this name too.
+        if matches!(import.kind, ImportKind::Memory(_)) {
+            report.shared_memories.push(format!("{}.{}", import.module, import.name));
             continue;
         }
         // A C module: the program imports `fixture.fix_count` and the
@@ -1408,19 +1525,9 @@ fn assemble(
     runtime_helpers: &[u8],
     program: Vec<u8>,
     extras: &[Extra<'_>],
+    memory_names: &[String],
     report: &mut Report,
 ) -> Result<Vec<u8>> {
-    // The `ffi` namespace: dart:ffi's memory import and, when a module is
-    // actually NAMED `ffi`, that module's functions. The program
-    // instantiation gets ONE argument per namespace (two arguments named
-    // `ffi` are rejected as duplicates), so `Linker::ffi_argument` merges
-    // the runtime helpers' memory with the module's function exports when
-    // both are needed. `patch_imports` left the memory import alone: the
-    // component model also rejects two imports with the same name, so it
-    // cannot simply be renamed to the `libc.memory` the program already
-    // imports.
-    let program_module_info = CoreModule::parse(&program)?;
-
     let mut linker = Linker::new(abi.clone());
     let (libc, program_module) = linker.stage_modules(runtime_helpers, program);
 
@@ -1483,35 +1590,33 @@ fn assemble(
         report.wired.push(import.import_name);
     }
     let component_instance = linker.core_inline_exports(inline);
-    let mut program_args = instances.clone();
-    // One `ffi` argument per namespace, after the extras are instantiated:
-    // the runtime helpers' memory, the module named `ffi`'s functions, or
-    // the merge of both — never two arguments with the same name.
-    program_args.retain(|(name, _)| name != "ffi");
-    let ffi_extra = match extras.iter().position(|extra| extra.name == "ffi") {
-        Some(index) => {
-            // Parsed once in `parse_extras`; the same module `check_link`
-            // validated.
-            let module = &extras[index].core;
-            let instance = instances
-                .iter()
-                .find(|(name, _)| name == "ffi")
-                .map(|(_, instance)| *instance)
-                .ok_or_else(|| "the module named ffi was not instantiated".to_owned())?;
-            Some((instance, module))
+    // The program's instantiation arguments, ONE per module name it
+    // imports through: `libc` (always passed, first), each extra module
+    // under its name, and — for every other name the program imports a
+    // MEMORY through (dart:ffi's `ffi` in 3.14) — the runtime memory
+    // provider: the runtime helpers' instance, merged with the extra
+    // module of that name when there is one (its functions; it cannot
+    // define a memory, `check_address_space` saw to it). The component
+    // model rejects two arguments with one name, so a name that is both
+    // an extra module's and a memory provider gets the merged instance
+    // only.
+    let mut program_args: Vec<(String, u32)> = Vec::new();
+    for (name, instance) in &instances {
+        if memory_names.contains(name) {
+            let extra = extras.iter().find(|extra| extra.name == *name).expect("instantiated extras are the parsed ones");
+            program_args.push(linker.memory_argument(libc, name, Some((*instance, &extra.core)))?);
+        } else {
+            program_args.push((name.clone(), *instance));
         }
-        None => None,
-    };
-    let ffi_argument = match &ffi_extra {
-        Some((instance, module)) => {
-            linker.ffi_argument(libc, &program_module_info, Some((*instance, module)))?
+    }
+    for name in memory_names {
+        if instances.iter().any(|(existing, _)| existing == name) {
+            continue;
         }
-        None => linker.ffi_argument(libc, &program_module_info, None)?,
-    };
-    if let Some(argument) = ffi_argument {
-        program_args.push(argument);
+        program_args.push(linker.memory_argument(libc, name, None)?);
     }
     linker.instantiate_program(program_module, libc, component_instance, &program_args);
+
     let exports = linker.abi().exports.clone();
     for export in &exports {
         let instance = linker.instantiate_exported_interface(export)?;

@@ -323,6 +323,12 @@ impl CoreModule {
         self.memories.get(index as usize).copied()
     }
 
+    /// The number of memories in the module's memory index space:
+    /// the imported ones (in import order) plus the ones it defines.
+    pub fn memory_count(&self) -> u32 {
+        self.memories.len() as u32
+    }
+
     /// The struct types with exactly three fields — a constant i32, a
     /// mutable i32 and a mutable externref — the embedder's
     /// `EmbedderStringImpl` shape (`_findExternRefWrapperType`).
