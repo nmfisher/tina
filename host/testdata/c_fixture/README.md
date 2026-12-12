@@ -12,27 +12,44 @@ A tiny C library with the two shapes the dart_notcurses bindings use
 ## Build
 
 ```sh
-./build.sh
+./build.sh          # WASM_CC=clang CC=cc by default
 ```
 
 Two outputs:
 
 - `build/native/libfixture.so` — the native reference, linked by
-  `dart/hook/build.dart` for `dart test`.
+  `dart/hook/build.dart` for `dart test` (the hook compiles its own
+  library; this one is the script's reference build).
 - `build/wasm32-unknown-unknown/release/fixture.wasm` — the wasm32 core
   module. Same target triple and directory layout as the runtime helpers
   the component builds link (`target/wasm32-unknown-unknown/release/`
   in the wasm.dart checkout).
 
-The wasm32 module is freestanding: no WASI, no libc, no `_start`. Its
+The wasm32 module is freestanding C — `-ffreestanding -nostdlib`, no
+WASI, no libc, no `_start`, and no stack (`-Wl,-z,stack-size=0`: the
+fixture runs on the caller's buffers and the runtime allocator). Its
 only imports are the runtime helpers' allocator and memory, which the
 componentizer wires to the `libc` instance:
 
 ```
-(import "env" "memory" (memory 2))
+(import "env" "memory" (memory 1))
 (import "env" "dart_realloc" (func ...))
 (import "env" "dart_free" (func ...))
 ```
+
+The link is pinned twice, and the script verifies the result:
+
+- `-ffreestanding` keeps the compiler from emitting libc calls — a hosted
+  build turns the byte-count loop into `strlen` at `-O2` on newer Clang,
+  which then has no provider (Wasmtime: `env` lacks `strlen`);
+- `-Wl,--allow-undefined-file=build/imports.allow` fails the link on any
+  undefined symbol beyond the two allocator imports instead of leaving
+  it for the componentizer;
+- the four ABI functions are exported explicitly (`--export=fix_*`), so
+  the export set is the ABI and nothing else;
+- a python check parses the module and requires the import set to be
+  exactly `env.memory`, `env.dart_realloc`, `env.dart_free` and all four
+  ABI functions to be exported — a mismatch fails the build.
 
 `fix_malloc` therefore allocates from the same linear memory the Dart
 module reads and writes, which is what makes a pointer returned by C
@@ -73,38 +90,112 @@ The test also pins `sizeof(fix_record) == 24` and the field offsets
 (count 0, ratio 8, ok 16) through the C ABI — the same offsets the wasm
 backend reads.
 
-## The wasm pipeline (step 3)
+## The wasm pipeline
 
-`dart/tool/wasm_test.sh` is the CI-able invocation. It runs the whole
-chain and checks the recorded values:
+`dart/tool/wasm_test.sh` is the single entry point. It builds the C
+module from current source, compiles the Dart app, packages, runs the
+component and checks the recorded values:
 
 ```sh
 # from the repository root, with the pinned Dart 3.14 SDK on PATH:
-(cd host/crates/tina_componentize && cargo build --release)
-(cd host && cargo build -p tina-wasm-host --bin tina-case-runner)
+cargo build --release --manifest-path host/crates/tina_componentize/Cargo.toml
+cargo build --manifest-path host/Cargo.toml --bin tina-case-runner
 host/testdata/c_fixture/dart/tool/wasm_test.sh
 ```
 
 The chain:
 
 1. `build.sh` compiles `fixture.c` to the wasm32 core module
-   (`build/wasm32-unknown-unknown/release/fixture.wasm`).
+   (`build/wasm32-unknown-unknown/release/fixture.wasm`). It runs on
+   every normal build — packaging consumes what the source says now, not
+   an artifact an earlier build left behind — and its failure stops the
+   script even when an old module exists. An explicitly supplied
+   `C_MODULE=<file>` overrides it (a prebuilt module); `SKIP_BUILD=1` in
+   `wasm_test.sh` is the explicit reuse of an already-packaged component.
 2. `dart/tool/build_wasm.sh` runs dart2wasm on `bin/fixture_app.dart`
    (the same flag set `wasm_tools`' compiler uses) and hands the core
    module to `tina-componentize` with `--module fixture=...`.
 3. `tina-componentize` (host/src/componentize, the packaging tool)
+   validates the whole link first — module names, every import on every
+   edge, the instantiation order, the shared-memory layout — then
    instantiates the C module against the runtime helpers' memory and
-   allocator, then instantiates the Dart program with `libc`, the
+   allocator, and instantiates the Dart program with `libc`, the
    `component` instance, and `fixture` — the Dart side's
    `@pragma('wasm:import', 'fixture.fix_count')` resolves to the C
-   module's export.
-4. `tina-case-runner` (Wasmtime) runs the component. The guest records
-   the values through the `wasmdart:tests` result collector and
-   `wasm_test.sh` compares them with the native reference.
+   module's export. An invalid link fails here, naming the cause, and
+   leaves no output component behind. The outputs are rebuilt atomically:
+   a previous component and report at the `--output`/`--report` paths
+   are removed before the link is attempted, so a failed rebuild to the
+   same paths leaves neither (the `stale-path` case, below).
+4. `tina-case-runner` (Wasmtime) runs the component, under a timeout
+   (`CASE_RUNNER_TIMEOUT`, default 300 s). The guest records the values
+   through the `wasmdart:tests` result collector and `wasm_test.sh`
+   compares them with the native reference. The case runner needs no
+   Tina config — its HOME is an empty directory for the run, so the
+   proof is the same on a clean CI machine and on a dev box with a
+   `~/.tina/config` (a config that is there is mounted; none is
+   required).
 
 Expected output ends with:
 
 ```text
 PASS: 8 recorded values match the native reference
 ```
+
+Overrides: `DART` (a full 3.14.x SDK), `WASM_CC` (default `clang`, must
+target wasm32), `TINA_COMPONENTIZE`, `CASE_RUNNER`, `RUNTIME_HELPERS`,
+`OUT` and `WORK`.
+
+## The packaging failure cases
+
+```sh
+host/testdata/c_fixture/dart/tool/link_failure_cases.sh
+host/testdata/c_fixture/dart/tool/sibling_order_test.sh
+```
+
+`link_failure_cases.sh` runs eleven invalid links through the public CLI
+and requires each to fail at the packaging boundary, name the offender
+and leave neither an output component nor a report behind: a missing
+export, an unresolved `env.strlen` (the missing second import from a
+valid provider), a duplicate module name, a reserved name (`libc`), a
+dependency cycle, a wrong signature, an incompatible memory type, a
+self-import, and the shared-memory collision (below) — the pair and a
+single unsafe module on its own. Every case is a rebuild to the same
+paths a previous run used: stale files sit at the output paths before
+the CLI runs and must be gone after it fails. The `stale-path` case is
+the explicit one — a REAL successful packaging first (a component and a
+success report), then the failing rebuild over them; both must be gone.
+
+`sibling_order_test.sh` is the positive counterpart: a stateless sibling
+and the stackless fixture, passed in REVERSE dependency order, package
+and execute correctly (the same eight values, `6 / divisor() = 3.0`).
+
+## The shared-memory layout
+
+The runtime helpers export one linear memory and the allocator; every C
+module is instantiated against them, so the modules share that memory.
+Nothing coordinates placement between independently linked modules, and
+the packaging step rejects the layouts that can collide — in any module
+that imports a memory:
+
+- **an active data segment** (static data written at a fixed offset at
+  instantiation). The review's reproduction: `base.c` keeps
+  `volatile int value = 2`, the fixture keeps `volatile int minimum = 3`
+  and divides by the sibling's value — both data segments landed on byte
+  1024, the second initializer overwrote the first, and the case runner
+  recorded `6 / 3 = 2.0` instead of `3.0`;
+- **a linear stack** (a mutable global the code reads or writes — the
+  stack-pointer convention).
+
+Both checks read the actual module structure (the data section, the
+globals, the code), so a stripped build is checked the same way; the
+`-z,stack-size=0` flag, a symbol name or a count of modules proves
+nothing. A module that defines its own memory is not shared and is not
+checked. The supported subset is the stackless, data-free module on the
+caller's buffers and the runtime allocator — the fixture as `build.sh`
+builds it. Several C sources that need to share data or call each other
+should be linked into ONE module with wasm-ld, which resolves the
+C-to-C layout; that module must still satisfy the contract. Coordinated
+placement (a relocating loader, or disjoint data/stack ranges reserved
+through the runtime allocator) is outside this contract.
 

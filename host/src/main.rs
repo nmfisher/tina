@@ -89,6 +89,9 @@ fn main() -> wasmtime::Result<std::process::ExitCode> {
                 embedded.to_vec(),
                 tina_wasm_host::runner::aot_bytes(ENGINE_PRECOMPILED),
                 flags,
+                // The engine session boots like native tina: it needs the
+                // user's config (the case runner's is optional).
+                tina_wasm_host::runner::ConfigRequirement::Required,
             )
             .await?;
             Ok(std::process::ExitCode::SUCCESS)

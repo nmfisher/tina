@@ -15,9 +15,13 @@
 #   double 0 fix_fill(0).ratio
 #   bool false fix_fill(0).ok
 #
-# Env: DART, WASM_DART, TINA_COMPONENTIZE, RUNTIME_HELPERS, OUT,
+# Env: DART, WASM_CC, TINA_COMPONENTIZE, RUNTIME_HELPERS, OUT,
 #      CASE_RUNNER (default: <host>/target/debug/tina-case-runner),
-#      SKIP_BUILD=1 to reuse an existing component.
+#      CASE_RUNNER_TIMEOUT (seconds, default 300; `timeout` when present),
+#      SKIP_BUILD=1 to reuse an existing, already-packaged component —
+#      explicit reuse of a finished build, never a fallback for a failed
+#      one (build_wasm.sh builds the C module from current source first
+#      and its failure stops this script).
 set -eu
 cd "$(dirname "$0")/.."
 package=$PWD
@@ -29,6 +33,7 @@ if [ "${SKIP_BUILD:-0}" != 1 ]; then
 fi
 
 CASE_RUNNER=${CASE_RUNNER:-$host_dir/target/debug/tina-case-runner}
+CASE_RUNNER_TIMEOUT=${CASE_RUNNER_TIMEOUT:-300}
 OUT=${OUT:-$fixture_dir/build/app.component.wasm}
 WORK=${WORK:-$fixture_dir/build/wasm}
 
@@ -36,7 +41,20 @@ WORK=${WORK:-$fixture_dir/build/wasm}
 [ -f "$OUT" ] || { echo "component not found: $OUT" >&2; exit 1; }
 
 mkdir -p "$WORK"
-"$CASE_RUNNER" "$OUT" > "$WORK/case-output.jsonl"
+# The case runner needs no Tina config (it must run on a clean CI
+# machine). The proof is made explicit here: the runner's HOME is an
+# empty directory, so on a dev box WITH ~/.tina/config the run is the
+# clean machine's — no config found, none needed. A wedged guest must
+# fail the run, not hang CI. `timeout` is not on every macOS, so it is
+# used when present and the CI job carries its own step timeout.
+empty_home=$WORK/empty-home
+rm -rf "$empty_home"
+mkdir -p "$empty_home"
+if command -v timeout >/dev/null 2>&1; then
+  HOME=$empty_home timeout "$CASE_RUNNER_TIMEOUT" "$CASE_RUNNER" "$OUT" > "$WORK/case-output.jsonl"
+else
+  HOME=$empty_home "$CASE_RUNNER" "$OUT" > "$WORK/case-output.jsonl"
+fi
 cat "$WORK/case-output.jsonl"
 
 python3 - "$WORK/case-output.jsonl" <<'PY'

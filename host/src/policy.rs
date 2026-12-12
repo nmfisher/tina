@@ -503,15 +503,26 @@ impl CapabilityPolicy {
     /// matches the pre-merger behavior: command policy rides the
     /// guest-carried profile, domains are unrestricted.
     pub fn from_default_discovery(workspace: &Path, config_dir: &Path) -> Self {
+        let mut policy = Self::from_workspace(workspace);
+        policy.read_dirs.push(DirEntry {
+            path: config_dir.to_path_buf(),
+            guest: Some("/tina-config".to_string()),
+            origin: "default:config".to_string(),
+        });
+        policy
+    }
+
+    /// Default discovery without a config: the current directory is the
+    /// read-write workspace and nothing else is preopened — no
+    /// `/tina-config` mount. The case runner's session on a machine that
+    /// has no `~/.tina/config`: a guest that looks for the config finds
+    /// it absent, exactly as native tina would on that machine.
+    pub fn from_workspace(workspace: &Path) -> Self {
         CapabilityPolicy {
             source: PolicySource::Legacy,
             mode: "default".to_string(),
             workspace: workspace.display().to_string(),
-            read_dirs: vec![DirEntry {
-                path: config_dir.to_path_buf(),
-                guest: Some("/tina-config".to_string()),
-                origin: "default:config".to_string(),
-            }],
+            read_dirs: Vec::new(),
             write_dirs: vec![DirEntry {
                 path: workspace.to_path_buf(),
                 guest: Some(".".to_string()),
@@ -1797,6 +1808,25 @@ mod default_discovery_tests {
 
         std::fs::remove_dir_all(&ws).ok();
         std::fs::remove_dir_all(&cfg).ok();
+    }
+
+    #[test]
+    fn discovery_without_a_config_opens_the_workspace_only() {
+        // The case runner on a machine with no ~/.tina/config: no
+        // /tina-config mount, and the workspace as in every default run.
+        let ws = std::env::temp_dir().join(format!("tina-discover-ws-only-{}", std::process::id()));
+        std::fs::create_dir_all(&ws).unwrap();
+
+        let policy = CapabilityPolicy::from_workspace(&ws);
+        assert_eq!(policy.source, PolicySource::Legacy);
+        assert_eq!(policy.mode, "default");
+        let preopens = policy.preopens();
+        assert_eq!(preopens.len(), 1);
+        assert_eq!(preopens[0].guest, ".");
+        assert_eq!(preopens[0].access, DirAccess::Write);
+        assert_eq!(preopens[0].origin, "default:workspace");
+
+        std::fs::remove_dir_all(&ws).ok();
     }
 
     #[test]

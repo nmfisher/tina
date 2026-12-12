@@ -14,6 +14,9 @@
 #
 # Env:
 #   DART                 Dart 3.14.x executable (default: dart on PATH)
+#   WASM_CC              wasm32 C compiler + linker (default: clang)
+#   C_MODULE             an explicit prebuilt C module; when set, the C
+#                        build is skipped and this file is packaged as-is
 #   WASM_DART            wasm.dart checkout (for witgen; optional)
 #   TINA_COMPONENTIZE    the packaging tool binary
 #   RUNTIME_HELPERS      runtime_helpers.wasm
@@ -44,11 +47,23 @@ COMPONENTIZE=${TINA_COMPONENTIZE:-$host_dir/crates/tina_componentize/target/rele
 RUNTIME_HELPERS=${RUNTIME_HELPERS:-$host_dir/toolchain/assets/runtime_helpers.wasm}
 OUT=${OUT:-$fixture_dir/build/app.component.wasm}
 WORK=${WORK:-$fixture_dir/build/wasm}
-C_MODULE=${C_MODULE:-$fixture_dir/build/wasm32-unknown-unknown/release/fixture.wasm}
+C_MODULE=${C_MODULE:-}
 
 [ -x "$COMPONENTIZE" ] || { echo "packaging tool not found: $COMPONENTIZE (cargo build --release -p tina-componentize)" >&2; exit 1; }
 [ -f "$RUNTIME_HELPERS" ] || { echo "runtime_helpers.wasm not found: $RUNTIME_HELPERS" >&2; exit 1; }
-[ -f "$C_MODULE" ] || { echo "C module not found: $C_MODULE (run ../build.sh)" >&2; exit 1; }
+
+# 0. The C module. On a normal build it is compiled from the current
+#    `fixture.c` first: packaging must consume what the source says now,
+#    not an artifact an earlier build left behind. A build failure is
+#    fatal even when an old module exists (`set -e` stops here), so a
+#    failed rebuild never packages the old artifact. An explicitly
+#    supplied C_MODULE is an override (a prebuilt module) and skips the
+#    build.
+if [ -z "$C_MODULE" ]; then
+  "$fixture_dir/build.sh"
+  C_MODULE=$fixture_dir/build/wasm32-unknown-unknown/release/fixture.wasm
+fi
+[ -f "$C_MODULE" ] || { echo "C module not found: $C_MODULE" >&2; exit 1; }
 
 mkdir -p "$WORK"
 
