@@ -283,14 +283,64 @@ apply_patch() {
 }
 apply_patch "$EMBEDDER/patches/dart-sdk-$SDK_VERSION-fpic.patch"
 apply_patch "$EMBEDDER/patches/dart-sdk-$SDK_VERSION-dart2wasm-ffi.patch"
-# Nothing else may differ from the tag.
-OTHER="$(git -C "$SDK" status --short --untracked-files=no |
-  grep -v -e 'build/config/compiler/BUILD.gn' -e 'pkg/dart2wasm/lib/' || true)"
+# Nothing else may differ from the tag, and the check is exact: the two
+# patches modify existing files only, so any staged, added, deleted or
+# renamed path is drift already ...
+OTHER="$(git -C "$SDK" status --porcelain --untracked-files=no | grep -v '^ M ' || true)"
 [ -z "$OTHER" ] || {
-  echo "refusing: $SDK has tracked modifications beyond the two SDK patches:" >&2
+  echo "refusing: $SDK has tracked changes beyond the two SDK patches (staged, added, deleted or renamed):" >&2
   echo "$OTHER" >&2
   exit 1
 }
+# ... and the working tree's tracked files must equal a pristine export of
+# the tag with both patches applied, compared file by file (content and
+# executable bit). A directory-wide exclusion used to let ANY unrelated
+# edit under pkg/dart2wasm/lib/ through; this fails naming the file.
+PRISTINE="$(mktemp -d "$SDK_ROOT/pristine.XXXXXX")"
+trap 'rm -rf "$PRISTINE"' EXIT
+git -C "$SDK" archive HEAD | tar -x -C "$PRISTINE"
+git -C "$PRISTINE" apply --whitespace=nowarn "$EMBEDDER/patches/dart-sdk-$SDK_VERSION-fpic.patch"
+git -C "$PRISTINE" apply --whitespace=nowarn "$EMBEDDER/patches/dart-sdk-$SDK_VERSION-dart2wasm-ffi.patch"
+python3 - "$PRISTINE" "$SDK" <<'PY'
+import hashlib
+import os
+import sys
+
+pristine, sdk = sys.argv[1], sys.argv[2]
+
+
+def digest(path):
+    value = hashlib.sha256()
+    with open(path, "rb") as source:
+        for chunk in iter(lambda: source.read(1 << 20), b""):
+            value.update(chunk)
+    return value.hexdigest()
+
+
+drift = []
+for root, dirs, files in os.walk(pristine):
+    dirs[:] = [entry for entry in dirs if entry != ".git"]
+    for name in files:
+        path = os.path.join(root, name)
+        relative = os.path.relpath(path, pristine)
+        built = os.path.join(sdk, relative)
+        if os.path.islink(path):
+            if not os.path.islink(built) or os.readlink(path) != os.readlink(built):
+                drift.append(f"{relative}: symlink differs")
+            continue
+        if not os.path.exists(built):
+            drift.append(f"{relative}: missing from the checkout")
+        elif digest(path) != digest(built):
+            drift.append(f"{relative}: differs from the tag plus the two patches")
+        elif (os.stat(path).st_mode & 0o111) != (os.stat(built).st_mode & 0o111):
+            drift.append(f"{relative}: executable bit differs")
+if drift:
+    raise SystemExit(
+        "the checkout differs from the pinned tag beyond the two SDK patches:\n  "
+        + "\n  ".join(drift)
+    )
+print("=== the checkout is the tag plus the two patches, file for file")
+PY
 
 # --- configure + build --------------------------------------------------------
 GN_MODE=release
