@@ -53,14 +53,16 @@ The first launch without config opens settings. Choose a provider and model,
 supply credentials in settings or the provider's environment variable, then
 close settings and launch Tina. Setup starts on **Default model** in Global scope.
 
-Open `/settings` and type a setting, plugin, provider or model name to search.
-Use ←/→ to switch categories and ↑/↓ to move between rows. Enter edits or
-confirms a value. Space toggles a switch. Escape cancels the current edit,
-then clears a search, then closes settings. Confirmed changes stay in place.
+Type `/settings limits` to open a category or `/settings thinking` to search.
+Press Tab at the prompt for suggestions. Inside `/settings`, type to search
+settings, plugins, providers and models. Use ←/→ to switch categories and
+↑/↓ or the wheel to move between rows. Enter edits a value. Space toggles a
+switch. Escape backs out of an editor or clears a search.
 
-Tab cycles through the selected setting’s supported scopes. Ctrl-R removes
-the override at that scope. Press `?` to see the description, inherited values
-and when the change takes effect. Small terminals show one category at a time.
+Tab cycles through the scopes supported by the selected setting. On wide
+screens the side pane shows the active value and where it comes from.
+Press `?` for details or open `/settings modified` to review explicit
+overrides by scope. Ctrl-R removes just the selected override.
 
 ## Configuration and plugins
 
@@ -95,11 +97,11 @@ UI plugins can register settings sections and other console contributions;
 see [UI contribution interfaces and lifecycle](docs/ui-contributions.md).
 See [scoped settings](docs/engine2-settings.md) for the plugin API and scope rules.
 
-In **Providers**, select a provider to edit its credentials and models.
-Enter adds a new model ID to the draft. Ctrl-S applies the draft. Escape
-cancels an unfinished entry, clears a filter or discards the draft.
-Adding a model leaves your current model selected. In **Models → Model profiles**,
-use Ctrl-S to save changes or Escape to discard them.
+In `/settings providers`, choose a provider and press Enter on **API key** or
+**Auth token** to replace the credential. **Test connection** checks HTTP
+reachability without sending credentials. In **Model profiles**, press C to
+duplicate the selected profile. Save a provider, profile or generation draft
+with Ctrl-S or F2. Escape asks before discarding unsaved changes.
 
 **Model profiles** bundle three legs — main (conversation), subagent
 (`launch_subagent` children) and approver (the permission classifier and
@@ -182,6 +184,8 @@ conversation panels from inside a running TUI was removed with `/spawn`:
 start a new conversation by launching tina again (or `--resume`/
 `--continue` to reopen a saved one).
 
+- `/panels` shows each panel’s visibility and whether it is idle, running or
+  awaiting approval. Enter restores the selected panel.
 - Ctrl+G or Ctrl+W enters panel navigation: arrows/Tab select, Enter focuses,
   Escape cancels navigation.
 - Ctrl+O toggles the selected panel between full width and the split layout.
@@ -197,6 +201,8 @@ an explicit enabled-plugin list, add it and restart. Saved conversations can
 be resumed individually; the arrangement of open panels is not persisted.
 After shutdown, Tina prints a command to resume the saved main session,
 including any custom config and store paths. Empty sessions have no resume hint.
+In the `--resume` picker, type to search by title, summary, model, session ID
+or local save time. Press Enter to resume or Escape to clear the search.
 Resuming paints a recent page first. Page Up or scrolling upward loads older
 pages on demand, within the terminal's retained scrollback limit. The engine
 restores the full session for model context and session state.

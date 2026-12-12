@@ -107,7 +107,7 @@ void main() {
           listenViews: (loaded, unloading) => () {},
           listenTheme: (_) => () {},
           settingsFor: (_) => SessionSettingsView(
-              open: () async => '', repaint: () {}, close: () {}),
+              open: (_) async => '', repaint: () {}, close: () {}),
         ));
     final io = _Io();
     final screen = Screen(

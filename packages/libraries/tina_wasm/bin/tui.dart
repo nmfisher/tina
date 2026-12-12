@@ -205,6 +205,7 @@ final class _TuiRun implements wasi_cli.Run {
         osSandbox: false,
         approvalChannel: 'tina/approvals-stream',
         registry: wasmEngineRegistry(
+          interactive: true,
           componentRuntime: WitComponentRuntime(_imports!.componentRuntimeRuntime),
           pluginRegistryPort: WitPluginRegistryPort(
             _imports!.pluginAdminRegistry,
@@ -226,6 +227,7 @@ final class _TuiRun implements wasi_cli.Run {
           'tina/approvals-stream',
           'tina/session-controls',
           'tina/chat-tui',
+          'tina/panels-tui',
           // The ported catalog set: guard, markers, browser, tasks and
           // the working-context pair (the file mirror stays native).
           'tina/grok-guard',

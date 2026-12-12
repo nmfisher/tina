@@ -45,6 +45,7 @@ final class _SettingsBrowser {
     'Permissions',
     'Plugins',
     'MCP servers',
+    'Modified',
   ];
   late List<String> categories;
   late Map<String, PluginSettingInfo> plugins;
@@ -53,6 +54,11 @@ final class _SettingsBrowser {
   final Map<String, String> selections = {};
   String category = 'Models', query = '';
   String? configuring;
+  final _list = DialogList();
+  final _scopeRows = <int, SettingScope>{};
+  int _sideWidth = 0, _paneStart = 0;
+  bool get _modified =>
+      category == 'Modified' && query.isEmpty && configuring == null;
   int selected = 0;
   bool moved = false;
   _SettingRow? get current => rows.isEmpty ? null : rows[selected];
@@ -244,8 +250,9 @@ final class _SettingsBrowser {
     final id = current?.id;
     plugins = management.plugins;
     catalog = _entries().toList();
-    categories =
-        _categories.where((c) => catalog.any((r) => r.category == c)).toList();
+    categories = _categories
+        .where((c) => c == 'Modified' || catalog.any((r) => r.category == c))
+        .toList();
     if (!categories.contains(category)) category = categories.first;
     if (configuring != null && !_hasSettings(configuring!)) configuring = null;
     _filter(keep: id);
@@ -257,6 +264,24 @@ final class _SettingsBrowser {
     final term = query.toLowerCase().replaceAll('_', ' ').trim();
     if (configuring != null) {
       rows = catalog.where((r) => r.owner == configuring && !r.plugin).toList();
+    } else if (_modified) {
+      rows = [
+        for (final scope in SettingScope.values)
+          for (final row in catalog)
+            if (row.field case final field?
+                when row.scopes.contains(scope) &&
+                    state.hasOverride(field, scope))
+              _SettingRow('Modified', scope.name.toUpperCase(),
+                  '${scope.name}/${row.id}', row.label,
+                  field: field,
+                  open: row.open,
+                  owner: row.owner,
+                  plugin: row.plugin,
+                  toggle: row.toggle,
+                  description: row.description,
+                  scopes: {scope}),
+      ];
+      keep ??= selections[category];
     } else if (query.isEmpty) {
       // Keep one entry per plugin. Enter on its switch reveals the owned
       // fields. A section without an enable switch stays directly accessible.
@@ -311,13 +336,13 @@ final class _SettingsBrowser {
     final draft =
         management.openDraft(panel._scope, providerCatalog: !defaultModel);
     try {
-      final accepted = defaultModel
-          ? await panel._defaultModel(draft, management.providers)
-          : await panel._providers(draft, management.providers,
-              provider: provider, model: model);
-      if (accepted && draft.hasChanges) {
+      if (!defaultModel) {
+        await panel._providers(draft, management.providers,
+            provider: provider, model: model);
+      } else if (await panel._defaultModel(draft, management.providers) &&
+          draft.hasChanges) {
         management.saveDraft(draft);
-        panel._savedSection = true;
+        panel._saved();
       }
     } finally {
       management.closeDraft(draft);
@@ -372,7 +397,7 @@ final class _SettingsBrowser {
                   if (field != null && state.hasOverride(field, target)) {
                     management.settings.update(target,
                         expectedRevision: state.revision, remove: {field.id});
-                    panel._savedSection = true;
+                    panel._saved();
                   }
                 } else if (row.open != null) {
                   await row.open!();
@@ -403,8 +428,19 @@ final class _SettingsBrowser {
     return rows.length == 1 || row.label.toLowerCase() == term;
   }
 
-  Future<bool> run() async {
+  Future<bool> run(String initialQuery) async {
     _reload();
+    final term = initialQuery.trim().toLowerCase();
+    if (term.isNotEmpty) {
+      final match =
+          categories.where((c) => c.toLowerCase() == term).firstOrNull;
+      if (match == null) {
+        query = initialQuery.trim();
+      } else {
+        category = match;
+      }
+      _filter();
+    }
     while (!panel._cancelled) {
       panel._paint = paint;
       paint();
@@ -414,12 +450,36 @@ final class _SettingsBrowser {
         continue;
       }
       final row = current;
+      panel._notice = null;
       switch (event) {
+        case MouseEvent(action: MouseAction.press):
+          final bounds = panel._frame;
+          if (!bounds.containsCell(event.row, event.col)) continue;
+          final x = event.col - bounds.col - 2;
+          final y = event.row - bounds.row;
+          if (_scopeRows[y] case final scope? when x >= _paneStart) {
+            panel._scope = scope;
+          } else if (x >= 0 && x < _sideWidth) {
+            final index = y - 2;
+            if (index >= 0 && index < categories.length) {
+              category = categories[index];
+              _filter();
+            }
+          } else if (x >= _sideWidth && x < _paneStart) {
+            final index = _list.hit(event);
+            if (index != null) {
+              final activate = index == selected;
+              _move(index - selected);
+              if (activate) await _activate(current!);
+            }
+          }
         case ControlKey(code: ControlCode.ctrlC):
           return panel._savedSection;
         case EscapeKey():
           if (configuring != null) {
-            final id = '$configuring/enabled';
+            final id = category == 'Modified' && query.isEmpty
+                ? selections[category]
+                : '$configuring/enabled';
             configuring = null;
             _filter(keep: id);
           } else if (query.isNotEmpty) {
@@ -435,16 +495,10 @@ final class _SettingsBrowser {
           category = categories[
               (categories.indexOf(category) + delta) % categories.length];
           _filter();
-        case ArrowKey(:final direction):
-          _move(switch (direction) {
-            ArrowDirection.up => -1,
-            ArrowDirection.down => 1,
-            ArrowDirection.pageUp => -_room,
-            ArrowDirection.pageDown => _room,
-            _ => 0,
-          });
-        case ScrollEvent(:final up):
-          _move(up ? -1 : 1);
+        case ArrowKey():
+        case ScrollEvent():
+          _move((_list.move(event, selected, rows.length) ?? selected) -
+              selected);
         case ControlKey(code: ControlCode.tab):
           if (row != null && row.scopes.length > 1) {
             final allowed =
@@ -549,15 +603,18 @@ final class _SettingsBrowser {
   String _value(_SettingRow row) {
     final field = row.field;
     if (field == null) return row.value;
-    final value = state.read(field, scope: _target(row)).value;
+    final resolved = state.read(field, scope: _target(row));
+    return _formatted(row, resolved.value, isDefault: resolved.source == null);
+  }
+
+  String _formatted(_SettingRow row, Object? value, {bool isDefault = false}) {
+    final field = row.field!;
     if (row.plugin && plugins[row.owner]?.required == true && value == true)
       return 'Required';
     if (field.configPath.firstOrNull == 'limits' &&
         value == 0 &&
         field.id.endsWith('_tokens')) return 'Unlimited';
-    if (field.id.endsWith('/max_output') &&
-        state.read(field, scope: _target(row)).source == null)
-      return 'Automatic';
+    if (field.id.endsWith('/max_output') && isDefault) return 'Automatic';
     if (value == '' && !field.secret) {
       return field.id.endsWith('_model') ? 'Follow profile' : 'Default';
     }
@@ -569,9 +626,13 @@ final class _SettingsBrowser {
     if (field == null) return row.scopes.isEmpty ? row.group : 'Global only';
     final target = _target(row);
     final resolved = state.read(field, scope: target);
-    final source = resolved.source == target
-        ? 'Set here'
-        : 'Inherited from ${resolved.sourceLabel}';
+    final active = state.read(field);
+    final masked = active.source != null && active.source!.index < target.index;
+    final source = masked
+        ? 'Overridden by ${active.sourceLabel} · Active ${_formatted(row, active.value)}'
+        : resolved.source == target
+            ? 'Set here'
+            : 'Inherited from ${resolved.sourceLabel}';
     final when = row.plugin ? plugins[row.owner]?.status : null;
     return [
       source,
@@ -591,8 +652,13 @@ final class _SettingsBrowser {
         room >= categories.length &&
         query.isEmpty &&
         configuring == null;
-    final col = sidebar ? 19 : 0;
-    final right = width - col;
+    final col = _sideWidth = sidebar ? 19 : 0;
+    final showScopes =
+        field != null && width >= 92 && room >= 7 && !panel.configure;
+    _scopeRows.clear();
+    _paneStart = width - (showScopes ? 33 : 0);
+    final right = _paneStart - col;
+    _list.begin(panel._frame, room);
     final labelWidth = ((right - 2) * .55).floor().clamp(1, 43);
     final valueWidth =
         (right - labelWidth - 3).clamp(1, SettingsPanel._menuWidth);
@@ -611,7 +677,7 @@ final class _SettingsBrowser {
       if (i == selected) position = records.length;
       records.add((header: null, index: i));
     }
-    final first = (position - room + 1).clamp(0, records.length);
+    final first = _list.first(position, records.length);
     final body = <String>[];
     (int, int)? cursor;
     for (var i = 0; i < room; i++) {
@@ -623,7 +689,12 @@ final class _SettingsBrowser {
         prefix = '${active ? focus(tab) : tab} │ ';
       }
       if (i + first >= records.length) {
-        body.add(prefix + (i == 0 ? 'No matches · Esc clears search' : ''));
+        body.add(prefix +
+            (i == 0
+                ? (_modified
+                    ? 'No overrides set'
+                    : 'No matches · Esc clears search')
+                : ''));
         continue;
       }
       final record = records[i + first];
@@ -631,6 +702,7 @@ final class _SettingsBrowser {
         body.add(prefix + focus(clipDialogText(record.header!, right)));
         continue;
       }
+      _list.mark(i + (panel._frame.height >= 6 ? 2 : 1), record.index);
       final item = rows[record.index];
       final active = record.index == selected;
       var value = _value(item);
@@ -651,9 +723,39 @@ final class _SettingsBrowser {
           '${active ? "›" : " "} $label ${clipDialogText(value, valueWidth)}';
       body.add(prefix + (active ? focus(line) : line));
     }
+    if (showScopes) {
+      final active = state.read(field);
+      final target = _target(row!);
+      final details = <String>[focus('Effective value')];
+      final current = panel.effectiveModelValue?.call(field.id) ??
+          _formatted(row, active.value, isDefault: active.source == null);
+      details.add(clipDialogText(current, 30));
+      details.add('');
+      for (final scope in SettingScope.values.where(field.scopes.contains)) {
+        if (row.scopes.contains(scope)) _scopeRows[details.length + 2] = scope;
+        final value = state.hasOverride(field, scope)
+            ? _formatted(row, state.override(field, scope))
+            : 'Inherit';
+        final line =
+            '${active.source == scope ? '●' : ' '} ${scope.name.padRight(10)} ${clipDialogText(value, 17)}';
+        details.add(scope == target ? focus(line) : line);
+      }
+      details.add(
+          '${active.source == null ? '●' : ' '} default    ${clipDialogText(_formatted(row, field.defaultValue, isDefault: true), 17)}');
+      details.add('');
+      details.add('● Active · Editing ${target.name}');
+      for (var i = 0; i < room; i++) {
+        final padding =
+            (_paneStart - visibleWidth(body[i])).clamp(0, _paneStart);
+        body[i] =
+            "${body[i]}${' ' * padding} │ ${i < details.length ? details[i] : ''}";
+      }
+    }
     final scope = row == null || row.scopes.isEmpty
         ? ''
-        : panel._scopeLabel(row.scopes, _target(row));
+        : width < 46 && row.scopes.length > 1
+            ? 'Edit in [${_target(row).name}] · Tab scope'
+            : panel._scopeLabel(row.scopes, _target(row));
     final search = configuring != null
         ? _name(configuring!)
         : query.isEmpty
@@ -662,7 +764,7 @@ final class _SettingsBrowser {
     final info = row == null ? '' : _detail(row);
     final description = row == null
         ? ''
-        : state.applicationErrors[row.id] ??
+        : state.applicationErrors[row.field?.id ?? row.id] ??
             (row.plugin && plugins[row.owner]?.required == true
                 ? plugins[row.owner]!.blockingReasons.join(' · ')
                 : row.description);
@@ -701,6 +803,8 @@ final class _SettingsBrowser {
             : query.isEmpty
                 ? scope
                 : '${_cell(search, (width - visibleWidth(_target(row!).name) - 3).clamp(1, width))} [${_target(row).name}]';
+    if (rows.length > 1) title += ' · ${_list.position(selected, rows.length)}';
+    if (panel._notice != null) title = '${panel._notice} · $title';
     if (panel._frame.height < 6) {
       final scopeName = scope.isEmpty ? '' : ' [${_target(row!).name}]';
       final context = query.isNotEmpty ? 'Find: $query' : category;

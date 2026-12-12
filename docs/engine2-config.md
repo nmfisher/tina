@@ -9,8 +9,8 @@ Drag with the left mouse button in a conversation to select text. Hold the
 pointer at or beyond the top or bottom edge to scroll and extend the selection
 across pages. Release to copy to the system clipboard; the status bar confirms
 the copy. Esc cancels without copying. Selection uses a snapshot of the retained
-conversation rows, so streaming output cannot change the copied text. Dialogs
-temporarily restore the terminal's native text selection. On macOS the clipboard
+conversation rows, so streaming output cannot change the copied text. Settings and
+the resume picker support clicking and scrolling through their lists. On macOS the clipboard
 uses `pbcopy`; Linux needs `wl-copy` or `xclip`. Resize cancels an active drag.
 
 The CLI application owns one configuration reader for interactive and headless runs. Global TOML lives at
@@ -22,15 +22,14 @@ and rejects externally changed files. Generation settings has two controls: **Ou
 and **Thinking** (choices for the selected model). GLM-5.3 offers Automatic,
 Low, High and Max; it cannot turn thinking off. Use arrows to select,
 type an output limit, Ctrl-U to restore Automatic output, and left/right to
-choose thinking. **Enter saves this section; Esc cancels its edits.** No second
-Save action is needed. Choices apply to the displayed provider, including
-after restart/resume; unrelated settings drafts are not saved with them.
+choose thinking. **Ctrl-S or F2 saves the generation draft.** When you
+open generation from a provider’s advanced settings, Enter adds the changes
+to that provider draft. Save the provider to apply them together.
 Automatic output uses model metadata, then the global fallback. An explicit
 number takes precedence. Automatic thinking uses provider defaults; choosing
 a thinking level replaces the old budget/effort combination automatically.
 Existing custom thinking budgets remain visible and can be replaced using the
-same control. Other editors also save confirmed changes immediately; Escape
-discards the current editor and returns to its parent.
+same control. Escape asks before discarding unsaved changes.
 `/settings` can open while a model request or tool is running. Saved generation
 settings apply to the next model request; the current request continues with its
 original values. Theme changes apply immediately. The hardware text cursor follows
@@ -230,9 +229,12 @@ A config without a `[profiles]` table synthesizes a `default` profile from
 the `[default] provider`/`model` lines — legacy configs behave identically
 and nothing nags. Per-leg validation runs at load; failures name the
 profile and the leg. Settings → Models → **Model profiles**
-edits the table and the active profile. Press Ctrl-S to save or Escape to
-discard the draft. The main, subagent and approver rows under **Conversation**
-edit the individual overrides.
+edits the table and the active profile. Use ↑/↓ to pick a profile and ←/→
+to choose a field. Enter edits the field, C duplicates the profile and S
+selects it as active. Tab switches between the table and details on wide
+screens. Narrow screens show details directly. A `!` flags a model that is
+unlisted or disabled. Save with Ctrl-S or F2. The main, subagent and approver
+rows under **Conversation** edit individual overrides.
 
 ## Web search
 

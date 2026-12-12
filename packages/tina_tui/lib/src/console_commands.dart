@@ -3,14 +3,14 @@ import 'package:tina_host/tina_host.dart';
 
 /// Application commands that open a UI are handled by the submitting view.
 Future<void>? offerSettingsCommand(
-    SessionConnection session, String line, Future<void> Function()? open,
+    SessionConnection session, String line, Future<void> Function(String)? open,
     {bool whileRunning = false}) {
   final decision = session.commandFor(line);
   if (decision == null ||
       decision.command.name != 'settings' ||
       open == null ||
       (whileRunning && !decision.command.allowWhileRunning)) return null;
-  return open();
+  return open(decision.argument.trim());
 }
 
 /// Offer a published command to the submitting attachment's presentation.

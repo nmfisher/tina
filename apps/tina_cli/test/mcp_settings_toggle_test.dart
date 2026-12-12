@@ -77,10 +77,9 @@ void main() {
     }
 
     await waitFor(() => editor.isEditing);
-    io.feedBytes('/settings\r'.codeUnits);
+    io.feedBytes('/settings mcp servers\r'.codeUnits);
     await waitFor(() => editor.isReadingKey);
-    // MCP is now a top-level category (no Permissions detour).
-    editor.inject(ArrowKey(ArrowDirection.left));
+    // Open the category directly, regardless of its position.
     await waitFor(() => visible().contains('Add local server (name)'));
     // The compact row shows the label left, the toggle value right.
     expect(visible(), contains(RegExp(r'blender\s+On')),

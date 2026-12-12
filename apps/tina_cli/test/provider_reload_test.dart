@@ -27,6 +27,14 @@ void main() {
     directory = Directory.systemTemp.createTempSync('tina-provider-reload-');
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     server.listen((request) async {
+      if (request.method == 'GET') {
+        requests.add((path: request.uri.path,
+            authorization: request.headers.value('authorization'),
+            body: {'key': request.headers.value('x-api-key')}));
+        request.response.statusCode = 401;
+        await request.response.close();
+        return;
+      }
       requests.add((
         path: request.uri.path,
         authorization: request.headers.value('authorization'),
@@ -110,6 +118,21 @@ enabled = ["tina/providers", "tina/session-controls"]
   Future<List<String>> completions(SessionAssembly app) async =>
       await app.commands['model']!.complete!('');
 
+  test('Test connection uses the draft URL without saving or sending a key', () async {
+    final before = config.readAsStringSync();
+    expect(await settings([
+      CharInput('Providers and models'), enter, right,
+      down, enter, PasteInput('secret-draft'), enter,
+      down, enter, EditingKey(EditingAction.killToStart),
+      PasteInput('http://127.0.0.1:${server.port}/probe'), enter, down, enter,
+      escape, escape, down, enter, escape, escape,
+    ]), isFalse);
+    expect(requests.single.path, '/probe/');
+    expect(requests.single.authorization, isNull);
+    expect(requests.single.body['key'], isNull);
+    expect(config.readAsStringSync(), before);
+  });
+
   test(
       'saving a new provider updates picker, completion, open panels and requests',
       () async {
@@ -125,11 +148,11 @@ enabled = ["tina/providers", "tina/session-controls"]
           CharInput('Providers and models'), enter,
           down, enter, // Add provider
           PasteInput('custom'), enter,
-          down, PasteInput('new-fixture-key'), // API key
-          down, PasteInput('http://127.0.0.1:${server.port}/custom/v1'), // URL
+          down, enter, PasteInput('new-fixture-key'), enter, // API key
+          down, enter, PasteInput('http://127.0.0.1:${server.port}/custom/v1'), enter, // URL
           down, down, enter, // Add model
           PasteInput('org/new-model|Live custom model'), enter,
-          enter, // Apply tree draft
+          ControlKey(ControlCode.ctrlS), // Apply provider draft
           escape, escape,
         ]),
         true);
@@ -218,7 +241,7 @@ enabled = ["tina/providers", "tina/session-controls"]
           CharInput(' '), // Enable Hidden
           down, enter, // Add model
           PasteInput('another|Another model'), enter,
-          enter,
+          ControlKey(ControlCode.ctrlS),
           escape, escape,
         ]),
         true);
@@ -244,7 +267,7 @@ enabled = ["tina/providers", "tina/session-controls"]
           enter,
           PasteInput('discarded|Discard me'),
           escape, // Cancel the unfinished model entry.
-          escape,
+          escape, escape,
           escape, escape,
         ]),
         false);

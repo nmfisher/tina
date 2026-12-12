@@ -373,7 +373,7 @@ void main() {
       CharInput('Default model'), enter, stable, escape, stable, escape,
       CharInput('Providers and models'), enter, stable,
       ArrowKey(ArrowDirection.right), down, stable,
-      escape, stable, escape,
+      escape, stable, escape, escape,
       CharInput('Model profiles'), enter, stable, escape, stable, escape,
       CharInput('Generation'), enter, stable, escape, stable, escape,
       CharInput('Theme'), enter, stable, down, escape, stable, escape,

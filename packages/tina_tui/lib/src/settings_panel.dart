@@ -3,20 +3,22 @@ import 'dart:convert';
 import 'package:tina_console/tina_console.dart';
 import 'package:tina_settings/tina_settings.dart';
 import 'model_setting_editor.dart' show modelChoices, searchModelPicker;
-import 'providers_panel.dart';
 import 'setting_editors.dart';
 import 'settings_management.dart';
 
 part 'settings_browser.dart';
+part 'providers_panel.dart';
 
 /// Shared scope editor plus specialized provider forms and plugin UI actions.
 final class SettingsPanel {
   SettingsPanel(this.screen, this.input,
       {this.readEvent,
       this.editors = const [],
+      this.effectiveModelValue,
       this.temporary = false,
       this.configure = false});
   final bool temporary;
+  final String? Function(String settingId)? effectiveModelValue;
 
   /// Standalone setup has no workspace or conversation to write to.
   final bool configure;
@@ -37,6 +39,12 @@ final class SettingsPanel {
   late ScreenCursor _cursor;
   void Function()? _paint;
   bool _savedSection = false;
+  String? _notice;
+  void _saved() {
+    _savedSection = true;
+    _notice = temporary ? 'Updated for this session' : 'Saved';
+  }
+
   late SettingsManagement _management;
   late SettingsSnapshot _state;
   void repaint() => _paint?.call();
@@ -115,10 +123,12 @@ final class SettingsPanel {
   /// session without closing the runtime's shared settings.
   Future<bool> run(
       {required SettingsManagement management,
+      String initialQuery = '',
       SettingsRegistry? sections}) async {
     _management = management;
     _state = management.settings.snapshot(refresh: true);
     _savedSection = false;
+    _notice = null;
     _scope = configure ? SettingScope.global : SettingScope.session;
     _availableScopes =
         configure ? {SettingScope.global} : {...SettingScope.values};
@@ -126,7 +136,7 @@ final class SettingsPanel {
     _breadcrumbs.clear();
     _cancel = Completer<void>();
     final inputSession = readEvent == null
-        ? input.openInputSession(cancelSignal: _cancel.future)
+        ? input.openInputSession(mouse: true, cancelSignal: _cancel.future)
         : null;
     _read = readEvent ?? inputSession!.read;
     _pendingRead = null;
@@ -136,7 +146,7 @@ final class SettingsPanel {
         OverlayRegion(screen, const Rect(row: 0, col: 0, width: 1, height: 1));
     _cursor = screen.claimCursor();
     try {
-      return await _SettingsBrowser(this, sections).run();
+      return await _SettingsBrowser(this, sections).run(initialQuery);
     } finally {
       try {
         unlisten?.call();
@@ -280,7 +290,7 @@ final class SettingsPanel {
     connection.update(scope,
         expectedRevision: snapshot.revision, values: {definition.id: value});
     _refresh();
-    _savedSection = true;
+    _saved();
   }
 
   Future<void> _editScopedValue(SettingInfo definition,
@@ -338,7 +348,7 @@ final class SettingsPanel {
     connection.update(scope,
         expectedRevision: snapshot.revision, values: {definition.id: value});
     _refresh();
-    _savedSection = true;
+    _saved();
   }
 
   String _definitionHelp(SettingInfo definition) =>
@@ -455,7 +465,7 @@ final class SettingsPanel {
             expectedRevision: _state.revision, remove: {field.id});
       }
       _refresh();
-      _savedSection = true;
+      _saved();
       return;
     }
     // Enabling a plugin with unselected dependencies cascades them on;
@@ -494,7 +504,7 @@ final class SettingsPanel {
         });
       }
       _refresh();
-      _savedSection = true;
+      _saved();
     } catch (error) {
       await _menu('Could not change plugin', ['$error', 'Back']);
     }
@@ -517,13 +527,17 @@ final class SettingsPanel {
   }
 
   Future<void> _generation(ProviderDraft document,
-      {String? provider, bool focusThinking = false}) async {
+      {String? provider,
+      bool focusThinking = false,
+      bool staged = false}) async {
     final form = _management.generation(document, provider: provider);
     if (form.members.isNotEmpty) {
       final choice = await _menu('Generation for pool member', form.members);
       if (choice != null)
         await _generation(document,
-            provider: form.members[choice], focusThinking: focusThinking);
+            provider: form.members[choice],
+            focusThinking: focusThinking,
+            staged: staged);
       return;
     }
     if (!form.exists) {
@@ -545,17 +559,18 @@ final class SettingsPanel {
     var thinking = form.selected;
     var selected = focusThinking ? 1 : 0;
     String? error;
-    _paint = () {
+    bool dirty() => output.buffer != form.output || thinking != form.selected;
+    void paint() {
       final prefix = '${selected == 0 ? '›' : ' '} Output limit: ';
       final view = textFieldView(output,
           numeric: true,
           width: (_contentWidth - visibleWidth(prefix)).clamp(1, 10000));
       _show([
-        'Generation · $id',
+        '${dirty() ? 'Unsaved · ' : ''}Generation · $id',
         '$prefix${output.buffer.isEmpty ? 'Automatic (${formatInteger(automaticOutput)})' : view.text}',
         '${selected == 1 ? '›' : ' '} Thinking: ${labels[thinking]}',
         error ??
-            '↑↓ select · ←→ edit · Ctrl-U Automatic · Enter save · Esc cancel',
+            '${staged ? 'Enter confirm' : 'Ctrl-S/F2 save'} · Esc cancel · ↑↓ select · ←→ edit · Ctrl-U Automatic',
       ],
           cursor: selected == 0
               ? (
@@ -564,8 +579,10 @@ final class SettingsPanel {
                       (output.buffer.isEmpty ? 0 : view.cursorColumn)
                 )
               : null);
-    };
-    while (true) {
+    }
+
+    while (!_cancelled) {
+      _paint = paint;
       repaint();
       final event = await _nextEvent();
       if (event == null) continue;
@@ -573,7 +590,15 @@ final class SettingsPanel {
       switch (event) {
         case EscapeKey():
         case ControlKey(code: ControlCode.ctrlC):
-          return;
+          if (!dirty() || await _discardDraft()) return;
+        case MouseEvent(action: MouseAction.press):
+          final bounds = _frame;
+          final hit = event.row - bounds.row - (bounds.height >= 6 ? 2 : 1);
+          if (bounds.containsCell(event.row, event.col) &&
+              (hit == 0 || hit == 1)) {
+            selected = hit;
+            replaceOutput = true;
+          }
         case ArrowKey(direction: ArrowDirection.up):
         case ArrowKey(direction: ArrowDirection.down):
         case ControlKey(code: ControlCode.tab):
@@ -596,6 +621,11 @@ final class SettingsPanel {
               replaceOutput = false;
             }
           }
+        case ControlKey(code: ControlCode.enter) when !staged:
+          selected = 1 - selected;
+          replaceOutput = true;
+        case FunctionKey(code: FunctionKeyCode.f2):
+        case ControlKey(code: ControlCode.ctrlS):
         case ControlKey(code: ControlCode.enter):
           final number =
               output.buffer.isEmpty ? null : int.tryParse(output.buffer);
@@ -611,9 +641,21 @@ final class SettingsPanel {
               'reasoning_effort': efforts[thinking],
           };
           try {
+            if (staged) {
+              final providerFields = document.table('providers')[id] as Map;
+              for (final key in [
+                'max_output',
+                'reasoning_effort',
+                'thinking_budget'
+              ]) {
+                providerFields.remove(key);
+              }
+              providerFields.addAll(fields);
+              return;
+            }
             _management.saveGeneration(document, id, fields);
             _refresh();
-            _savedSection = true;
+            _saved();
             return;
           } catch (failure) {
             error = failure is SettingsConflict
@@ -643,10 +685,7 @@ final class SettingsPanel {
     final draft =
         _management.openDraft(SettingScope.global, providerCatalog: true);
     try {
-      if (await _presets(draft) && draft.hasChanges) {
-        _management.saveDraft(draft);
-        _savedSection = true;
-      }
+      await _presets(draft);
     } finally {
       _management.closeDraft(draft);
     }
@@ -660,9 +699,9 @@ final class SettingsPanel {
   /// the name cell edits it in place (a duplicate name is refused with
   /// an inline error; the synthesized `default` counts as taken); `x`
   /// clears a leg back to its fallback; `a` adds a profile, `d`
-  /// deletes the selected one and `s` sets the active profile. Ctrl-S saves
+  /// deletes the selected one and `s` sets the active profile. Ctrl-S/F2 saves
   /// the draft. Escape leaves the file unchanged.
-  Future<bool> _presets(ProviderDraft draft) async {
+  Future<void> _presets(ProviderDraft draft) async {
     const legs = ['main', 'subagent', 'approver'];
     const fallbacks = {
       'main': 'inherits default',
@@ -689,11 +728,31 @@ final class SettingsPanel {
       return provider.isEmpty ? model : '$provider/$model';
     }
 
-    String cellFor(String rawName, String leg) {
-      if (synthesized(rawName)) {
-        return leg == 'main' ? legacyDefault() : fallbacks[leg]!;
-      }
-      return _presetLegValue(draft, rawName, leg) ?? fallbacks[leg]!;
+    final list = DialogList();
+    var showDetails = false;
+    int nameEnd = 0, columnWidth = 0;
+    bool compact = false;
+    final choices =
+        modelChoices(draft, _management.providers, '')?.refs.toSet() ?? {};
+    String resolved(String name, String leg) {
+      final raw = _presetLegValue(draft, name, leg) ??
+          _presetLegValue(draft, name, 'main') ??
+          legacyDefault();
+      if (raw.isEmpty || raw.contains('/')) return raw;
+      return "${draft.table('default')['provider'] ?? 'anthropic'}/$raw";
+    }
+
+    String cellFor(String name, String leg, {bool detail = false}) {
+      final actual = resolved(name, leg);
+      final inherited = _presetLegValue(draft, name, leg) == null &&
+          !(synthesized(name) && leg == 'main');
+      final warning = actual.isNotEmpty && !choices.contains(actual);
+      final label = inherited
+          ? '${fallbacks[leg]}${detail && actual.isNotEmpty ? ' · $actual' : ''}'
+          : actual;
+      return warning
+          ? '${detail ? 'Unlisted or disabled · ' : '! '}$label'
+          : label;
     }
 
     List<String> takenNames() =>
@@ -720,9 +779,61 @@ final class SettingsPanel {
                   : 8)
           .clamp(4, width);
       final legWidth = ((width - nameWidth - 5) / 3).floor().clamp(4, width);
-      final bodyHeight = (_frame.height - 7).clamp(1, 40);
-      final first =
-          (row - bodyHeight + 1).clamp(0, names.isEmpty ? 0 : names.length - 1);
+      final available =
+          (_frame.height - (_frame.height >= 6 ? 5 : 4)).clamp(1, 40);
+      final top = _frame.height >= 6 ? 2 : 1;
+      String status() =>
+          '${draft.hasChanges ? 'Unsaved · ' : ''}Model presets · Global · ${compact ? '${row + 1}/${names.length}' : list.position(row, names.length)}';
+      final hints = renaming
+          ? 'Enter accept name · Esc cancel'
+          : width < 54
+              ? 'Enter edit · F2 save · Esc · ?'
+              : 'Enter edit · Ctrl-S/F2 save · Esc back · ? keys';
+      const actions = 'a add · c copy · s active · x clear · d delete';
+      compact = showDetails || width < 72 || available < 3;
+      if (compact) {
+        final name = names[row];
+        final view = renaming
+            ? textFieldView(nameInput, width: (width - 12).clamp(1, width))
+            : null;
+        final labels = ['Name', 'Main', 'Subagent', 'Approver'];
+        final slots = available.clamp(1, 4);
+        list.begin(_frame, slots);
+        final first = list.first(column, 4);
+        final lines = <String>[];
+        for (var i = first; i < first + slots; i++) {
+          list.mark(top + i - first, i);
+          final value = i == 0
+              ? (view?.text ?? displayName(name))
+              : cellFor(name, legs[i - 1], detail: true);
+          final line =
+              '${column == i ? '›' : ' '} ${labels[i].padRight(9)} $value';
+          lines.add(column == i
+              ? screen.colorize(screen.theme.border.focus, line)
+              : line);
+        }
+        _show([
+          status(),
+          ...lines,
+          if (available >= 5)
+            '↑↓ profile · ←→ field${width >= 72 ? ' · Tab table' : ''}',
+          if (available >= 6 && width >= actions.length) actions,
+          error ?? hints
+        ],
+            contextLine:
+                '${active == name ? '★ ' : ''}${displayName(name)} · Global',
+            cursor: view == null ? null : (1, 11 + view.cursorColumn));
+        return;
+      }
+      nameEnd = 4 + nameWidth;
+      columnWidth = legWidth + 1;
+      final showActions = available >= 4;
+      final bodyHeight = available - (showActions ? 3 : 2);
+      list.begin(_frame, bodyHeight);
+      final first = list.first(row, names.length);
+      for (var i = first; i < first + bodyHeight && i < names.length; i++) {
+        list.mark(top + 1 + i - first, i);
+      }
       final lines = <String>[
         '   NAME'.padRight(nameWidth + 5) +
             'MAIN'.padRight(legWidth + 2) +
@@ -748,15 +859,16 @@ final class SettingsPanel {
       final view =
           renaming ? textFieldView(nameInput, width: nameWidth - 2) : null;
       _show([
-        'Model presets · Global',
+        status(),
         ...lines,
-        error ??
-            (renaming
-                ? 'Enter accept name · Esc cancel'
-                : 'Ctrl-S save · Esc cancel · Enter edit · x clear · a add · d delete · s set active')
+        column == 0
+            ? 'Enter rename · c duplicate'
+            : '${legs[column - 1]} · ${cellFor(names[row], legs[column - 1], detail: true)}',
+        if (showActions) '$actions · Tab details',
+        error ?? hints
       ],
           cursor:
-              view == null ? null : (1 + (row - first), 4 + view.cursorColumn));
+              view == null ? null : (2 + (row - first), 4 + view.cursorColumn));
     }
 
     while (!_cancelled) {
@@ -800,8 +912,8 @@ final class SettingsPanel {
                       : <String, dynamic>{});
               table[text] = carried;
               table.remove(rawFor(rawName));
-              if ((draft.values['profile'] as String?) == current ||
-                  (draft.values['profile'] == null && synthesized(rawName))) {
+              row = (table.keys.toList()..sort()).indexOf(text);
+              if ((draft.values['profile'] ?? 'default') == current) {
                 draft.values['profile'] = text;
               }
               renaming = false;
@@ -819,9 +931,33 @@ final class SettingsPanel {
       switch (event) {
         case EscapeKey():
         case ControlKey(code: ControlCode.ctrlC):
-          return false;
+          if (!draft.hasChanges || await _discardDraft()) return;
+        case FunctionKey(code: FunctionKeyCode.f2):
         case ControlKey(code: ControlCode.ctrlS):
-          return true;
+          if (!draft.hasChanges) return;
+          try {
+            _management.saveDraft(draft);
+            _saved();
+            return;
+          } on FormatException catch (failure) {
+            error = failure.message;
+          }
+        case ControlKey(code: ControlCode.tab):
+          showDetails = !showDetails;
+        case ScrollEvent():
+          row = list.move(event, row, names.length)!;
+        case MouseEvent():
+          final index = list.hit(event);
+          if (index == null) continue;
+          if (compact) {
+            column = index;
+          } else {
+            row = index;
+            final x = event.col - _frame.col - 2;
+            column = x < nameEnd
+                ? 0
+                : (1 + (x - nameEnd) ~/ columnWidth).clamp(1, 3);
+          }
         case ArrowKey(:final direction):
           switch (direction) {
             case ArrowDirection.up:
@@ -860,15 +996,43 @@ final class SettingsPanel {
           }
         case CharInput(:final text):
           switch (text.toLowerCase()) {
+            case '?':
+              await _menu('Profile keys', [
+                '↑↓  Select profile',
+                '←→  Select field',
+                'Enter  Rename or edit model',
+                'a  Add profile',
+                'c  Duplicate profile',
+                's  Make active',
+                'x  Clear model override',
+                'd  Delete profile',
+                if (_contentWidth >= 72) 'Tab  Switch table and details',
+                'Ctrl-S/F2  Save changes',
+                'Esc  Back',
+              ]);
             case 'a':
-              final entered = await _edit('New profile name', '');
+            case 'c':
+              final duplicate = text.toLowerCase() == 'c';
+              final source = names[row];
+              final entered = await _edit(
+                  duplicate ? 'Duplicate $source as' : 'New profile name', '');
               final name = entered?.trim() ?? '';
               if (name.isEmpty) break;
               if (takenNames().contains(name) || name == 'default') {
                 error = 'A profile named "$name" already exists.';
                 break;
               }
-              _preset(draft, name);
+              if (duplicate) {
+                final original = table[source] ??
+                    <String, dynamic>{
+                      if (legacyDefault().isNotEmpty) 'main': legacyDefault()
+                    };
+                table[name] = jsonDecode(jsonEncode(original));
+              } else {
+                _preset(draft, name);
+              }
+              row = (table.keys.toList()..sort()).indexOf(name);
+              column = 1;
             case 'd':
               final rawName = names[row];
               if (synthesized(rawName) || table.isEmpty) break;
@@ -887,7 +1051,9 @@ final class SettingsPanel {
               if (column > 0) {
                 final rawName = names[row];
                 if (!synthesized(rawName)) {
-                  _preset(draft, rawFor(rawName)).remove(legs[column - 1]);
+                  final profile = _preset(draft, rawFor(rawName));
+                  profile.remove(legs[column - 1]);
+                  if (column == 3) profile.remove('judge');
                 }
               }
             case 's':
@@ -901,7 +1067,6 @@ final class SettingsPanel {
           break;
       }
     }
-    return false;
   }
 
   /// The searchable model picker for one profile leg, over the same
@@ -959,7 +1124,8 @@ final class SettingsPanel {
       null => null,
       // A one-line profile is its main leg.
       String oneLine => leg == 'main' ? legValue(oneLine) : null,
-      Map profile => legValue(profile[leg]),
+      Map profile =>
+        legValue(profile[leg] ?? (leg == 'approver' ? profile['judge'] : null)),
       final other => other.toString(),
     };
   }
@@ -1103,51 +1269,44 @@ final class SettingsPanel {
     return chosen != null;
   }
 
-  Future<bool> _providers(
-      ProviderDraft document, List<ProviderOption> descriptors,
-      {String? provider, String? model}) async {
-    final draft = document.fork();
-    late final ProvidersPanel panel;
-    panel = ProvidersPanel(
-        screen: screen,
-        readEvent: _formEvent,
-        draft: draft,
-        descriptors: descriptors,
-        initialProvider: provider,
-        initialModel: model,
-        bounds: () => _frame,
-        contextLine: () => _scopeLine,
-        title: _title('Providers & models'),
-        editAdvanced: (id) => _providerFields(draft, descriptors, id,
-            generationDocument: document),
-        onShow: () => _paint = panel.repaint);
-    _overlay.hide();
-    try {
-      if (await panel.run()) {
-        final defaults = draft.table('default');
-        final id = defaults['provider'] as String? ?? 'anthropic';
-        final values = draft.table('providers')[id];
-        if (values is Map<String, dynamic> &&
-            (values['disabled_models'] as List? ?? const [])
-                .contains(defaults['model'])) {
-          final previous = defaults['model'];
-          await _defaultModel(draft, descriptors);
-          if (defaults['model'] == previous) return false;
-        }
-        document.values['providers'] = draft.table('providers');
-        document.values['default'] = draft.table('default');
-        document.secretEdits.addAll(draft.secretEdits);
-        return true;
-      }
-      return false;
-    } finally {
-      _paint = null;
+  Future<void> _editCredential(
+      ProviderDraft draft, String id, String field) async {
+    final label = field == 'api_key' ? 'API key' : 'Auth token';
+    final value =
+        await _edit('Replace $label · blank keeps current', '', secret: true);
+    if (value != null && value.trim().isNotEmpty) {
+      draft.editSecret(id, field, SecretEdit.replace(value.trim()));
     }
   }
 
-  Future<void> _providerFields(
-      ProviderDraft document, List<ProviderOption> descriptors, String id,
-      {ProviderDraft? generationDocument}) async {
+  Future<void> _editEndpoint(Map<String, dynamic> fields) async {
+    final old = fields['base_url'] as String? ?? '';
+    final next = await _edit('Base URL · blank uses default', old,
+        validate: (text) => text.isEmpty || validProviderEndpoint(text.trim())
+            ? null
+            : 'Use http(s)://host/path without credentials, query or fragment');
+    if (next == null) return;
+    if (next.isEmpty) {
+      fields.remove('base_url');
+    } else {
+      fields['base_url'] = next.trim();
+    }
+  }
+
+  Future<bool> _discardDraft() async {
+    if (_cancelled) return true;
+    return await _menu(
+            'Discard unsaved changes?', ['Keep editing', 'Discard changes']) ==
+        1;
+  }
+
+  Future<bool> _providers(
+          ProviderDraft document, List<ProviderOption> descriptors,
+          {String? provider, String? model}) =>
+      _ProviderEditor(this, document, descriptors, provider, model).run();
+
+  Future<void> _providerFields(ProviderDraft document,
+      List<ProviderOption> descriptors, String id) async {
     final providers = document.table('providers');
     final ids = {...descriptors.map((d) => d.id), ...providers.keys}.toList();
     final values = providers.putIfAbsent(id, () => <String, dynamic>{})
@@ -1182,7 +1341,8 @@ final class SettingsPanel {
         'Generation settings',
         'Output token field'
       ];
-      final choice = await _menu('Provider: $id', [
+      final choice = await _menu(
+          '${document.hasChanges ? 'Unsaved · ' : ''}Provider: $id', [
         for (var i = 0; i < fields.length; i++)
           fields[i] == 'generation'
               ? labels[i]
@@ -1192,39 +1352,15 @@ final class SettingsPanel {
       if (choice == null || choice == fields.length) break;
       final field = fields[choice];
       if (field == 'generation') {
-        final target = generationDocument ?? document;
-        await _generation(target, provider: id);
-        if (!identical(target, document)) {
-          document.revision = target.revision;
-          // Generation saves immediately; keep its saved values when the
-          // provider tree later applies its independent credential/model draft.
-          for (final entry in target.table('providers').entries) {
-            final draft = providers[entry.key];
-            if (draft is! Map<String, dynamic> || entry.value is! Map) continue;
-            final saved = entry.value as Map;
-            for (final key in [
-              'max_output',
-              'reasoning_effort',
-              'thinking_budget'
-            ]) {
-              if (saved.containsKey(key))
-                draft[key] = saved[key];
-              else
-                draft.remove(key);
-            }
-          }
+        try {
+          await _generation(document, provider: id, staged: true);
+        } on FormatException catch (error) {
+          await _menu('Check provider settings', [error.message, 'Back']);
         }
       } else if (field == 'api_key' || field == 'auth_token') {
-        final previous = document.secret(id, field);
-        final value =
-            await _edit(labels[choice], previous.value ?? '', secret: true);
-        if (value != null)
-          document.editSecret(
-              id,
-              field,
-              value.isEmpty
-                  ? const SecretEdit.clear()
-                  : SecretEdit.replace(value));
+        await _editCredential(document, id, field);
+      } else if (field == 'base_url') {
+        await _editEndpoint(values);
       } else if (field == 'wire') {
         final wires = ['Provider default', 'openai', 'anthropic', 'gemini'];
         final wire = await _menu('Wire protocol', wires);
@@ -1257,6 +1393,8 @@ final class SettingsPanel {
 
   String _preview(String field, Object? value) {
     if (value == null) return 'default';
+    if (field == 'base_url' && !validProviderEndpoint(value.toString()))
+      return 'Invalid URL';
     if (field == 'api_key' || field == 'auth_token') return 'configured';
     return value is List
         ? value.join(', ')
@@ -1389,6 +1527,7 @@ final class SettingsPanel {
       List<String> Function()? keysNow,
       void Function(int)? onSelected,
       bool Function()? valid}) async {
+    final list = DialogList();
     var selected = initialSelected;
     var query = initialQuery;
     String? selectedKey = initialSelected < items.length
@@ -1421,6 +1560,7 @@ final class SettingsPanel {
           : 0;
       final room = (bodyHeight - searchRows - detailRows - descriptionRows)
           .clamp(1, _menuMaxHeight);
+      list.begin(bounds, room);
       final footer = onHorizontal != null
           ? '←→/Tab column · space toggle · ^R inherit · ? about · esc'
           : checkboxes
@@ -1447,14 +1587,19 @@ final class SettingsPanel {
       }
       selectedKey = keys[filtered[selected]];
       final shownRows = room.clamp(0, filtered.length);
-      final start =
-          (selected - shownRows + 1).clamp(0, filtered.length - shownRows);
+      final start = list.first(selected, filtered.length);
+      for (var i = 0; i < shownRows; i++) {
+        list.mark(i + searchRows + (bounds.height >= 6 ? 2 : 1), start + i);
+      }
       final description = descriptionRows == 0
           ? const <String>[]
           : wrapDialogWords(descriptionFor!(filtered[selected]), _contentWidth);
+      final heading = filtered.length > room
+          ? '$title · ${list.position(selected, filtered.length)}'
+          : title;
       _show([
         if (titleRows > 0)
-          contextLine != null && bounds.height < 6 ? contextLine() : title,
+          contextLine != null && bounds.height < 6 ? contextLine() : heading,
         if (searchRows > 0) 'Find: $query',
         for (var i = start; i < start + shownRows; i++)
           '${selected == i ? '›' : ' '} ${rowFor?.call(filtered[i]) ?? _compactRow(items[filtered[i]])}',
@@ -1483,6 +1628,23 @@ final class SettingsPanel {
       if (event == null) continue;
       repaint();
       final filtered = matches();
+      if (event is MouseEvent) {
+        final hit = list.hit(event);
+        if (hit == null) continue;
+        if (hit == selected) {
+          onQuery?.call(query);
+          onSelected?.call(filtered[selected]);
+          return filtered[selected];
+        }
+        selected = hit;
+        selectedKey = null;
+        continue;
+      }
+      if (list.move(event, selected, filtered.length) case final index?) {
+        selected = index;
+        selectedKey = null;
+        continue;
+      }
       switch (event) {
         case ControlKey(code: ControlCode.tab) when onHorizontal != null:
           onHorizontal(1);
@@ -1550,26 +1712,6 @@ final class SettingsPanel {
           if (query.isNotEmpty) query = query.substring(0, query.length - 1);
           selected = 0;
           selectedKey = null;
-        case ArrowKey(direction: ArrowDirection.up):
-          selected = (selected - 1)
-              .clamp(0, filtered.isEmpty ? 0 : filtered.length - 1);
-          selectedKey = null;
-        case ArrowKey(direction: ArrowDirection.down):
-          selected = (selected + 1)
-              .clamp(0, filtered.isEmpty ? 0 : filtered.length - 1);
-          selectedKey = null;
-        case ArrowKey(direction: ArrowDirection.pageUp):
-        case ArrowKey(direction: ArrowDirection.pageDown):
-          final page = (_frame.height - 7).clamp(1, _menuMaxHeight);
-          final direction = event.direction;
-          selected =
-              (selected + (direction == ArrowDirection.pageUp ? -page : page))
-                  .clamp(0, filtered.isEmpty ? 0 : filtered.length - 1);
-          selectedKey = null;
-        case ScrollEvent(:final up):
-          selected = (selected + (up ? -1 : 1))
-              .clamp(0, filtered.isEmpty ? 0 : filtered.length - 1);
-          selectedKey = null;
         default:
           break;
       }
@@ -1578,6 +1720,7 @@ final class SettingsPanel {
 
   Future<String?> _edit(String label, String initial,
       {bool secret = false,
+      String? Function(String)? validate,
       bool numeric = false,
       List<String> suggestions = const [],
       void Function(TextLineInput, String?)? inline,
@@ -1611,6 +1754,8 @@ final class SettingsPanel {
         case ControlKey(code: ControlCode.ctrlC):
           return null;
         case ControlKey(code: ControlCode.enter):
+          error = validate?.call(input.buffer);
+          if (error != null) continue;
           return input.buffer;
         case ControlKey(code: ControlCode.tab):
           if (!secret) {

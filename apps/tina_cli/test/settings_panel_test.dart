@@ -55,6 +55,7 @@ enabled = []
   Future<(bool, String)> drive(List<InputEvent> keys,
       {List<ProviderDescriptor> providerDescriptors = descriptors,
       void Function()? applyConfiguration,
+      String initialQuery = '',
       bool temporary = false,
       bool configure = false,
       void Function(int index, String frame)? inspect,
@@ -93,6 +94,7 @@ enabled = []
           options: AssemblyOptions(configPath: config.path));
       try {
         final saved = await panel.run(
+            initialQuery: initialQuery,
             management: ConfigSettingsManagement(
                 applyConfiguration: applyConfiguration,
                 descriptors: providerDescriptors,
@@ -115,6 +117,80 @@ enabled = []
       io.closeInput();
     }
   }
+
+  test('modified settings show explicit overrides and reset just the selected scope', () async {
+    final (saved, _) = await drive([
+      CharInput(' '), tab, escape, ArrowKey(ArrowDirection.left),
+      ControlKey(ControlCode.ctrlR), escape,
+    ], initialQuery: 'goals', inspect: (i, frame) {
+      if (i == 2) {
+        expect(frame, contains('Effective value'));
+        expect(frame, contains('Overridden by session'));
+      }
+      if (i == 4) {
+        expect(frame, contains('Settings · Modified'));
+        expect(frame, contains('SESSION'));
+        expect(frame, contains('› Goals'));
+      }
+    }, verify: (assembly) {
+      final goal = assembly.settings.catalog['tina/goals/enabled'];
+      expect(assembly.settings.hasOverride(goal, SettingScope.session), isFalse);
+    });
+    expect(saved, isTrue);
+  });
+
+  test('mouse selects a category and a scope in the painted wide layout', () async {
+    final keys = <InputEvent>[escape, escape, escape];
+    await drive(keys, inspect: (i, frame) {
+      final lines = frame.split('\n');
+      void click(String label) {
+        final y = lines.indexWhere((line) => line.contains(label));
+        expect(y, greaterThanOrEqualTo(0));
+        keys[i] = MouseEvent(MouseAction.press, row: y, col: lines[y].indexOf(label));
+      }
+      if (i == 0) click('Limits');
+      if (i == 1) {
+        expect(frame, contains('Settings · Limits'));
+        final y = lines.lastIndexWhere((line) => line.contains('workspace  '));
+        keys[i] = MouseEvent(MouseAction.press, row: y, col: lines[y].lastIndexOf('workspace  '));
+      }
+      if (i == 2) expect(frame, contains('[workspace]'));
+    });
+  });
+
+  test('pasting on the credential row cannot replace or disclose a secret', () async {
+    final before = config.readAsStringSync();
+    final (saved, output) = await drive([
+      enter, down, PasteInput('accidental-secret'), save, escape, escape,
+    ], initialQuery: 'custom');
+    expect(saved, isFalse);
+    expect(output, isNot(contains('accidental-secret')));
+    expect(config.readAsStringSync(), before);
+  });
+
+  test('invalid URLs stay in the editor and F2 saves a corrected draft', () async {
+    final (saved, output) = await drive([
+      enter, down, down, enter, CharInput('file:///tmp/no'), enter,
+      EditingKey(EditingAction.killToStart), CharInput('https://custom.example/v2'), enter,
+      escape, enter, FunctionKey(FunctionKeyCode.f2), escape, escape,
+    ], initialQuery: 'custom');
+    expect(output, contains('Use http(s)'));
+    expect(output, contains('Unsaved'));
+    expect(output, contains('Keep editing'));
+    expect(saved, isTrue);
+    final values = ConfigDocument.open(config.path).table('providers')['custom'];
+    expect(values['base_url'], 'https://custom.example/v2');
+    expect(values['api_key'], 'original-secret');
+  });
+
+  test('clear credential requires confirmation and a saved draft', () async {
+    final (saved, _) = await drive([
+      enter, down, EditingKey(EditingAction.killToStart), down, enter, save, escape, escape,
+    ], initialQuery: 'custom');
+    expect(saved, isTrue);
+    final values = ConfigDocument.open(config.path).table('providers')['custom'] as Map;
+    expect(values.containsKey('api_key'), isFalse);
+  });
 
   test('one alert hit, global target, retained search and restored session preference', () async {
     final (saved, _) = await drive([
@@ -161,7 +237,7 @@ enabled = []
 
   test('thinking search focuses the validated provider control, never raw JSON', () async {
     final (saved, output) = await drive([
-      CharInput('thinking'), enter, ArrowKey(ArrowDirection.right), escape, escape, escape,
+      CharInput('thinking'), enter, ArrowKey(ArrowDirection.right), escape, down, enter, escape, escape,
     ]);
     expect(saved, isFalse);
     expect(output, contains('› Thinking:'));
@@ -172,11 +248,12 @@ enabled = []
     final before = config.readAsStringSync();
     final (saved, output) = await drive([
       CharInput('Providers and models'), enter, CharInput('cust'),
-      ArrowKey(ArrowDirection.right), down, PasteInput('test-secret'),
+      ArrowKey(ArrowDirection.right), down, enter, PasteInput('test-secret'), enter,
       for (var i = 0; i < 6; i++) down,
       enter, CharInput('extra|Extra'), enter,
-      escape, // Clear the provider filter.
-      escape, // Cancel all pending changes.
+      escape, // Back to the filtered provider list.
+      escape, // Clear filter.
+      escape, down, enter, // Discard both edits.
       escape, escape,
     ]);
     expect(saved, isFalse);
@@ -199,7 +276,7 @@ enabled = []
     final before = config.readAsStringSync();
     final (saved, _) = await drive([
       CharInput('Model profiles'), enter, CharInput('a'), CharInput('draft'), enter,
-      escape, escape, CharInput('theme'), enter, ArrowKey(ArrowDirection.right),
+      escape, down, enter, escape, CharInput('theme'), enter, ArrowKey(ArrowDirection.right),
       escape, escape, escape,
     ]);
     expect(saved, isFalse);
@@ -225,8 +302,8 @@ enabled = []
       () async {
     final (saved, output) = await drive([
       CharInput('Providers and models'), enter, // providers
-      ArrowKey(ArrowDirection.right), down, // inline API key
-      EditingKey(EditingAction.killToStart), CharInput('new-secret'), enter,
+      ArrowKey(ArrowDirection.right), down, enter, // explicit API key editor
+      EditingKey(EditingAction.killToStart), CharInput('new-secret'), enter, save,
       escape, escape,
     ]);
     expect(saved, isTrue);
@@ -561,7 +638,7 @@ enabled = []
       down, down, down, down, // Original (after key, URL, separator)
       CharInput(' '), // disable Original
       down, down, CharInput(' '), // enable Hidden
-      enter,
+      save,
       CharInput('Next'), enter, // choose replacement for disabled default
       escape, escape,
     ]);
@@ -584,10 +661,9 @@ enabled = []
       CharInput('Providers and models'),
       enter,
       ArrowKey(ArrowDirection.right),
-      down,
-      EditingKey(EditingAction.killToStart),
-      PasteInput('replacement'),
-      escape,
+      down, enter,
+      PasteInput('replacement'), enter,
+      escape, escape, down, enter,
       escape, escape,
     ]);
     expect(saved, false);
@@ -614,7 +690,7 @@ enabled = []
         [...legacyProfilePlugins, 'tina/plans']);
   });
 
-  test('Enter saves the generation section without a second Save action',
+  test('Ctrl-S saves the generation form once',
       () async {
     var applications = 0;
     final (saved, output) = await drive([
@@ -622,7 +698,7 @@ enabled = []
       ControlKey(ControlCode.tab), // file-backed generation edits need global
       CharInput('Generation'), enter,
       CharInput('16384'),
-      enter,
+      save,
       escape, escape,
     ], applyConfiguration: () {
       applications++;
@@ -647,45 +723,27 @@ enabled = []
   });
 
   for (final applyDraft in [true, false]) {
-    test(
-        'generation saves inside the provider tree preserve ${applyDraft ? 'applied' : 'cancelled'} credential drafts',
-        () async {
+    test('generation and credential drafts ${applyDraft ? 'apply' : 'cancel'} together', () async {
       var applications = 0;
-      final (saved, _) = await drive([
+      final (saved, output) = await drive([
         CharInput('Providers and models'), enter,
-        ArrowKey(ArrowDirection.right), down,
-        EditingKey(EditingAction.killToStart), PasteInput('draft-secret'),
-        for (var i = 0; i < 7; i++) down, enter, // advanced provider fields
+        ArrowKey(ArrowDirection.right), down, enter, PasteInput('draft-secret'), enter,
+        for (var i = 0; i < 7; i++) down, enter,
         CharInput('Generation'), enter, CharInput('16384'), enter,
-        escape, // back to the provider tree
-        if (applyDraft) ...[
-          ArrowKey(ArrowDirection.left), // provider row, Enter applies the tree
-          enter,
-          escape
-        ] else ...[
-          escape,
-          escape
-        ],
         escape,
+        if (applyDraft) save else ...[escape, escape, down, enter],
+        escape, escape,
       ], applyConfiguration: () {
         applications++;
-        final provider =
-            loadTinaConfig(path: config.path, descriptors: descriptors)
-                .config
-                .providers['custom']!;
+        final provider = loadTinaConfig(path: config.path, descriptors: descriptors).config.providers['custom']!;
         expect(provider.maxOutput, 16384);
-        if (applications == 1) {
-          expect(provider.apiKey, 'original-secret',
-              reason: 'credential edits are still a draft');
-        }
+        expect(provider.apiKey, 'draft-secret');
       });
-      expect(saved, true);
-      expect(applications, applyDraft ? 2 : 1);
-      final provider =
-          loadTinaConfig(path: config.path, descriptors: descriptors)
-              .config
-              .providers['custom']!;
-      expect(provider.maxOutput, 16384);
+      expect(output, isNot(contains('draft-secret')));
+      expect(saved, applyDraft);
+      expect(applications, applyDraft ? 1 : 0);
+      final provider = loadTinaConfig(path: config.path, descriptors: descriptors).config.providers['custom']!;
+      expect(provider.maxOutput, applyDraft ? 16384 : null);
       expect(provider.apiKey, applyDraft ? 'draft-secret' : 'original-secret');
     });
   }
@@ -699,7 +757,7 @@ enabled = []
       CharInput('32768'),
       down,
       ArrowKey(ArrowDirection.right),
-      escape,
+      escape, down, enter,
       escape, escape,
     ]);
     expect(saved, false);
@@ -734,7 +792,7 @@ enabled = []
           ArrowKey(ArrowDirection.right),
         ArrowKey(ArrowDirection.right), // Off
         ArrowKey(ArrowDirection.right), // Low
-        enter, escape, escape,
+        save, escape, escape,
       ], providerDescriptors: providers);
       expect(saved, true);
       final loaded =
@@ -761,7 +819,7 @@ enabled = []
       CharInput('Generation'), enter,
       down,
       ArrowKey(ArrowDirection.right), // High -> Automatic
-      enter, escape, escape,
+      save, escape, escape,
     ]);
     expect(saved, true);
     final loaded =
@@ -776,7 +834,7 @@ enabled = []
       CharInput('Default model'), tab, enter,
       CharInput('Next'), enter, escape, // Clear search, keep global.
       CharInput('Generation'), enter,
-      CharInput('16384'), enter,
+      CharInput('16384'), save,
       escape, escape, // close after committed edits
     ]);
     expect(saved, true);
@@ -800,7 +858,7 @@ enabled = []
       ArrowKey(ArrowDirection.right), // Low, not Off
       ArrowKey(ArrowDirection.right), // High, not Medium
       ArrowKey(ArrowDirection.right), // Max
-      enter, escape, escape,
+      save, escape, escape,
     ]);
     expect(saved, true);
     expect(output, contains('Thinking: Low'));
@@ -840,7 +898,7 @@ enabled = []
       ControlKey(ControlCode.tab), // file-backed generation edits need global
       CharInput('Generation'), enter,
       CharInput('16384'),
-      enter,
+      save,
       escape, escape
     ], providerDescriptors: providers);
     var loaded =
@@ -851,7 +909,7 @@ enabled = []
       ControlKey(ControlCode.tab), // file-backed generation edits need global
       CharInput('Generation'), enter,
       EditingKey(EditingAction.killToStart),
-      enter,
+      save,
       escape, escape
     ], providerDescriptors: providers);
     loaded = loadTinaConfig(path: config.path, descriptors: providers).config;
@@ -867,7 +925,7 @@ enabled = []
       ControlKey(ControlCode.tab), // file-backed generation edits need global
       CharInput('Generation'), enter,
       EditingKey(EditingAction.killToStart),
-      enter,
+      save,
       escape, escape,
     ]);
     expect(saved, true);
@@ -904,7 +962,7 @@ enabled = []
       ArrowKey(ArrowDirection.left),
       EditingKey(EditingAction.delete),
       CharInput('4'),
-      enter,
+      save,
       escape, escape,
     ]);
     expect(saved, true);
@@ -1036,26 +1094,18 @@ enabled = []
     final left = ArrowKey(ArrowDirection.left);
     final right = ArrowKey(ArrowDirection.right);
 
-    test('renders four columns, the synthesized default row and '
-        'fallback markers', () async {
-      final (_, output) = await drive([
-        CharInput('Model profiles'), enter,
-        escape, // leave the table
-        escape, escape, // settings root
-      ]);
-      // Four columns with the right headers.
-      expect(output, contains('NAME'));
-      expect(output, contains('MAIN'));
-      expect(output, contains('SUBAGENT'));
-      expect(output, contains('APPROVER'));
-      // The synthesized default row (legacy model/provider lines, no
-      // [profiles] table) shows as `default` with its resolved main
-      // and fallback markers for the legs it omits.
-      expect(output, contains('default'));
-      expect(output, contains('custom/original'));
-      expect(output, contains('inherits main'));
-      // Narrow frames (the harness alternates 40 cols) stay intact.
-      expect(output, isNot(contains('Exception')));
+    test('wide table shows the default and compact details show resolved fallbacks', () async {
+      await drive([CharInput('Model profiles'), enter, tab, escape, escape, escape],
+          inspect: (i, frame) {
+        if (i == 2) {
+          for (final label in ['NAME', 'MAIN', 'SUBAGENT', 'APPROVER', 'default', 'custom/original', 'inherits main']) {
+            expect(frame, contains(label));
+          }
+        }
+        if (i == 3) {
+          expect(frame, contains('inherits main · custom/original'));
+        }
+      });
     });
 
     test('activating the three model cells writes through the picker; '
@@ -1083,8 +1133,7 @@ enabled = []
           reason: 'the cleared leg follows its own fallback');
       // The cleared cell renders its marker.
       expect(output, contains('inherits main'));
-      expect(output, isNot(contains('inherits default')),
-          reason: 'main and approver are set on this profile');
+      expect(output, contains('custom/next'));
     });
 
     test('rename: success persists with legs untouched', () async {
@@ -1131,20 +1180,16 @@ enabled = []
       expect(config.readAsStringSync(), isNot(contains('[profiles.default]')));
     });
 
-    test('the profiles section IS the table, not the leg rows', () async {
-      final (_, output) = await drive([
-        CharInput('Model profiles'), enter,
-        escape, escape, escape,
+    test('duplicate copies model legs without changing the original', () async {
+      config.writeAsStringSync('${config.readAsStringSync()}\n[profiles.work]\nmain = "custom/next"\n');
+      final (saved, _) = await drive([
+        CharInput('Model profiles'), enter, CharInput('c'), CharInput('copy'), enter,
+        enter, CharInput('original'), enter, save, escape, escape,
       ]);
-      // The table rendered with its four columns.
-      expect(output, contains('NAME'));
-      expect(output, contains('APPROVER'));
-      expect(output, contains('Model presets · Global'));
-      // The three leg-row layout is NOT this section's view (the
-      // per-scope override labels never render here).
-      expect(output, isNot(contains('(conversation override)')));
-      expect(output, isNot(contains('Profile presets are Global only')),
-          reason: 'the old duplicate presets door is gone');
+      expect(saved, isTrue);
+      final profiles = loadTinaConfig(path: config.path, descriptors: descriptors).config.profiles;
+      expect(profiles['work']!.main!.model, 'next');
+      expect(profiles['copy']!.main!.model, 'original');
     });
 
     test('table edits persist to the config file and survive a restart',

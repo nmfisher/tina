@@ -150,6 +150,38 @@ enabled = ["tina/chat-tui", "tina/panels-tui", "tina/tools", "tina/mode-tui", "t
   }
 
 
+  test('/panels opens controls directly and reflects running work', () async {
+    final frame = getFrame();
+    await keys('/panels\r');
+    expect(io.written.toString(), contains('idle · visible'));
+    // Click the footer first. A click through the overlay would focus chat.
+    final y = screen.layout.stripRow;
+    await keys('\x1b[<0;36;${y - 1}M\x1b[<0;36;${y - 1}m');
+    expect(editor.focusManager!.focused, isNot(same(frame)));
+    await keys('\x1b[<0;36;${y - 4}M\x1b[<0;36;${y - 4}m');
+    expect(getFrame(), same(frame));
+    await keys('keep working\r');
+    await waitFor(() => providers.first.requests.length == 1);
+    await keys('/panels\r');
+    expect(io.written.toString(), contains('running · visible'));
+    await keys('\r');
+    expect(getFrame(), same(frame));
+    expect(providers.first.requests, hasLength(1));
+    providers.first.answer(0, 'finished');
+  });
+
+  test('/settings completes category and provider names and opens a filtered view', () async {
+    final complete = session.commands['settings']!.complete!;
+    expect(await complete('modif'), contains('modified'));
+    expect(await complete('loc'), contains('local'));
+    await keys('/settings local\r');
+    await waitFor(() => editor.isReadingKey);
+    expect(io.written.toString(), contains('Find: local'));
+    await keys('\x1b');
+    await keys('\x1b');
+    await waitFor(() => !editor.isReadingKey);
+  });
+
   test('minimizing the last panel can be undone from status controls',
       () async {
     final frame = getFrame();
@@ -381,13 +413,13 @@ enabled = ["tina/chat-tui", "tina/panels-tui", "tina/tools", "tina/mode-tui", "t
     expect(provider.closed, false);
     // Global scope is explicit; the default Session scope must not edit config.
     await keys('\t\tGeneration\r');
-    await keys('local\r');
-    await keys('2048\r');
+    await keys('2048\x13');
     expect(File('${dir.path}/config').readAsStringSync(),
         contains('max_output = 2048'));
     expect(provider.requests, hasLength(1));
     expect(provider.closed, false);
-    // Esc backs the editor out; the request underneath keeps running.
+    // Clear the search and close without cancelling the request.
+    await keys('\x1b');
     await keys('\x1b');
     await waitFor(() => !editor.isReadingKey);
     expect(session.host.session.loop.running, true,
@@ -408,8 +440,7 @@ enabled = ["tina/chat-tui", "tina/panels-tui", "tina/tools", "tina/mode-tui", "t
     await waitFor(() => provider.requests.length == 1);
     await keys('/settings\r');
     await waitFor(() => editor.isReadingKey);
-    await keys('Plugins\r');
-    await keys('tina/grok-guard\r');
+    await keys('tina/grok-guard ');
     final manager = session.assembly.pluginManager;
     expect(manager.waitingForIdle, true);
     expect(manager.pending, contains('tina/grok-guard'));
@@ -430,8 +461,7 @@ enabled = ["tina/chat-tui", "tina/panels-tui", "tina/tools", "tina/mode-tui", "t
     await keys('/settings\r');
     await waitFor(() => editor.isReadingKey);
     final before = File('${dir.path}/config').readAsStringSync();
-    await keys('Mode and auto approval\r');
-    await keys('classifier instruction\r\r');
+    await keys('classifier instruction\r');
     await keys('unconfirmed instruction');
     expect(io.written.toString(), contains('unconfirmed instruction'));
     await session.assembly.handleCommand('/quit');

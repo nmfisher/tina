@@ -108,6 +108,31 @@ void main() {
             readEvent: () async => throw StateError('must not read')).run(),
         isNull);
   });
+  test('search matches summary, model and ID, including after no matches', () async {
+    final events = <InputEvent>[
+      CharInput('missing'), ControlKey(ControlCode.enter), EscapeKey(),
+      PasteInput('MESH provider session-17'), ControlKey(ControlCode.enter),
+    ];
+    final result = await SessionPicker(screen, editor, sessions, readEvent: () async {
+      if (events.length == 4) expect(visible(), contains('No matches'));
+      if (events.length == 1) expect(visible(), contains('Inspect mesh 17'));
+      return events.removeAt(0);
+    }).run();
+    expect(result, 'session-17');
+    expect(events, isEmpty);
+  });
+
+  test('clicking the model line selects its matching session', () async {
+    var first = true;
+    final result = await SessionPicker(screen, editor, sessions, readEvent: () async {
+      if (!first) return ControlKey(ControlCode.enter);
+      first = false;
+      final row = visible().split('\n').indexWhere((line) => line.contains('session-2'));
+      return MouseEvent(MouseAction.press, row: row, col: 12);
+    }).run();
+    expect(result, 'session-2');
+  });
+
   test('saved titles cannot inject controls into the terminal', () async {
     final unsafe = SessionChoice(
         id: 's', entries: 1, title: 'mesh\n\x1b[1;1HM', summary: 'unused');

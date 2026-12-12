@@ -617,7 +617,7 @@ void main() {
             listenViews: (loaded, unloading) => () {},
             listenTheme: (_) => () {},
             settingsFor: (_) => SessionSettingsView(
-                open: () async => '', repaint: () {}, close: () {}),
+                open: (_) async => '', repaint: () {}, close: () {}),
           ));
       final io = FlushIo();
       final screen =
@@ -659,7 +659,7 @@ void main() {
             listenViews: (loaded, unloading) => () {},
             listenTheme: (_) => () {},
             settingsFor: (_) => SessionSettingsView(
-                open: () async => '', repaint: () {}, close: () {}),
+                open: (_) async => '', repaint: () {}, close: () {}),
           ));
       final io = FlushIo();
       final screen =

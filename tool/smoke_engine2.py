@@ -1315,7 +1315,7 @@ def smoke_cli(launcher):
                     terminal.expect('Thinking: Off', start)
                     start = terminal.send('\x1b[C')
                     terminal.expect('Thinking: Low', start)
-                    start = terminal.send('\r')
+                    start = terminal.send('\x13')
                     terminal.expect('Settings', start)
                 else:
                     terminal.expect('16,384', start)

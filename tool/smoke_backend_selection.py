@@ -38,15 +38,14 @@ def smoke(launcher, endpoint, selection, term, expected):
         def visible(text):
             terminal.wait_for(lambda: text in grid(), f'grid does not contain {text!r}')
 
-        def expect_mouse_selection(enabled=True):
-            # Chat owns drag-to-copy; dialogs temporarily restore native selection.
+        def expect_mouse_capture():
+            # Both chat and the searchable resume list receive mouse input.
             states = {1002: False, 1003: False, 1006: False}
             for modes, action in re.findall(rb'\x1b\[\?([0-9;]+)([hl])', terminal.output):
                 for mode in map(int, modes.split(b';')):
                     if mode in states:
                         states[mode] = action == b'h'
-            assert all(value == enabled for value in states.values()), (
-                f'mouse capture should be {enabled}: {states}')
+            assert all(states.values()), f'mouse capture should be enabled: {states}'
 
         def turn(text):
             answers_before = grid().count('smoke answer')
@@ -75,22 +74,25 @@ def smoke(launcher, endpoint, selection, term, expected):
                               f'status does not identify {expected}',
                               timeout=60 if len(launcher) > 1 else 10)
             visible('smoke >')
-            expect_mouse_selection()
+            expect_mouse_capture()
             turn(f'backend launch {selection or "default"} {term}')
-            expect_mouse_selection()
+            expect_mouse_capture()
             terminal.quit()
             terminal.close()
 
             terminal = Terminal(command + ['--resume'], env, 120, 24)
             terminal.expect('Enter resume', wrapped=True)
-            expect_mouse_selection(False)
-            terminal.send('\r')
+            expect_mouse_capture()
+            visible('backend launch')
+            row = next(i for i, line in enumerate(grid().splitlines(), 1)
+                       if 'backend launch' in line)
+            terminal.send(f'\x1b[<0;20;{row}M\x1b[<0;20;{row}m')
             terminal.wait_for(lambda: expected in grid().splitlines()[-1],
                               f'resumed status does not identify {expected}')
             visible('smoke >')
             terminal.expect_idle()
             turn(f'backend resume {selection or "default"} {term}')
-            expect_mouse_selection()
+            expect_mouse_capture()
             terminal.quit()
             print(f'PASS backend {selection or "default"} / {term}: {expected}, status, turn, resume', flush=True)
         except Exception:

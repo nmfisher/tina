@@ -61,14 +61,17 @@ SessionPresentation presentationForAssembly(SessionAssembly assembly,
       },
       settingsFor: (context) {
         final panel = SettingsPanel(context.screen, context.input,
+            effectiveModelValue: assembly.effectiveModelValue,
             temporary: !assembly.settingsBackend.persistsConfiguration,
             editors: modelRefEditors);
         return SessionSettingsView(
-            open: () async {
+            open: (query) async {
               connection.access.requireControl();
               final saved = await panel.run(
+                  initialQuery: query,
                   sections: context.settings,
                   management: ConfigSettingsManagement(
+                      endpointFor: assembly.settingsEndpoint,
                       access: connection.access,
                       commandApprovals: assembly.tools.commandApprovals,
                       scopedSettings: assembly.settings,

@@ -13,6 +13,7 @@ import 'package:tina_approvals/tina_approvals.dart';
 import 'package:tina_engine_2/tina_engine_2.dart';
 import 'package:tina_host/tina_host.dart';
 import 'package:tina_tools/tina_tools.dart';
+import 'panels_definition.dart';
 import 'permission_instructions.dart';
 import 'session_context.dart';
 
@@ -407,27 +408,7 @@ PluginRegistry<SessionPluginContext> firstPartyPlugins() => PluginRegistry(
           'Requests rewrites for poorly formatted commands without granting permissions.',
       live: true,
     ),
-    PluginDefinition<SessionPluginContext>(
-      'tina/panels-tui',
-      (c) => PresentationPlugin(
-        id: 'tina/panels-tui',
-        source: null,
-        commands: [
-          Command(
-            name: 'close',
-            description: 'close the focused panel (Ctrl+X)',
-            handler: (_) =>
-                c.terminal.writeln('Panels require the interactive console.'),
-          ),
-        ],
-      ),
-      description:
-          'Renders conversations in terminal panels with focus, minimize and '
-          'close controls. Opening additional conversations from inside a '
-          'running TUI was removed; start one by launching tina (or '
-          '--resume/--continue).',
-      live: false,
-    ),
+    panelsDefinition(),
     PluginDefinition<SessionPluginContext>(
       'tina/chat-tui',
       (c) => ChatPlugin(

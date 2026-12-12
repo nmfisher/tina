@@ -220,6 +220,8 @@ final class SessionAssembly {
     required this.tools,
     required this.configPath,
     required this.descriptors,
+    required this.settingsEndpoint,
+    required this.effectiveModelValue,
     required this.validatePlugins,
     required this.pluginSettings,
     required this.pluginManager,
@@ -265,6 +267,9 @@ final class SessionAssembly {
 
   final String configPath;
   final List<ProviderDescriptor> descriptors;
+  final HttpEndpoint Function(String) settingsEndpoint;
+  /// Uses the same resolution as requests, including /model and --profile.
+  final String? Function(String settingId) effectiveModelValue;
   final void Function(Iterable<String>) validatePlugins;
   final void Function() applySavedConfiguration;
   final void Function() _stopConfigurationUpdates;
@@ -780,6 +785,14 @@ final class SessionAssembly {
       tools: tools,
       configPath: options.configPath ?? defaultConfigPath(),
       descriptors: descriptors,
+      settingsEndpoint: providerTransport?.endpointFor ?? defaultHttpEndpoint,
+      effectiveModelValue: (id) {
+        if (id == activeProfileSetting.id) return profileList().active;
+        if (id == profileMainModelSetting.id) return host.model;
+        if (id == profileSubagentModelSetting.id) return context.subagentModel?.call() ?? host.model;
+        if (id == profileApproverModelSetting.id) return context.approverModel?.call() ?? host.model;
+        return null;
+      },
       validatePlugins: registry.validate,
       pluginSettings: pluginSettings,
       settings: settings,
@@ -831,7 +844,19 @@ final class SessionAssembly {
     ));
     host.commands.publish(Command(
       name: 'settings',
-      description: 'edit session, workspace and global settings',
+      description: 'browse settings or search by category, provider or setting',
+      complete: (prefix) {
+        final term = prefix.trim().toLowerCase();
+        final entries = assembly.settingsBackend.document(SettingScope.global)['providers'] as Map?;
+        return {
+          'models', 'providers', 'limits', 'appearance', 'permissions',
+          'plugins', 'mcp servers', 'modified', 'thinking', 'profiles',
+          for (final provider in assembly.descriptors) provider.id,
+          ...?entries?.keys.cast<String>(),
+          for (final field in assembly.settings.catalog.definitions)
+            field.label.toLowerCase(),
+        }.where((label) => label.startsWith(term)).toList();
+      },
       allowWhileRunning: true,
       handler: (_) async {
         output.writeln(

@@ -8,27 +8,44 @@ the plugins that need it.
 
 ## Editing and inheritance
 
-Open `/settings`. Use ←/→ to switch categories and ↑/↓ to select an entry.
-Wide terminals show a category list alongside settings. Short or narrow
-terminals show the active category in the title. Type to search across
-categories, including disabled plugins and provider and model names.
-Browsing and search open the same editors. Returning from an editor retains
-the query and selection. Escape clears the query before closing the browser.
+Open a category with `/settings limits`, or search with `/settings thinking`
+or `/settings zai`. Tab completes names at the chat prompt. In the browser,
+type to search all categories, including disabled plugins, providers and
+models. Escape clears the search before closing the browser. Returning from
+an editor keeps the query and selection.
 
-The header shows the editing scope. Tab cycles only through supported scopes.
-A Global-only setting automatically targets Global while preserving your
-preferred scope on other rows. Ctrl-R removes the selected override. Press
-`?` for the description, values at each scope and application timing.
-An explicit value equal to the inherited value still creates an override.
+Use ←/→ to switch categories and ↑/↓, Page Up/Down or the wheel to move
+between rows. Click a row to select it and click the selected row to open it.
+Enter edits a value. Space toggles a switch. In **Plugins**, Enter opens a
+plugin’s settings when available. **Plugin scopes** compares all three scopes.
+
+The header shows the editing scope. Tab cycles through supported scopes.
+Global-only rows preserve your preferred scope for other rows. Wide terminals
+also show a pane with the effective value and an entry for each supported
+scope. The dot marks the active source. Click a scope to edit it. Press `?`
+to see the description, inheritance and when the change takes effect.
+
+Open `/settings modified` to see explicit overrides grouped by scope, including
+values equal to the inherited value. Ctrl-R removes the highlighted override.
 The standalone `--configure` editor writes Global settings. In Wasm the
 panel marks in-memory configuration as session only.
 
-Enter edits a value and confirms the edit. Arrow keys change choices. Space
-toggles a switch. In Plugins, Enter opens a plugin’s settings if available.
-Use **Plugin scopes** to compare all scopes. The provider and profile tables
-stage changes until Ctrl-S. Enter also applies the provider tree on ordinary
-rows. Escape discards pending edits. A generation form saves independently
-on Enter, including when opened inside a provider draft.
+### Saving changes
+
+Simple changes such as toggling a switch take effect on confirmation.
+**Providers**, **Model profiles** and **Generation** show **Unsaved** while
+you edit. Ctrl-S or F2 saves the draft. Escape cancels an unfinished field,
+clears a filter or goes back one level. Before leaving a changed draft, choose
+**Keep editing** or **Discard changes**. Inside a provider’s advanced settings,
+Enter on the generation form stages the changes in the same provider draft.
+
+In a provider’s detail view, press Enter on **API key** or **Auth token**
+to replace it. Blank input keeps the current credential. To remove it,
+press Ctrl-U on the credential row and confirm, then save the draft.
+Base URLs accept HTTP or HTTPS without embedded credentials, a query or a
+fragment. **Test connection** sends a GET to the displayed base URL only
+when selected. It sends no provider credentials or model prompt. An HTTP
+status confirms that a server responded, even if it refused the request.
 
 | Scope | Storage | Applies to |
 |---|---|---|

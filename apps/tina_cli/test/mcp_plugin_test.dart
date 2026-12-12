@@ -227,9 +227,8 @@ void main() {
         }
 
         await waitFor(() => editor.isEditing);
-        io.feedBytes('/settings\r'.codeUnits);
+        io.feedBytes('/settings mcp servers\r'.codeUnits);
         await waitFor(() => editor.isReadingKey);
-        io.feedBytes('MCP servers\r'.codeUnits);
         await waitFor(() => visible().contains('Add local server (name)'));
         expect(visible(), contains('5 tools connected'));
         assembly.pluginSettings.apply(
@@ -254,7 +253,8 @@ void main() {
         expect(restored, isNot(isA<ConsoleContribution>()));
         await assembly.host.send('reconnect');
         expect(restored.tools, hasLength(10));
-        io.feedBytes('MCP servers\r'.codeUnits);
+        // Re-enablement restores the category. Filter from the fallback page.
+        io.feedBytes('MCP servers'.codeUnits);
         await waitFor(() => visible().contains('Add local server (name)'));
         expect(visible(), contains('5 tools connected'));
         editor.inject(EscapeKey());

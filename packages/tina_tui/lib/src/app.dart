@@ -46,6 +46,7 @@ Future<int> runApp(
   LineEditor? terminalEditor;
   var ownsTty = false;
   bool? previousEchoMode, previousLineMode;
+  void Function()? restoreFlowControl;
   try {
     if (workspace != null && createSession == null) {
       throw ArgumentError('A workspace requires a session factory');
@@ -93,6 +94,7 @@ Future<int> runApp(
         previousLineMode = s.io.lineMode;
         s.io.setEchoMode(false);
         s.io.setLineMode(false);
+        restoreFlowControl = TerminalStartupSnapshot.suspendFlowControl();
       } catch (_) {}
     }
     if (!s.passthrough) s.enterAltScreen();
@@ -199,6 +201,7 @@ Future<int> runApp(
       await interruptSubscription?.cancel();
       await resizeSubscription?.cancel();
       if (ownsTty) {
+        restoreFlowControl?.call();
         try {
           if (s != null && previousEchoMode != null) {
             s.io.setEchoMode(previousEchoMode);
@@ -310,6 +313,7 @@ final class StartupTerminal {
   String? get tmuxNotice => _tmuxNotice;
   final bool? _echo;
   final bool? _line;
+  void Function()? _restoreFlowControl;
   bool _closed = false;
 
   factory StartupTerminal.open(
@@ -331,6 +335,7 @@ final class StartupTerminal {
       if (!native) {
         screen.io.setEchoMode(false);
         screen.io.setLineMode(false);
+        terminal._restoreFlowControl = TerminalStartupSnapshot.suspendFlowControl();
       }
       screen.enterAltScreen();
       return terminal;
@@ -360,6 +365,7 @@ final class StartupTerminal {
     if (_closed) return;
     _closed = true;
     // Restoring modes precedes closing stdin; Dart can release its descriptor.
+    _restoreFlowControl?.call();
     if (_echo != null) screen.io.setEchoMode(_echo);
     if (_line != null) screen.io.setLineMode(_line);
     editor.close(reportLatency: false);
