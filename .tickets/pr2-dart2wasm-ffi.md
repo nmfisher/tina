@@ -14,6 +14,9 @@ tags: [wasm, dart2wasm, ffi, sdk-patch, componentize, ci]
 
 Branch: `asb/dart2wasm-ffi-p2`, cut fresh from `origin/main` (`cb72ff9f`,
 PR 1 merged). Nothing pushed. Commits are per step, plus this report.
+**Review round 2 rebased it onto #119** (`asb/dart-calls-c-wasm-p1-followup`,
+after that branch's own round-2 fixes A1–A3) — the section below is the
+current state of the pipeline, the CI and the decisions.
 
 **Result: PASS.** The same `@Native` FFI declaration file — unchanged from
 PR 1 except where this report says so — compiles for native AOT and for
@@ -129,6 +132,10 @@ compiler gets past packaging, and its `WasmI32(runtimeValue)` module fails
 validation instead — PR 1's finding, unchanged.
 
 ## Step 5 — CI and the missing-export case
+
+(As delivered on the fresh branch. Review round 2 moved the fixture job
+and folded `missing_export_test.sh` into `link_failure_cases.sh` — see
+below.)
 
 `.github/workflows/dart-embedder.yml` gains a `fixture` job that consumes
 the bundle this run built (the same artifact hand-off the publish job
@@ -276,6 +283,205 @@ running the suite. Nothing pushed.
 five-function plugin world; #115 added `on-input` (`component_2`) and
 shifted the names after it. Updated to the six-function document.
 
+## Review round 2 (Nick, B1–B4) — rebased onto #119: one pipeline, one fixture job
+
+Nick's verdict on both PRs: merge #119 first, rebase #118 onto it and
+integrate; the pass condition is the COMBINED pipeline green on CI. Done
+on the rebased branch — 12 commits on `c947e044` (#119 after A1–A3): the
+#118 commits rebased (ten, one became empty and was dropped, below) plus
+`29890814` (B2), `c5c751e5` (B3/B4) and this report's update. Nothing
+pushed; CI has the final word.
+
+**Result: PASS locally, as the `fixture` job runs it.** From a clean
+build directory, in the job's order: the 12 packaging failure cases
+(`PASS: all packaging failure cases fail at the packaging boundary`),
+the reverse-ordered sibling case, `dart test -r expanded` (3/3), the pass
+condition (`PASS: native AOT and Dart/Wasm agree on the 8 recorded
+values`, the constructor case included), 31 `componentize_test` tests,
+6 CLI tests — and, from #119's A3, the 23 config/policy unit tests. The
+case runner ran under an empty HOME throughout (no Tina config).
+
+### B1 — the rebase: five files, four compile errors
+
+- **Conflicts** in `build_wasm.sh`, `wasm_test.sh`, the fixture README,
+  `componentize_test.rs` and `host/Cargo.toml` — all "both sides added
+  to the same place": #119's build-from-current-source / empty-HOME /
+  link-check tests and #118's snapshot overrides / native AOT comparison
+  / ffi-namespace tests. Resolved by keeping both: the scripts take
+  `DART2WASM_SNAPSHOT`/`PLATFORM_DILL` AND run `build.sh` first AND give
+  the case runner an empty HOME; the test file keeps both appended
+  sections with one set of shared helpers; the README was rewritten for
+  the integrated pipeline.
+- **Compile errors** in the auto-merged Rust: #119 turned
+  `ImportKind::Memory` into `Memory(MemoryType)` (limits are checked
+  now) — two pattern matches; #119's `assemble` takes the extras already
+  parsed (`extras[index].core`), so #118's re-parse of the module went;
+  and the test file's `Linker` import arrived one commit late (below).
+- **#119's stricter validation kept in full** — every edge in
+  `check_link`, the layout contract, the order, the final validation.
+  The one place #118's code conflicted with it, `ffi.memory` having no
+  provider, became B2's rule instead of an exemption.
+- History note: the "six functions" test fix is identical on both
+  branches, so that #118 commit became empty and was dropped; the
+  ffi-namespace tests its snapshot carried (and that did not compile
+  where they sat — `ffi_argument` arrives in the next commit) moved into
+  the commit that adds `ffi_argument`. Every commit compiles.
+
+### B2 (P1) — the memory provider resolves under any name; a module with its own memory is rejected
+
+**The reproduction, here.** `fixture.c` linked without
+`-Wl,--import-memory` (so the module defines a 64 KB memory of its own
+and imports only the two allocator functions), packaged against the real
+program with the memory-provider resolution in place but without the
+address-space check:
+
+```text
+shared memories: ffi.memory
+extra modules: package:c_fixture/src/c_fixture_native.dart
+packaging exit: 0
+...
+Caused by:
+    0: memory fault at wasm address 0x110110 in linear memory of size 0x10000
+    1: wasm trap: out of bounds memory access
+```
+
+`fix_malloc` allocated in the runtime's memory (the allocator's), Dart
+wrote the string there through `ffi.memory`, and the module read it in
+ITS OWN memory. The check that existed handled a module literally named
+`ffi` — but the binding names the C module by its asset id, and the
+program's pointer memory is `ffi.memory`; nothing tied the two together.
+
+**Decision 1 — the memory provider is a rule, not a name.** A memory the
+program imports under any module name other than `libc` — dart:ffi's
+`ffi` in 3.14; the name is the SDK's choice — resolves to the runtime
+memory provider: the runtime helpers' memory, the one every C module is
+instantiated against.
+
+- `check_link` validates that import against the runtime helpers' `memory`
+  export (limits, index type, sharedness — the existing memory
+  diagnostics now apply to it); a function imported through the same
+  name still needs a module of that name.
+- `patch_imports` records it in `shared_memories` (`ffi.memory`).
+- `assemble` passes ONE program argument per such name: the runtime
+  helpers' instance, or — when an extra module has that name (an
+  asset-less `@Native`) — a synthetic instance merging the runtime
+  memory with that module's function exports (`Linker::memory_argument`,
+  the renamed `ffi_argument`; the merge is unchanged). The one `ffi`
+  left in the code is a doc comment.
+
+**Decision 2 — the address-space contract.** The program's pointers are
+addresses in that memory. A C module is usable behind them only if its
+own loads and stores hit the same memory: it must import it from the
+runtime helpers (`-Wl,--import-memory`, as `build.sh` builds the
+fixture). A module that DEFINES a memory has its own address space, and
+is rejected — naming the module, its memory and the pointer memory:
+
+```text
+tina-componentize: extra module package:c_fixture/src/c_fixture_native.dart defines its own linear memory (memory 0), but the program's pointers address the shared runtime memory (it imports ffi.memory, which the runtime helpers provide): the module's loads and stores would hit a different address space, so a pointer the runtime allocator returns is out of bounds or wrong inside it. Build the module against the shared memory (import it: -Wl,--import-memory, so it imports env.memory or libc.memory)
+```
+
+Scope: a program that imports NO memory passes no pointers into a
+module, so for it a self-contained module stays fine (not a dart2wasm
+program: it imports its own heap). A module that imports the shared
+memory AND defines one is rejected too (deliberately: two memories, one
+of them unaddressed). The check is structural like the layout checks
+(the memory section), so stripped builds are checked the same way; a
+module whose code writes a constant address is still not detected (the
+pre-existing limit).
+
+Proof: the trap above is the negative control (the check disabled);
+enabled, the same module is rejected and no artifact is written. Nine
+Rust tests pin it (the resolution under a name that is not `ffi`, at
+instantiation and in the limits diagnosis; function imports through the
+provider name; the merge; a module defining a memory behind the
+pointers — alone, with the shared memory also imported, under the
+provider's own name; `memory_argument`'s own refusal as defense in
+depth; the no-memory-import program leaving such a module alone) plus a
+CLI case, and `link_failure_cases.sh`'s **`private-memory`** case runs
+the real `fixture.c` through it.
+
+### B3 — #119's strict C build is the #118 fixture's build
+
+After the rebase `build.sh` is #119's — freestanding
+(`-ffreestanding -nostdlib`), the two allocator imports as the only
+allowed undefined symbols, the four ABI functions exported explicitly,
+`-z,stack-size=0`, and the python import/export-set check — and
+`build_wasm.sh` runs it on every normal build before packaging (an
+explicit `C_MODULE` still overrides). The #118 fixture (`fixture.c`
+with `int32_t fix_count(const char *, int32_t *)`) builds under it
+unchanged: imports `env.memory`, `env.dart_realloc`, `env.dart_free`;
+exports the four ABI functions. Clang 18 here; the CI job installs
+`clang lld`. Clang 23's `env.strlen` conversion cannot reappear:
+`-ffreestanding` keeps the byte loop, the allow-list fails the link on
+anything else, the import-set check fails the build, and
+`unresolved-symbol` is a packaging failure case on top.
+
+### B4 — the pipeline and CI: one fixture job, where the compiler is
+
+- **The scripts** (`link_failure_cases.sh`, `sibling_order_test.sh`,
+  `wasm_test.sh`, `build_wasm.sh`) pass the C module under the asset id
+  the program imports it by (`package:c_fixture/src/c_fixture_native.dart`),
+  take `DART2WASM_SNAPSHOT`/`PLATFORM_DILL` from the environment (the
+  patched snapshot and its platform dill from the embedder bundle), and
+  the generated C in the failure cases that imports the fixture module
+  (the cycle, the self-import) names it the same way. The sibling
+  script's checker reads the fixture app's two cases (the eight values
+  and the constructor case), as `wasm_test.sh` does.
+- **`missing_export_test.sh` is gone**: `link_failure_cases.sh`'s
+  `missing-export` case is the same rename technique with the same
+  assertion, against the real program's imports, plus the stale-artifact
+  guarantee — one script owns the failure cases. Twelve now: the ten
+  from #119 plus `private-memory` (B2) and `stale-path` (#119's A2),
+  every one a rebuild over stale files at the same output paths.
+- **The `fixture` job in `dart-embedder.yml` is the WHOLE pipeline**, in
+  order: the failure cases, the sibling case, the native reference test,
+  the pass condition, then the componentizer's Rust tests. It is the one
+  place the fixture can run: the `@Native` declarations need the patched
+  dart2wasm (on the stock snapshot the asset id splits at the wrong dot
+  and the packaging step refuses the program), and
+  the only patched snapshot is the one that workflow's `build` job makes
+  and hands over as an artifact — never a stale release, and a
+  cross-run artifact would be exactly that for a PR that changes the
+  patch. Its trigger paths now cover the case runner, the policy, the
+  compile profile, the host manifest and the componentizer's tests.
+- **`ci.yml`'s `host_fixture` job becomes `host_rust`**: the host crate's
+  Dart-free Rust tests (the componentizer's and the packaging CLI's),
+  selected by the selector's `host_rust` output — #119's A1 made that job
+  runnable, and on the integrated fixture it could only have failed on
+  the stock compiler. The selector's path list follows, and
+  `ci_selection_test.dart` keeps the A1 guard (every output a condition
+  reads is declared) and adds: ci.yml has no `host_fixture` job, and
+  dart-embedder's `fixture` job runs the three scripts.
+
+### Decisions surfaced (round 2)
+
+1. **By rule, not by name.** Nothing in the componentizer knows the
+   string `ffi`; the resolution is "a memory import under a name that is
+   not the runtime helpers' own". A future SDK that imports dart:ffi's
+   memory under another name needs no change here.
+2. **One memory, enforced.** The address-space contract rejects a module
+   that defines a memory outright when the program imports one — rather
+   than trying to validate two-memory modules or honoring a module's own
+   memory export as the pointer memory. The runtime helpers' memory is
+   the address space; the supported shape is the fixture's.
+3. **The fixture job moved out of `ci.yml`.** #119's `host_fixture` job
+   was correct for #119's fixture (the hand-written binding compiles on
+   the stock compiler) and cannot run #118's; the Rust tests stay in
+   `ci.yml` (`host_rust`, fast, every host change), the pipeline runs in
+   `dart-embedder.yml` where the patched compiler is built.
+4. **`missing_export_test.sh` folded** into the failure-case script
+   (same technique, stronger guarantee); the dart-embedder job runs the
+   whole set instead.
+5. **Scope not changed:** the compile service (`extra_modules: &[]`) is
+   untouched; the memory-provider resolution and the address-space check
+   live in the shared componentizer, so programmatic callers get them.
+
+### Remainders (unchanged from above)
+
+`asTypedList` / `toNativeUtf8` on dart2wasm (PR 3); ABI-specific integer
+pointers; constant-address writes undetected by the structural checks;
+coordinated placement out of scope.
+
 ## Reproduce
 
 ```sh
@@ -287,13 +493,23 @@ host/toolchain/build_dart_embedder.sh --dart-sdk <official-3.14.0-sdk>
 (cd host && cargo build -p tina-wasm-host --bin tina-case-runner)
 export DART2WASM_SNAPSHOT=<bundle>/dart2wasm/dart2wasm_product.snapshot
 export PLATFORM_DILL=<bundle>/dart2wasm/dart2wasm_standalone_platform.dill
-host/testdata/c_fixture/dart/tool/wasm_test.sh
-host/testdata/c_fixture/dart/tool/missing_export_test.sh
+# the `fixture` job's steps, in order:
+host/testdata/c_fixture/dart/tool/link_failure_cases.sh   # 12 failure cases
+host/testdata/c_fixture/dart/tool/sibling_order_test.sh
+(cd host/testdata/c_fixture/dart && dart pub get --enforce-lockfile && dart test -r expanded)
+host/testdata/c_fixture/dart/tool/wasm_test.sh            # the pass condition
+cargo test --manifest-path host/Cargo.toml --test componentize_test
+cargo test --manifest-path host/crates/tina_componentize/Cargo.toml
 ```
 
 The bundle is `build/dart-embedder/libtina_dart_compiler-deps-3.14.0-<target>/`
 (the tarball's contents). Without `DART2WASM_SNAPSHOT` the scripts use the
-SDK's own unpatched snapshot, which fails as shown above.
+SDK's own unpatched snapshot, whose FFI transform splits the asset id at
+the wrong dot (module `package:c_fixture/src/c_fixture_native`, name
+`dart.fix_free`); the packaging step refuses it — `the program imports
+package:c_fixture/src/c_fixture_native.dart.fix_free, which no module
+provides: pass the providing module with --module <name>=<file>` — never
+silently.
 
 ## Files
 
@@ -303,13 +519,22 @@ SDK's own unpatched snapshot, which fails as shown above.
   `host/toolchain/dart_embedder/assemble_bundle.sh`,
   `host/toolchain/dart_embedder/README.md` — both patches applied
   drift-fail; the dart2wasm snapshot built and shipped in the bundle.
-- `host/src/componentize/mod.rs`, `host/crates/tina_componentize/src/main.rs`
-  — `ffi.memory` wired to the runtime helpers' instance;
-  `shared_memories` in the report.
+- `host/src/componentize/{mod.rs,core.rs,component.rs}` — the memory
+  provider resolved by rule (`memory_providers`, `check_link`,
+  `patch_imports`, `assemble`), the address-space check
+  (`check_address_space`), `Linker::memory_argument`; `shared_memories`
+  in the report.
 - `host/testdata/c_fixture/` — the C fixture (`fix_count`'s out-parameter
   is `int32_t`), the single `@Native` binding file, the wasm app with the
-  `WasmI32` constructor case, the native AOT app, `build_wasm.sh`
-  (`--enable-experimental-ffi`, `DART2WASM_SNAPSHOT`/`PLATFORM_DILL`),
-  `wasm_test.sh` (both backends compared), `missing_export_test.sh`.
-- `.github/workflows/dart-embedder.yml` — the `fixture` job, the trigger
-  paths, `publish` gated on it (step 5).
+  `WasmI32` constructor case, the native AOT app, `build.sh` (#119's
+  strict build), `build_wasm.sh` (`--enable-experimental-ffi`,
+  `DART2WASM_SNAPSHOT`/`PLATFORM_DILL`, builds the C module first),
+  `wasm_test.sh` (both backends compared), `link_failure_cases.sh`
+  (twelve, on the asset-id module name), `sibling_order_test.sh`.
+- `host/tests/componentize_test.rs` (31), `host/crates/tina_componentize/
+  tests/cli.rs` (6) — the link checks, the memory provider, the address
+  space, the CLI's failure behavior over stale artifacts.
+- `.github/workflows/dart-embedder.yml` — the `fixture` job (the whole
+  pipeline), the trigger paths, `publish` gated on it;
+  `.github/workflows/ci.yml` — `host_rust` (the host crate's Rust tests);
+  `tool/repository/bin/select_packages.dart` — its selection.
