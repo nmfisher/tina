@@ -24,6 +24,12 @@ identified — including the shared-memory collision — fails at the
 packaging boundary with a named cause and no artifact; and CI covers both
 paths with Dart 3.14.0.
 
+**Review round 2 (below):** the CI job could never run (its selector
+output was not exposed), a failed rebuild over the same output paths
+left the previous artifacts, and the case runner required a config no
+CI machine has. All three fixed, one commit each, with negative
+controls; the job's steps run green locally in its order.
+
 ## Verified first: the baseline on `cb72ff9f`
 
 - `host/testdata/c_fixture/dart/tool/wasm_test.sh` from a fresh checkout
@@ -183,7 +189,125 @@ address (rather than a data segment or a stack) is not detected.
 
 **Which CI jobs actually ran:** none — nothing was pushed. Every command
 the job runs was executed here with the container's toolchain; the
-workflow is submitted for the PR's own CI run.
+workflow is submitted for the PR's own CI run. (Review round 2 found the
+job could not have run even once pushed — A1 below.)
+
+## Review round 2 (Nick, A1–A3) — the job runs, a failed rebuild leaves nothing, the runner needs no config
+
+Three findings, one commit each (`f157425d`, `d72f449d`, `3f12080a`),
+all on this branch. Every `host_fixture` job step was then run locally
+in the job's order: the eleven packaging failure cases, the reverse-
+ordered sibling case, `dart test -r expanded` (3/3), `wasm_test.sh`
+(`PASS: 8 recorded values match the native reference`), the 20
+`componentize_test` tests, the crate's 5 CLI tests and the 23
+config/policy unit tests. Nothing pushed; CI has the final word.
+
+### A1 — the new CI job never ran (P1)
+
+The selector wrote `host_fixture=true|false` to `$GITHUB_OUTPUT` from
+the start, but the `changes` job declared only `packages`, `interactive`
+and `full` as outputs. A dependent job sees only declared outputs, so
+`needs.changes.outputs.host_fixture` was empty and the fixture job was
+skipped on every run — the whole CI section above was never exercised.
+
+- `ci.yml`: `host_fixture: ${{ steps.select.outputs.host_fixture }}`.
+- `select_packages.dart`: the fixture job's path list and its selection
+  are now `hostFixturePaths` / `needsHostFixture` (tested like
+  `needsInteractiveChecks`).
+- `ci_selection_test.dart`: the guard that would have caught it — every
+  `needs.changes.outputs.<name>` a job condition reads must be declared
+  by the `changes` job. Negative control: on the previous `ci.yml` the
+  test fails naming `host_fixture`. Plus the fixture job's own
+  `needs`/`if`, and the selection (each exercised path selects; a
+  `packages/core`, `tool/repository/test` or `README.md` change does
+  not; a full run does).
+
+### A2 — failed rebuilds left stale artifacts (P2)
+
+A failed packaging with the SAME `--output`/`--report` paths as a
+previous success left the old component and the old success report in
+place, looking fresh. The negative tests only ever used fresh paths.
+
+**Decision: atomic rebuild, removed first.** The CLI removes whatever
+sits at the two output paths before the link is attempted (after the
+arguments are validated) and writes the new files whole (a sibling
+temporary file renamed into place). A failed run exits nonzero, names
+the cause and leaves no component and no report at those paths; a crash
+mid-write leaves no truncated file either. Removing first rather than
+on failure: a failure path that itself dies (a panic, a kill, a full
+disk) must not be able to leave the stale pair behind. The shared
+`componentize()` is pure — bytes in, bytes out, nothing written until
+it succeeds — so the contract lives in the CLI, the one place the
+packaging step writes files. (The compile service's output slot is the
+plugin registry's: a failed plugin rebuild must leave the loaded
+artifact alone, and it does; unchanged.)
+
+Proof, both layers, each with a negative control:
+
+- `tests/cli.rs`: every failure case plants a previous run's component
+  and report at the output paths before the CLI runs and requires both
+  gone after it fails. With the removal disabled, all five fail with
+  "the failed rebuild left the previous run's output component at the
+  same path behind".
+- `link_failure_cases.sh`: every case is a rebuild over stale files at
+  the same paths, and the new **`stale-path`** case is the explicit one
+  — a REAL successful packaging first (502 106-byte component and a
+  success report), then the failing rebuild (the renamed-export module)
+  over both:
+
+  ```text
+  previous run: 502106 bytes at .../negative/stale-path/app.component.wasm, report at .../negative/stale-path/app.report.json
+  tina-componentize: the program imports fixture.fix_count: no function export named fix_count in extra module fixture
+  PASS: stale-path
+  ```
+
+  On the previous binary the script stops at its first case with
+  `FAIL: missing-export: the failed rebuild left the previous run's
+  component at the same path`. Eleven cases now.
+- `sibling_order_test.sh` no longer `rm -f`s the outputs itself: the
+  tool owns the contract.
+
+### A3 — the case runner needed `~/.tina/config` (P1, shared with #118)
+
+`tina-case-runner` shared the packaged host's default discovery, which
+requires the user's config: with no `~/.tina/config` it died with
+`no tina config found at ... - run tina once to create one, or pass
+--config-file=<path>` before the component ran. A CI machine has none,
+so once A1 let the job run it would have failed here — and this is the
+root cause of #118's fixture-job failure too.
+
+**The runner's config contract (`ConfigRequirement`):**
+
+| Entry point | Requirement | default location has a config | no config / no HOME |
+| --- | --- | --- | --- |
+| `tina-wasm-host`, the TUI leg | `Required` | mounted read-only as before | the old launch error, unchanged |
+| `tina-case-runner` | `Optional` | mounted read-only as before (an engine case that reads the config still finds it) | no config mount; the session runs (`CapabilityPolicy::from_workspace`: the workspace read-write, no `/tina-config`) |
+
+`--config-file=<path>` names one explicitly for both. A named file that
+is missing, and a config that exists but does not parse, are errors for
+both: silently ignoring a broken config would hide the problem on
+exactly the machines that have one. `resolve_config` is the one place
+the decision is made; six unit tests pin the table above, and
+`from_workspace` its preopen set (one: the workspace).
+
+The fixture scripts make the proof explicit rather than relying on the
+machine being clean: `wasm_test.sh` and `sibling_order_test.sh` run the
+case runner with `HOME=<empty directory>`, so on a dev box WITH a
+`~/.tina/config` the run is the CI machine's. Both pass that way here
+(eight values; `6 / divisor() = 3.0`).
+
+### Decisions surfaced
+
+1. **A2 is remove-first, not delete-on-failure** — the failure path is
+   not trusted to run. Temp-and-rename covers the crash-mid-write case.
+2. **A2 lives in the CLI, not in `componentize()`** — the shared
+   componentizer writes nothing; the compile service's artifact slot has
+   the opposite, intended semantics (above).
+3. **A3 changes the case runner, not the scripts' environment alone** —
+   a script-created minimal config would have hidden the dependency; a
+   case run now needs nothing but the component. The empty HOME in the
+   scripts is the proof, not the fix. The packaged host's behavior is
+   byte-for-byte unchanged.
 
 ## Tool versions (this container)
 
@@ -226,3 +350,8 @@ cargo test --manifest-path host/crates/tina_componentize/Cargo.toml
 - `host/testdata/c_fixture/README.md`,
   `host/crates/tina_componentize/README.md` — the tested commands, the
   overrides, the supported memory layout and the failure behavior.
+- Review round 2: `host/crates/tina_componentize/src/main.rs` (the
+  atomic rebuild), `host/src/runner.rs`, `host/src/policy.rs`,
+  `host/src/bin/case_runner.rs` (the config contract),
+  `tool/repository/test/ci_selection_test.dart` (the outputs guard),
+  `host/README.md` (both entry points' config behavior).
