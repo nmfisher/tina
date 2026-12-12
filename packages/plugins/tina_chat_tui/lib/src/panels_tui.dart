@@ -20,6 +20,7 @@ final class PanelsView
     if (panels == null) return null;
     return switch (name) {
       'close' => panels.closeFocused(),
+      'panels' when panels is _Workspace => panels.showPanels(),
       _ => null,
     };
   }
@@ -63,6 +64,12 @@ final class _View {
   final submissions = <Future<void>>{};
   void Function()? unbindQueueStatus, releaseActivity;
   bool closed = false, minimized = false;
+
+  String get activity => switch (session) {
+        ConsoleApprovalStatus(awaitingApproval: true) => 'awaiting approval',
+        ConsoleSessionView(busy: true) => 'running',
+        _ => 'idle',
+      };
 }
 
 final class _Workspace implements ConsolePanels {
@@ -84,7 +91,7 @@ final class _Workspace implements ConsolePanels {
       choices: () => [
             for (final view in views)
               PanelChoice(
-                  view.frame.label,
+                  '${view.frame.label} · ${view.activity}',
                   view.minimized
                       ? 'minimized'
                       : view.frame.isParked
@@ -144,6 +151,12 @@ final class _Workspace implements ConsolePanels {
     }
   }
 
+  Future<void> showPanels() async {
+    if (stopped || active == null || editor.isReadingKey) return;
+    focus.focusPanel(panelStatus);
+    panelStatus.open(views.indexOf(active!));
+  }
+
   void _submit(String line) {
     final target = active;
     if (stopped || target == null || target.closed || line.isEmpty) return;
@@ -152,6 +165,8 @@ final class _Workspace implements ConsolePanels {
     target.history.add(line);
     final parts = line.trim().split(RegExp(r'\s+'));
     switch (parts.first) {
+      case '/panels':
+        unawaited(showPanels());
       case '/close':
         unawaited(closeFocused());
       default:
@@ -218,10 +233,10 @@ final class _Workspace implements ConsolePanels {
         final label = '${frame.label.split(':').first}: ${session.label}';
         if (frame.label != label) {
           frame.relabel(label);
-          panelStatus.refresh();
           if (identical(active, view)) view.context.refreshInput();
         }
         frame.setBusy(session.busy);
+        panelStatus.refresh();
         view.context.refreshStatus();
         if (session.quitRequested && !done.isCompleted) done.complete();
       });

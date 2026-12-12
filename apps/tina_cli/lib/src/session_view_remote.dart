@@ -140,7 +140,7 @@ SessionPresentation presentationForRemote(PipesConnection connection,
       listenViews: views.listen,
       listenTheme: (listener) => () {},
       settingsFor: (context) => SessionSettingsView(
-          open: () async =>
+          open: (_) async =>
               'The remote engine serves settings discovery only. Edit the '
               'config file and restart to apply.',
           repaint: () {},
@@ -150,7 +150,10 @@ SessionPresentation presentationForRemote(PipesConnection connection,
 /// Decision dialog for the engine's approval asks: `y` allow once, `a`
 /// allow always (permission asks only), `n` or Esc deny. Escape denies —
 /// a closed dialog never leaves the turn hanging on an unrendered ask.
-final class PipesApprovalView implements ConsoleContribution {
+final class PipesApprovalView implements ConsoleContribution, ConsoleApprovalStatus {
+  @override
+  bool get awaitingApproval => approvals.pending.isNotEmpty;
+
   PipesApprovalView(this.approvals);
   final PipesApprovals approvals;
   ConsoleContext? _context;

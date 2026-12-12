@@ -231,7 +231,7 @@ def check_provider_discovery(workspace, env, port):
     directory.mkdir()
     config = directory / 'config'
     config.write_text('[default]\nprovider = "zai-coding-plan"\nmodel = "glm-fixture"\n'
-                      'plugins = ["tina/system-instruction", "tina/providers", "tina/chat-tui"]\n'
+                      'plugins = ["tina/system-instruction", "tina/providers", "tina/chat-tui", "tina/panels-tui"]\n'
                       '[providers.zai-coding-plan]\napi_key = "fixture-key"\n')
     terminal = Terminal(['tina-wasm-host'], env, 100, 28, cwd=workspace)
     try:
@@ -252,7 +252,15 @@ def check_provider_discovery(workspace, env, port):
     }))
     terminal = Terminal(['tina-wasm-host'], env, 100, 28, cwd=workspace)
     try:
-        terminal.expect('glm-fixture')
+        terminal.expect('glm-fixture >')
+        start = terminal.send('/settings modified\r')
+        terminal.expect('Settings · Modified', start)
+        start = terminal.send('\x1b')
+        terminal.expect('Settings closed.', start)
+        start = terminal.send('/panels\r')
+        terminal.expect('idle · visible', start)
+        terminal.send('\r')
+        terminal.expect_idle()
         terminal.send('Test provider discovery\r')
         terminal.expect('Catalog provider replied')
         terminal.quit()

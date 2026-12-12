@@ -77,10 +77,9 @@ void main() {
     }
 
     await waitFor(() => editor.isEditing);
-    io.feedBytes('/settings\r'.codeUnits);
+    io.feedBytes('/settings mcp servers\r'.codeUnits);
     await waitFor(() => editor.isReadingKey);
-    // MCP is now a top-level category (no Permissions detour).
-    io.feedBytes('MCP\r'.codeUnits);
+    // Open the category directly, regardless of its position.
     await waitFor(() => visible().contains('Add local server (name)'));
     // The compact row shows the label left, the toggle value right.
     expect(visible(), contains(RegExp(r'blender\s+On')),
@@ -112,7 +111,7 @@ void main() {
     expect(McpConfigStore(config.path).read().single.enabled, isTrue);
 
     // Esc closes the details submenu (back to the MCP server list), then the
-    // second Esc leaves the category, the third closes the panel.
+    // second Esc closes the panel.
     editor.inject(escape);
     try {
       await waitFor(() => visible().contains('Add local server (name)'));
@@ -123,7 +122,6 @@ void main() {
     }
     expect(visible(), contains('blender'),
         reason: 'Esc leaves the details submenu but keeps the MCP list open');
-    editor.inject(escape);
     editor.inject(escape);
     try {
       // The closing toast says "Settings closed." — check the dialog frame

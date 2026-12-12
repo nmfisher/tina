@@ -70,7 +70,23 @@ class SessionPicker {
   final List<SessionChoice> sessions;
   final Future<InputEvent> Function()? readEvent;
   OverlayRegion? _overlay;
-  int _selected = 0, _top = 0, _page = 1;
+  final _list = DialogList();
+  String _query = '';
+  int _selected = 0;
+  late List<SessionChoice> _matches = sessions;
+
+  void _filter(String query) {
+    _query = query;
+    final words = query.toLowerCase().trim().split(RegExp(r'\s+'));
+    _matches = sessions.where((s) {
+      final text = [s.title, s.summary, s.model, s.id, sessionSavedTime(s)]
+          .whereType<String>()
+          .join(' ')
+          .toLowerCase();
+      return words.every(text.contains);
+    }).toList();
+    _selected = 0;
+  }
 
   void repaint() {
     final overlay = _overlay;
@@ -78,14 +94,27 @@ class SessionPicker {
     final area = dialogArea(screen.layout);
     final width = area.width.clamp(0, 110);
     final height = area.height;
+    final bounds = Rect(
+        row: area.row,
+        col: area.col + (area.width - width) ~/ 2,
+        width: width,
+        height: height);
     final twoRows = height >= 8;
     final rowsPerSession = twoRows ? 2 : 1;
-    _page = ((height - 4) ~/ rowsPerSession).clamp(1, sessions.length);
-    if (_selected < _top) _top = _selected;
-    if (_selected >= _top + _page) _top = _selected - _page + 1;
-    final body = <String>[];
-    for (var i = _top; i < sessions.length && i < _top + _page; i++) {
-      final session = sessions[i];
+    final showSearch = height >= 6;
+    final page = ((height - (showSearch ? 5 : 4)) ~/ rowsPerSession)
+        .clamp(1, sessions.length);
+    _list.begin(bounds, page);
+    final top = _list.first(_selected, _matches.length);
+    final body = <String>[
+      if (showSearch)
+        _query.isEmpty ? 'Type to search sessions' : 'Find: $_query',
+      if (_matches.isEmpty) 'No matches · Esc clears search'
+    ];
+    for (var i = top; i < _matches.length && i < top + page; i++) {
+      final session = _matches[i];
+      _list.mark(body.length + 1, i);
+      if (twoRows) _list.mark(body.length + 2, i);
       final marker = i == _selected ? '❯' : ' ';
       final text = '$marker ${sessionSavedTime(session)}  ${_preview(session)}';
       body.add(i == _selected
@@ -96,56 +125,50 @@ class SessionPicker {
             '  ${clipDialogText(session.model ?? '', width)}  ${clipDialogText(session.id, width)}'));
       }
     }
-    final footer = '↑↓ choose · Enter resume · Esc cancel';
+    final footer =
+        '↑↓ choose · Enter resume · Esc ${_query.isEmpty ? 'cancel' : 'clear'}';
     final lines = height < 4
         ? [body.first, footer].take(height).toList()
         : dialogBoxLines(
             width: width,
             height: height,
             title:
-                'Resume session · ${_selected + 1}/${sessions.length} · last saved (local)',
+                'Resume session · ${_list.position(_selected, _matches.length)} · last saved (local)',
             body: body,
             footer: footer,
             paint: (text) => screen.colorize(screen.theme.border.focus, text));
-    overlay.update(
-        bounds: Rect(
-            row: area.row,
-            col: area.col + (area.width - width) ~/ 2,
-            width: width,
-            height: height),
-        lines: lines);
+    overlay.update(bounds: bounds, lines: lines);
   }
 
   Future<String?> run() async {
     if (sessions.isEmpty) return null;
     _overlay = OverlayRegion(screen, Rect.empty);
     final cursor = screen.claimCursor();
-    final input = readEvent == null ? editor.openInputSession() : null;
+    final input =
+        readEvent == null ? editor.openInputSession(mouse: true) : null;
     final next = readEvent ?? input!.read;
     try {
       repaint();
       while (true) {
         final event = await next();
-        if (event is EscapeKey ||
-            (event is ControlKey &&
+        if (event is EscapeKey && _query.isNotEmpty) {
+          _filter('');
+        } else if (event is EscapeKey ||
+            event is ControlKey &&
                 (event.code == ControlCode.ctrlC ||
-                    event.code == ControlCode.ctrlD))) {
+                    event.code == ControlCode.ctrlD)) {
           return null;
-        }
-        if (event is ControlKey && event.code == ControlCode.enter) {
-          return sessions[_selected].id;
-        }
-        if (event is ArrowKey) {
-          _selected = switch (event.direction) {
-            ArrowDirection.up => (_selected - 1).clamp(0, sessions.length - 1),
-            ArrowDirection.down =>
-              (_selected + 1).clamp(0, sessions.length - 1),
-            ArrowDirection.pageUp =>
-              (_selected - _page).clamp(0, sessions.length - 1),
-            ArrowDirection.pageDown =>
-              (_selected + _page).clamp(0, sessions.length - 1),
-            _ => _selected,
-          };
+        } else if (event is ControlKey && event.code == ControlCode.enter) {
+          if (_matches.isNotEmpty) return _matches[_selected].id;
+        } else if (event is MouseEvent) {
+          final hit = _list.hit(event);
+          if (hit == _selected) return _matches[_selected].id;
+          if (hit != null) _selected = hit;
+        } else if (DialogList.filter(event, _query) case final text?) {
+          _filter(text);
+        } else {
+          _selected =
+              _list.move(event, _selected, _matches.length) ?? _selected;
         }
         repaint();
       }

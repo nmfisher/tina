@@ -7,6 +7,7 @@ import 'package:tina_tools/tina_tools.dart'
     show ResourceApprovalStore, ToolCommandApprovals;
 import 'assembly_config.dart';
 import 'permission_instructions.dart';
+import 'provider_default.dart';
 import 'config_document.dart';
 import 'configured_provider.dart';
 import 'plugin_settings.dart';
@@ -65,6 +66,7 @@ final class ConfigSettingsManagement implements SettingsManagement {
       void Function()? applyConfiguration,
       void Function() Function(void Function())? listenConfiguration,
       ToolCommandApprovals? commandApprovals,
+      this.endpointFor = defaultHttpEndpoint,
       ClientAccess access = const ClientAccess()})
       : _scoped = scopedSettings,
         _access = access,
@@ -92,6 +94,23 @@ final class ConfigSettingsManagement implements SettingsManagement {
               refresh: false);
         });
   }
+  final HttpEndpoint Function(String) endpointFor;
+
+  @override
+  Future<int> testEndpoint(String baseUrl) async {
+    _checkOpen();
+    _access.requireControl();
+    if (!validProviderEndpoint(baseUrl)) throw const FormatException('Invalid endpoint');
+    final endpoint = endpointFor(baseUrl);
+    try {
+      final response = await endpoint.get('').timeout(const Duration(seconds: 6));
+      await response.body.listen((_) {}).cancel().timeout(const Duration(seconds: 1));
+      return response.statusCode;
+    } finally {
+      endpoint.close();
+    }
+  }
+
   final ScopedSettings _scoped;
   final ClientAccess _access;
   final ConfigSettingsSurface _backend;
@@ -165,6 +184,24 @@ final class ConfigSettingsManagement implements SettingsManagement {
                 for (final model in d.models.values) model.id: model.name
               }),
       ]);
+  @override
+  List<({String id, String name, bool configured, Map<String, String> models})>
+      get providerCatalog {
+    final config = _backend.document(SettingScope.global);
+    final entries = (config['providers'] as Map?) ?? const {};
+    final options = {for (final option in providers) option.id: option};
+    final selected = (config['default'] as Map?)?['provider'] ?? 'anthropic';
+    return [
+      for (final id in {...entries.keys.cast<String>(), ...options.keys})
+        (
+          id: id,
+          name: (entries[id] as Map?)?['name'] as String? ?? options[id]?.name ?? id,
+          configured: entries.containsKey(id) || id == selected,
+          models: providerModels(options[id], (entries[id] as Map?)?.cast<String, dynamic>() ?? {}),
+        ),
+    ];
+  }
+
   @override
   bool get hasCommandApprovals => _backend.permissionStore.filePath != null;
 

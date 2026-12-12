@@ -589,7 +589,7 @@ def smoke(launcher, endpoint, columns, rows):
             assert b'cancelled: escape' not in terminal.output[start:], 'Option scrolling cancelled generation'
             assert len(ModelStub.requests) == active_requests, 'scrolling submitted a message during generation'
             start = terminal.send('/settings\r')
-            terminal.expect('enter select · esc back', start)
+            terminal.expect('Enter edit · Esc close', start)
             terminal.expect_cursor(False)
             assert len(ModelStub.requests) == active_requests
             assert not ModelStub.release_stream.is_set()
@@ -970,10 +970,10 @@ def smoke(launcher, endpoint, columns, rows):
             def plugin_checkbox(plugin_id, checked, scope='session', reset=False):
                 time.sleep(0.1)
                 start = terminal.send('/settings\r')
-                terminal.expect('enter select · esc back', start)
-                terminal.expect('Scope: [session]', start)
+                terminal.expect('Enter edit · Esc close', start)
+                terminal.expect('Edit in [session]', start)
                 time.sleep(0.1)
-                start = terminal.send('Plugins\r')
+                start = terminal.send('Plugin scopes\r')
                 terminal.expect('Plugins · ✓ on in this scope', start)
                 terminal.expect('Session   Workspace Global    All', start)
                 if scope != 'session':
@@ -1001,8 +1001,10 @@ def smoke(launcher, endpoint, columns, rows):
                 # when the plugin is on by default.
                 terminal.expect(
                     '>[✓]' if reset or checked else '>[ ]', start)
-                terminal.send('\x1b')
-                time.sleep(0.1)
+                back = terminal.send('\x1b')
+                terminal.expect('Find: Plugin scopes', back)
+                clear = terminal.send('\x1b')
+                terminal.expect('Main model', clear)
                 closed = terminal.send('\x1b')
                 terminal.expect('Settings saved.', closed)
                 time.sleep(0.1)
@@ -1277,12 +1279,12 @@ def smoke_cli(launcher):
         try:
             terminal.expect('Settings')
             start = terminal.send('Default model\r')
-            terminal.expect('Edit workspace', start)
-            start = terminal.send('global\r')
             terminal.expect('Choose default model', start)
             terminal.expect('filter models', start)
             start = terminal.send('claude-sonnet-4-6\r')
-            terminal.expect('Settings', start)
+            terminal.expect('Find: Default model', start)
+            clear = terminal.send('\x1b')
+            terminal.expect('Type to search', clear)
             start = terminal.send('\x1b')
             terminal.expect('Settings saved. Run tina to start.', start)
             assert terminal.process.wait(timeout=5) == 0
@@ -1300,10 +1302,7 @@ def smoke_cli(launcher):
             terminal = Terminal(launcher + ['--configure', '--config', str(config)], env, 80, 10)
             try:
                 terminal.expect('Settings')
-                terminal.send('\t\t')  # Generation settings persist at Global scope.
                 start = terminal.send('Generation\r')
-                terminal.expect('Generation settings', start)
-                start = terminal.send('\r')  # Select the provider before editing.
                 terminal.expect('Output limit:', start)
                 if not reopen:
                     start = terminal.send('\x1b[200~16,380\x1b[201~')
@@ -1316,13 +1315,15 @@ def smoke_cli(launcher):
                     terminal.expect('Thinking: Off', start)
                     start = terminal.send('\x1b[C')
                     terminal.expect('Thinking: Low', start)
-                    start = terminal.send('\r')
+                    start = terminal.send('\x13')
                     terminal.expect('Settings', start)
                 else:
                     terminal.expect('16,384', start)
                     terminal.expect('Thinking: Low', start)
                     terminal.send('\x1b')  # Cancel without changing the saved section.
                     time.sleep(0.2)
+                clear = terminal.send('\x1b')
+                terminal.expect('Type to search', clear)
                 start = terminal.send('\x1b')
                 terminal.expect('Settings unchanged.' if reopen else 'Settings saved. Run tina to start.', start)
                 assert terminal.process.wait(timeout=5) == 0

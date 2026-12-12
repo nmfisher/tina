@@ -127,7 +127,7 @@ void main() {
     await waitFor(() => visible().contains('Settings'));
 
     // Enter the Plugins submenu.
-    editor.inject(CharInput('Plugins'));
+    editor.inject(CharInput('Plugin scopes'));
     editor.inject(ControlKey(ControlCode.enter));
     try {
       await waitFor(() => visible().contains('✓ on in this scope'));
@@ -152,6 +152,9 @@ void main() {
     expect(view.busy, isTrue, reason: 'Esc in settings must not cancel work');
     expect(view.canCancel, isTrue);
 
+    // Clear the retained search without leaving Settings.
+    editor.inject(EscapeKey());
+    await waitFor(() => visible().contains('Main model'));
     // Esc at the top level closes the panel; work keeps running.
     editor.inject(EscapeKey());
     await waitFor(() => !editor.isReadingKey);
