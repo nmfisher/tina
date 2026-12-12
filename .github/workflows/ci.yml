@@ -69,6 +69,10 @@ jobs:
       packages: ${{ steps.select.outputs.packages }}
       interactive: ${{ steps.select.outputs.interactive }}
       full: ${{ steps.select.outputs.full }}
+      # A job condition sees only the outputs declared here. The selector
+      # emitted `host_fixture` from the start, but it was not listed, so
+      # the `host_fixture` job below never ran (always "skipped").
+      host_fixture: ${{ steps.select.outputs.host_fixture }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -102,8 +106,11 @@ jobs:
   # first (a malformed or unsafe link must fail at the packaging
   # boundary), then the normal entry points: the native reference test,
   # the reverse-ordered sibling case and the pass condition. The case
-  # runner has its own timeout (CASE_RUNNER_TIMEOUT, default 300 s) on top
-  # of the step's.
+  # runner needs no Tina config (the fixture scripts give it an empty
+  # HOME, so the run is the clean machine's even on a dev box) and has its
+  # own timeout (CASE_RUNNER_TIMEOUT, default 300 s) on top of the step's.
+  # The job runs when the selector's `host_fixture` output is true — an
+  # output the `changes` job must expose, or the job is silently skipped.
   host_fixture:
     name: host fixture (Dart calls C through Wasm)
     needs: changes

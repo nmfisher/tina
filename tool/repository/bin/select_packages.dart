@@ -144,6 +144,24 @@ bool needsInteractiveChecks(
           affected.contains('tina'),
     );
 
+/// The paths the host fixture job (ci.yml `host_fixture`) exercises: the
+/// fixture, the shared componentizer, the standalone packaging crate, the
+/// runtime helpers it links against, its tests and the job definition.
+const hostFixturePaths = [
+  'host/testdata/c_fixture/',
+  'host/src/componentize/',
+  'host/crates/tina_componentize/',
+  'host/toolchain/assets/',
+  'host/tests/componentize_test.rs',
+  '.github/workflows/ci.yml',
+];
+
+/// Whether the host fixture job (ci.yml `host_fixture`: the Dart-calls-C-
+/// through-Wasm proof) runs: on a full run, or when anything it exercises
+/// changes.
+bool needsHostFixture(Iterable<String> files, {bool full = false}) =>
+    full || files.any((file) => hostFixturePaths.any(file.startsWith));
+
 Future<void> main(List<String> arguments) async {
   final root = await repositoryRoot();
   final policy =
@@ -216,19 +234,8 @@ Future<void> main(List<String> arguments) async {
     appVersionOnly: appVersionOnly,
   );
   // The host fixture job (ci.yml `host_fixture`): the Dart-calls-C-through-
-  // Wasm proof runs when anything it exercises changes — the fixture, the
-  // shared componentizer, the standalone packaging crate, the runtime
-  // helpers it links against, its own tests or the job definition.
-  const hostFixturePaths = [
-    'host/testdata/c_fixture/',
-    'host/src/componentize/',
-    'host/crates/tina_componentize/',
-    'host/toolchain/assets/',
-    'host/tests/componentize_test.rs',
-    '.github/workflows/ci.yml',
-  ];
-  final hostFixture =
-      full || files.any((file) => hostFixturePaths.any(file.startsWith));
+  // Wasm proof runs when anything it exercises changes.
+  final hostFixture = needsHostFixture(files, full: full);
   // Repository architecture guards check cross-package rules on every code change.
   final selected = {
     ...affected,

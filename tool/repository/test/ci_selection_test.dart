@@ -163,6 +163,23 @@ void main() {
       {'tina_repository_tools'},
     );
   });
+  test('the host fixture job runs on what it exercises, or on a full run', () {
+    for (final path in hostFixturePaths) {
+      expect(needsHostFixture(['$path/changed']), isTrue, reason: path);
+    }
+    expect(needsHostFixture(hostFixturePaths), isTrue);
+    expect(
+      needsHostFixture([
+        'packages/core/lib/api.dart',
+        'tool/repository/test/import_boundary_test.dart',
+        'apps/tina_cli/pubspec.yaml',
+        'README.md',
+      ]),
+      isFalse,
+      reason: 'an unrelated change must not start the fixture job',
+    );
+    expect(needsHostFixture([], full: true), isTrue);
+  });
   test('known executable smoke fixtures select UI consumers only', () {
     final smokeDirectories = {...directories, 'tina_tui': 'packages/tina_tui'};
     final smokeDependencies = {
@@ -247,6 +264,26 @@ dependency_overrides:
       expect(triggers.containsKey('workflow_dispatch'), isTrue);
       expect((jobs['changes'] as Map)['outputs'], contains('packages'));
       expect((jobs['changes'] as Map)['outputs'], contains('full'));
+      // A job condition sees only the outputs the `changes` job declares.
+      // The selector emitted `host_fixture` from the start, but the job
+      // did not list it, so the `host_fixture` job never ran (every run:
+      // "skipped"). Every output a condition reads must be declared.
+      final declared = ((jobs['changes'] as Map)['outputs'] as Map).keys.toSet();
+      final read = <String>{};
+      for (final job in jobs.values.cast<Map>()) {
+        final condition = job['if'];
+        if (condition is! String) continue;
+        read.addAll(
+          RegExp(
+            r'needs\.changes\.outputs\.([A-Za-z_]+)',
+          ).allMatches(condition).map((match) => match.group(1)!),
+        );
+      }
+      expect(read, isNotEmpty);
+      expect(declared, containsAll(read));
+      final fixture = jobs['host_fixture'] as Map;
+      expect(fixture['needs'], 'changes');
+      expect(fixture['if'], "needs.changes.outputs.host_fixture == 'true'");
       final native = jobs['linux_interactive'] as Map;
       expect(native['needs'], 'changes');
       expect(native['if'], "needs.changes.outputs.interactive == 'true'");
