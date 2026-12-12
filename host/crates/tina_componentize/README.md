@@ -175,8 +175,13 @@ cargo test --manifest-path host/Cargo.toml --test componentize_test
 Overrides: `WASM_CC` (default `clang`, must target wasm32) for the C
 build, `TINA_COMPONENTIZE`, `CASE_RUNNER` and `RUNTIME_HELPERS` for the
 binaries and the runtime helpers, `CASE_RUNNER_TIMEOUT` (default 300 s)
-for the case runner. The fixture test is the end-to-end check: it compiles
+for the case runner. The fixture scripts need the patched dart2wasm:
+`DART2WASM_SNAPSHOT` and `PLATFORM_DILL` name its snapshot and platform
+dill (the embedder bundle's `dart2wasm/`); on the stock snapshot the
+`@Native` declarations compile to imports split at the wrong dot, which
+this tool refuses. The fixture test is the end-to-end check: it compiles
 the C fixture to wasm32 from current source, compiles the Dart app to a
 core module, componentizes with the C module linked in, runs the component
 under the case runner and compares the recorded values with a native AOT
-build of the same declarations.
+build of the same declarations. In CI it is `dart-embedder.yml`'s
+`fixture` job (the workflow that builds the patched snapshot).
