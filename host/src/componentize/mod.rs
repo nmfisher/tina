@@ -97,18 +97,458 @@ pub fn componentize(inputs: &Inputs<'_>) -> Result<(Vec<u8>, Report)> {
         core_module_bytes: inputs.core_module.len(),
         ..Report::default()
     };
-    let transformed = transform(module, &mut abi, &mut report, inputs.extra_modules, inputs.admit_clocks)?;
+
+    // The whole link is validated before anything is built: the module
+    // names, every import on every edge (the program's and every extra
+    // module's, against the runtime helpers under both of its aliases and
+    // against the siblings), and the shared-memory layout contract. A bad
+    // link fails here — before an output component or a success report
+    // exists — so nothing downstream can run an older artifact.
+    let runtime = CoreModule::parse(inputs.runtime_helpers)?;
+    let extras = parse_extras(inputs.extra_modules)?;
+    check_module_names(&extras)?;
+    check_link(&module, &extras, &runtime)?;
+    check_layouts(&extras)?;
+    check_order(&extras)?;
+
+    let transformed = transform(module, &mut abi, &mut report, &extras, inputs.admit_clocks)?;
     // Diagnostics: TINA_COMPONENTIZE_DUMP=<dir> keeps the intermediates.
     if let Some(dir) = std::env::var_os("TINA_COMPONENTIZE_DUMP") {
         let _ = std::fs::create_dir_all(&dir);
         let _ = std::fs::write(std::path::Path::new(&dir).join("core.transformed.wasm"), &transformed);
     }
-    let component = assemble(&abi, inputs.runtime_helpers, transformed, inputs.extra_modules, &mut report)?;
+    let component = assemble(&abi, inputs.runtime_helpers, transformed, &extras, &mut report)?;
     if let Some(dir) = std::env::var_os("TINA_COMPONENTIZE_DUMP") {
         let _ = std::fs::write(std::path::Path::new(&dir).join("component.wasm"), &component);
     }
+    // The final artifact is validated with a wasm validator whose feature
+    // set matches the host's compile profile: a link that assembles but
+    // cannot load is a packaging failure, not a runtime surprise.
+    validate_component(&component)?;
     report.component_bytes = component.len();
     Ok((component, report))
+}
+
+/// One extra core module, parsed once for the whole componentize: the
+/// transform/instantiation view plus the layout facts the shared-memory
+/// contract checks.
+struct Extra<'a> {
+    name: &'a str,
+    bytes: &'a [u8],
+    core: CoreModule,
+    layout: Layout,
+}
+
+fn parse_extras<'a>(modules: &[ExtraModule<'a>]) -> Result<Vec<Extra<'a>>> {
+    modules
+        .iter()
+        .map(|extra| {
+            let core = CoreModule::parse(extra.bytes)?;
+            let layout = Layout::inspect(extra.bytes)?;
+            Ok(Extra {
+                name: extra.name,
+                bytes: extra.bytes,
+                core,
+                layout,
+            })
+        })
+        .collect()
+}
+
+/// The module names the instantiation arguments already use: an extra
+/// module under one of them would shadow the provider the program (or the
+/// linker) resolves the name to.
+const RESERVED_MODULE_NAMES: &[&str] = &["libc", "component", "dart", "env"];
+
+fn check_module_names(extras: &[Extra<'_>]) -> Result<()> {
+    for (index, extra) in extras.iter().enumerate() {
+        if RESERVED_MODULE_NAMES.contains(&extra.name) {
+            return Err(format!(
+                "extra module name {} is reserved ({}): the runtime helpers, the \
+                 component instance and the SDK imports are wired by the linker \
+                 itself; pass the C module under its own name",
+                extra.name,
+                RESERVED_MODULE_NAMES.join(", ")
+            ));
+        }
+        if extras[..index].iter().any(|other| other.name == extra.name) {
+            return Err(format!(
+                "duplicate extra module name {}: pass each module once",
+                extra.name
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn no_provider(consumer: &str, import: &core::Import) -> String {
+    format!(
+        "{consumer} imports {}.{}, which no module provides: pass the providing \
+         module with --module <name>=<file> (the runtime helpers are `libc`/`env`)",
+        import.module, import.name
+    )
+}
+
+/// Every import on every edge, checked against its provider before any
+/// instantiation: the program's imports and each extra module's, with the
+/// runtime helpers reachable under both `libc` and `env`. A provider that
+/// is valid for one import is checked again for the next — a missing
+/// second symbol from a valid provider is still a broken link.
+fn check_link(program: &CoreModule, extras: &[Extra<'_>], runtime: &CoreModule) -> Result<()> {
+    for import in program.imports() {
+        // `dart.*` and `component.*` are the transform's to resolve
+        // (rewired, stubbed or lowered); they never reach instantiation.
+        match import.module.as_str() {
+            "dart" | "component" => continue,
+            "libc" | "env" => {
+                validate_import(program, "the program", import, "the runtime helpers", runtime)?
+            }
+            name => {
+                let Some(extra) = extras.iter().find(|extra| extra.name == name) else {
+                    return Err(no_provider("the program", import));
+                };
+                validate_import(
+                    program,
+                    "the program",
+                    import,
+                    &format!("extra module {name}"),
+                    &extra.core,
+                )?;
+            }
+        }
+    }
+    for extra in extras {
+        for import in extra.core.imports() {
+            if import.module == extra.name {
+                return Err(format!(
+                    "extra module {} imports itself ({}.{}): rename one side of the mapping",
+                    extra.name, import.module, import.name
+                ));
+            }
+            match import.module.as_str() {
+                "libc" | "env" => validate_import(
+                    &extra.core,
+                    &format!("extra module {}", extra.name),
+                    import,
+                    "the runtime helpers",
+                    runtime,
+                )?,
+                name => {
+                    let Some(provider) = extras.iter().find(|other| other.name == name) else {
+                        return Err(no_provider(&format!("extra module {}", extra.name), import));
+                    };
+                    validate_import(
+                        &extra.core,
+                        &format!("extra module {}", extra.name),
+                        import,
+                        &format!("extra module {name}"),
+                        &provider.core,
+                    )?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// One import against one provider: the export must exist, be of the same
+/// kind, and have a compatible type (function signature or memory limits).
+fn validate_import(
+    consumer: &CoreModule,
+    consumer_name: &str,
+    import: &core::Import,
+    provider_name: &str,
+    provider: &CoreModule,
+) -> Result<()> {
+    let what = format!(
+        "{consumer_name} imports {}.{}",
+        import.module, import.name
+    );
+    match &import.kind {
+        ImportKind::Func(type_index) => {
+            let (params, results) = consumer.function_type(*type_index)?;
+            let Some(export) = provider.exported_function(&import.name) else {
+                return Err(format!(
+                    "{what}: no function export named {} in {provider_name}",
+                    import.name
+                ));
+            };
+            let export_type = provider.defined_function_type(export).ok_or_else(|| {
+                format!(
+                    "{what}: {provider_name} re-exports {} rather than defining it",
+                    import.name
+                )
+            })?;
+            let (export_params, export_results) = provider.function_type(export_type)?;
+            if params != export_params || results != export_results {
+                return Err(format!(
+                    "{what}: the function export {} in {provider_name} has signature \
+                     {:?} -> {:?}, but the import needs {:?} -> {:?}",
+                    import.name, export_params, export_results, params, results
+                ));
+            }
+        }
+        ImportKind::Memory(wanted) => {
+            let Some((kind, index)) = provider.export(&import.name) else {
+                return Err(format!(
+                    "{what}: no export named {} in {provider_name}",
+                    import.name
+                ));
+            };
+            if kind != 2 {
+                return Err(format!(
+                    "{what}: {} is exported by {provider_name} as a {}, not a memory",
+                    import.name,
+                    export_kind_name(kind)
+                ));
+            }
+            let Some(actual) = provider.memory_type(index) else {
+                return Err(format!(
+                    "{what}: the memory export {} in {provider_name} is out of range",
+                    import.name
+                ));
+            };
+            if !actual.satisfies(wanted) {
+                return Err(format!(
+                    "{what}: the memory export {} in {provider_name} is {}, which does \
+                     not satisfy the import ({})",
+                    import.name,
+                    actual.describe(),
+                    wanted.describe()
+                ));
+            }
+        }
+        ImportKind::Table | ImportKind::Global | ImportKind::Tag => {
+            return Err(format!(
+                "{what}: the componentizer wires functions and memories only; a {} import \
+                 is not supported",
+                import_kind_name(&import.kind)
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn export_kind_name(kind: u8) -> &'static str {
+    match kind {
+        0 => "function",
+        1 => "table",
+        2 => "memory",
+        3 => "global",
+        4 => "tag",
+        _ => "unknown export",
+    }
+}
+
+fn import_kind_name(kind: &ImportKind) -> &'static str {
+    match kind {
+        ImportKind::Func(_) => "function",
+        ImportKind::Memory(_) => "memory",
+        ImportKind::Table => "table",
+        ImportKind::Global => "global",
+        ImportKind::Tag => "tag",
+    }
+}
+
+// --- the shared-memory contract ---------------------------------------------
+
+/// What one core module's bytes say about its use of a linear memory it
+/// does not own, read structurally — a stripped build keeps the structure
+/// and loses the names, so nothing here looks at a name.
+#[derive(Debug, Default)]
+struct Layout {
+    /// The number of imported memories: memory indices below it belong to
+    /// a provider (the runtime helpers or a sibling), so the module shares
+    /// that memory with everyone else instantiated against it.
+    imported_memories: u32,
+    /// The memory indices an active data segment writes at instantiation.
+    active_data: Vec<u32>,
+    /// The module's code reads or writes a mutable global: the linear
+    /// stack convention (a stack pointer is a mutable global the function
+    /// prologues read and write), i.e. a stack reservation whose placement
+    /// nobody coordinated.
+    touches_mutable_global: bool,
+}
+
+impl Layout {
+    fn inspect(bytes: &[u8]) -> Result<Layout> {
+        use wasmparser::{DataKind, Operator, Payload, TypeRef};
+
+        let mut layout = Layout::default();
+        let mut imported_globals = 0u32;
+        let mut mutable_globals: HashSet<u32> = HashSet::new();
+        for payload in wasmparser::Parser::new(0).parse_all(bytes) {
+            let payload = payload.map_err(|error| format!("parsing the module: {error}"))?;
+            match payload {
+                Payload::ImportSection(reader) => {
+                    for imports in reader {
+                        let imports =
+                            imports.map_err(|error| format!("parsing the imports: {error}"))?;
+                        for entry in imports {
+                            let (_, import) =
+                                entry.map_err(|error| format!("parsing the imports: {error}"))?;
+                            match import.ty {
+                                TypeRef::Memory(_) => layout.imported_memories += 1,
+                                TypeRef::Global(_) => imported_globals += 1,
+                                _ => {}
+                            }
+                        }
+                    }
+                }
+                Payload::GlobalSection(reader) => {
+                    for (defined, global) in reader.into_iter().enumerate() {
+                        let global =
+                            global.map_err(|error| format!("parsing the globals: {error}"))?;
+                        if global.ty.mutable {
+                            mutable_globals.insert(imported_globals + defined as u32);
+                        }
+                    }
+                }
+                Payload::DataSection(reader) => {
+                    for data in reader {
+                        let data = data.map_err(|error| format!("parsing the data segments: {error}"))?;
+                        if let DataKind::Active { memory_index, .. } = data.kind {
+                            layout.active_data.push(memory_index);
+                        }
+                    }
+                }
+                Payload::CodeSectionEntry(body) => {
+                    let operators = body
+                        .get_operators_reader()
+                        .map_err(|error| format!("parsing the code: {error}"))?;
+                    for operator in operators {
+                        match operator.map_err(|error| format!("parsing the code: {error}"))? {
+                            Operator::GlobalGet { global_index }
+                            | Operator::GlobalSet { global_index }
+                                if mutable_globals.contains(&global_index) =>
+                            {
+                                layout.touches_mutable_global = true;
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(layout)
+    }
+}
+
+/// The conservative shared-memory contract for extra modules. The runtime
+/// helpers export one linear memory and the allocator; every module
+/// instantiated against it shares that memory with the runtime and with
+/// the other modules. Nothing coordinates placement between independently
+/// linked modules, so a module that assumes it owns addresses in the
+/// shared memory can collide with the runtime's data or another module's:
+///
+/// * an **active data segment** writes static data at a fixed offset at
+///   instantiation — two modules with the same layout overwrite each
+///   other (the review's reproduction: two globals at the same byte, the
+///   second initializer winning);
+/// * a **linear stack** (a mutable global the prologues read and write)
+///   reserves the addresses below its initial value — two stacks grow
+///   through the same bytes.
+///
+/// The supported subset is the stackless, data-free module on the
+/// caller's buffers and the runtime allocator (the fixture as built by
+/// `build.sh`: `-Wl,-z,stack-size=0`, explicit exports, no data
+/// segments). A module that does not import a memory is not shared and is
+/// not checked. Coordinated placement (a relocating loader, or disjoint
+/// data/stack ranges reserved through the runtime allocator) is outside
+/// this contract; the supported workaround for several C sources is to
+/// link their objects into ONE module with wasm-ld, which resolves the
+/// C-to-C layout, and keep that module within the contract.
+fn check_layouts(extras: &[Extra<'_>]) -> Result<()> {
+    for extra in extras {
+        for &memory in &extra.layout.active_data {
+            if memory < extra.layout.imported_memories {
+                return Err(format!(
+                    "extra module {} writes static data into the shared memory (an active \
+                     data segment targets memory {memory}, which it imports): its placement \
+                     is not coordinated with the runtime allocator or the other modules, so \
+                     another module's data can occupy the same bytes. Keep the module \
+                     data-free (allocate through the runtime allocator), or link the C \
+                     objects into one module with wasm-ld, which resolves the C-to-C layout",
+                    extra.name
+                ));
+            }
+        }
+        if extra.layout.imported_memories > 0 && extra.layout.touches_mutable_global {
+            return Err(format!(
+                "extra module {} uses a linear stack while importing the shared memory (its \
+                 code reads or writes a mutable global, the stack-pointer convention): the \
+                 stack's placement is not coordinated with the runtime allocator or the other \
+                 modules, so it can collide with their data or stacks. Build the module \
+                 stackless (-Wl,-z,stack-size=0) on the caller's buffers, or link the C \
+                 objects into one module with wasm-ld",
+                extra.name
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The instantiation order, checked before anything is built: every extra
+/// module's imports must be satisfiable by the runtime helpers or by a
+/// sibling that comes before it, and a graph where no module is ready in
+/// a round is a cycle. (`assemble` still instantiates in this order; the
+/// check here is what makes a cycle a packaging failure — before an
+/// output component exists — instead of a surprise after the transform.)
+fn check_order(extras: &[Extra<'_>]) -> Result<()> {
+    let mut ordered: HashSet<&str> = HashSet::new();
+    let mut remaining: Vec<&Extra<'_>> = extras.iter().collect();
+    while !remaining.is_empty() {
+        let mut progressed = false;
+        let mut deferred = Vec::new();
+        for extra in remaining {
+            // An import is satisfiable when its provider is not a sibling
+            // (the runtime helpers, or a module `check_link` already
+            // validated) or is a sibling ordered in an earlier round.
+            let ready = extra.core.imports().iter().all(|import| {
+                !extras.iter().any(|sibling| sibling.name == import.module)
+                    || ordered.contains(import.module.as_str())
+            });
+            if ready {
+                ordered.insert(extra.name);
+                progressed = true;
+            } else {
+                deferred.push(extra);
+            }
+        }
+        remaining = deferred;
+        if !progressed {
+            return Err(format!(
+                "extra modules have a dependency cycle: {}",
+                remaining.iter().map(|extra| extra.name).collect::<Vec<_>>().join(", ")
+            ));
+        }
+    }
+    Ok(())
+}
+
+// --- the final artifact ------------------------------------------------------
+
+/// The wasm features the assembled component is validated with — the
+/// host's compile profile (`host/src/compile_profile.rs`): Wasm GC,
+/// function references and exceptions for the dart2wasm guest, and the
+/// component model with its async lift/lower ABI and the more-async
+/// builtins the components use (`future.write` and friends). Keeping them
+/// in one place is what makes "assembles" mean "loads": a component that
+/// needs a feature the host's engine does not enable fails here, with the
+/// validator's reason, instead of at instantiation.
+pub fn wasm_features() -> wasmparser::WasmFeatures {
+    let mut features = wasmparser::WasmFeatures::default();
+    features.set(wasmparser::WasmFeatures::CM_MORE_ASYNC_BUILTINS, true);
+    features
+}
+
+fn validate_component(component: &[u8]) -> Result<()> {
+    let mut validator = wasmparser::Validator::new_with_features(wasm_features());
+    validator
+        .validate_all(component)
+        .map_err(|error| format!("the assembled component does not validate: {error}"))?;
+    Ok(())
 }
 
 /// `ModuleTransformer.transform`: rewire the embedder's `dart.*` imports,
@@ -118,11 +558,11 @@ fn transform(
     module: CoreModule,
     abi: &mut Abi,
     report: &mut Report,
-    extra_modules: &[ExtraModule<'_>],
+    extras: &[Extra<'_>],
     admit_clocks: bool,
 ) -> Result<Vec<u8>> {
     let mut transform = Transform::new(module);
-    patch_imports(&mut transform, abi, report, extra_modules, admit_clocks)?;
+    patch_imports(&mut transform, abi, report, extras, admit_clocks)?;
     // Every exported ABI function, its post-return, the async callback,
     // and the component's resource destructors survive; nothing else does.
     let mut expected: Vec<String> = Vec::new();
@@ -184,7 +624,7 @@ fn patch_imports(
     transform: &mut Transform,
     abi: &mut Abi,
     report: &mut Report,
-    extra_modules: &[ExtraModule<'_>],
+    extras: &[Extra<'_>],
     admit_clocks: bool,
 ) -> Result<()> {
     let imports: Vec<_> = transform.imports().to_vec();
@@ -340,9 +780,9 @@ fn patch_imports(
         // A C module: the program imports `fixture.fix_count` and the
         // linker instantiates the module named `fixture`, passing it to
         // the program. The import stays exactly as dart2wasm emitted it;
-        // the symbol-to-module mapping is the module name, not glue.
-        if let Some(extra) = extra_modules.iter().find(|extra| extra.name == import.module) {
-            validate_extra_import(extra, transform, import)?;
+        // the symbol-to-module mapping is the module name, not glue. Its
+        // export was checked against the module in `check_link`.
+        if extras.iter().any(|extra| extra.name == import.module) {
             continue;
         }
         if import.module == "component" {
@@ -689,58 +1129,6 @@ fn register_timezone(abi: &mut Abi) -> Result<()> {
     Ok(())
 }
 
-/// Checks one program import against the extra module that provides it:
-/// the export must exist, be a function, and have the same core
-/// signature. A missing or misnamed export is the failure the caller
-/// needs at componentize time, not a trap at instantiation.
-fn validate_extra_import(
-    extra: &ExtraModule<'_>,
-    transform: &Transform,
-    import: &core::Import,
-) -> Result<()> {
-    let module = CoreModule::parse(extra.bytes)?;
-    let Some(function) = module.exported_function(&import.name) else {
-        return Err(format!(
-            "extra module {} has no function export named {} (import {}.{}): \
-             the symbol-to-module mapping names an export that is not there",
-            extra.name, import.name, import.module, import.name
-        ));
-    };
-    let export_type = module
-        .defined_function_type(function)
-        .ok_or_else(|| format!("extra module {} export {} is an imported function", extra.name, import.name))?;
-    let (export_params, export_results) = module.function_type(export_type)?;
-    let import_type = match &import.kind {
-        ImportKind::Func(type_index) => *type_index,
-        ImportKind::Memory => {
-            return Err(format!(
-                "import {}.{} is a memory; this componentizer wires functions only",
-                import.module, import.name
-            ))
-        }
-        _ => {
-            return Err(format!(
-                "import {}.{} is not a function; this componentizer wires functions only",
-                import.module, import.name
-            ))
-        }
-    };
-    let (import_params, import_results) = transform.module().function_type(import_type)?;
-    if import_params != export_params || import_results != export_results {
-        return Err(format!(
-            "import {}.{} has signature {:?} -> {:?}, but extra module {} exports {:?} -> {:?}",
-            import.module,
-            import.name,
-            import_params,
-            import_results,
-            extra.name,
-            export_params,
-            export_results
-        ));
-    }
-    Ok(())
-}
-
 /// `_StackTraceImports`: the embedder's declared capture import is
 /// stubbed when no StackTrace is ever read, otherwise wired to the
 /// host's `wasm:dart/trace` capture.
@@ -1002,7 +1390,7 @@ fn assemble(
     abi: &Abi,
     runtime_helpers: &[u8],
     program: Vec<u8>,
-    extra_modules: &[ExtraModule<'_>],
+    extras: &[Extra<'_>],
     report: &mut Report,
 ) -> Result<Vec<u8>> {
     let mut linker = Linker::new(abi.clone());
@@ -1011,15 +1399,15 @@ fn assemble(
     // The extra core modules (the C fixture): instantiate in dependency
     // order, each against the instances it names and the runtime helpers.
     // A module that imports a not-yet-instantiated sibling is deferred one
-    // round; no progress in a round is a cycle.
+    // round; no progress in a round is a cycle. Their imports were all
+    // checked in `check_link`; this only resolves providers to instances.
     let mut instances: Vec<(String, u32)> = Vec::new();
-    let mut pending: Vec<&ExtraModule<'_>> = extra_modules.iter().collect();
+    let mut pending: Vec<&Extra<'_>> = extras.iter().collect();
     while !pending.is_empty() {
         let mut progressed = false;
         let mut deferred = Vec::new();
         for extra in pending {
-            let parsed = CoreModule::parse(extra.bytes)?;
-            match instantiation_args(&parsed, extra.name, &instances, libc, extra_modules)? {
+            match instantiation_args(&extra.core, extra.name, &instances, libc, extras)? {
                 Some(args) => {
                     let module = linker.define_extra_module(extra.bytes.to_vec());
                     let instance = linker.instantiate_module(module, args);
@@ -1080,26 +1468,25 @@ fn assemble(
 
 /// The core instantiation arguments for one extra module: its imports,
 /// by module name, resolved against the extra instances already built
-/// (`libc` and `env` both mean the runtime helpers). `None` means a
-/// sibling extra module is not instantiated yet and the caller should
-/// defer this one.
+/// (`libc` and `env` both mean the runtime helpers). Every import was
+/// already checked against its provider in `check_link`, so this only
+/// deduplicates the arguments — one instance per provider name. `None`
+/// means a sibling extra module is not instantiated yet and the caller
+/// should defer this one.
 fn instantiation_args(
     module: &CoreModule,
     name: &str,
     instances: &[(String, u32)],
     libc: u32,
-    extra_modules: &[ExtraModule<'_>],
+    extras: &[Extra<'_>],
 ) -> Result<Option<Vec<(String, u32)>>> {
     let mut args: Vec<(String, u32)> = Vec::new();
     for import in module.imports() {
+        // The deduplication is of the instantiation ARGUMENT, never of
+        // the check: the first import from a provider adds it here, the
+        // next ones were still validated in `check_link`.
         if args.iter().any(|(existing, _)| existing == &import.module) {
             continue;
-        }
-        if import.module == name {
-            return Err(format!(
-                "extra module {name} imports itself ({}.{}): rename one side of the mapping",
-                import.module, import.name
-            ));
         }
         if let Some((_, instance)) = instances
             .iter()
@@ -1108,7 +1495,7 @@ fn instantiation_args(
             args.push((import.module.clone(), *instance));
             continue;
         }
-        if extra_modules.iter().any(|extra| extra.name == import.module) {
+        if extras.iter().any(|extra| extra.name == import.module) {
             return Ok(None);
         }
         // The runtime helpers are the only other provider in this
@@ -1119,11 +1506,7 @@ fn instantiation_args(
             args.push((import.module.clone(), libc));
             continue;
         }
-        return Err(format!(
-            "extra module {name} imports {}, which no module provides: pass the providing \
-             module with --module <name>=<file> (the runtime helpers are `libc`/`env`)",
-            import.module
-        ));
+        return Err(no_provider(&format!("extra module {name}"), import));
     }
     Ok(Some(args))
 }
