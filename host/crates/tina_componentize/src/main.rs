@@ -149,6 +149,7 @@ fn run() -> Result<String, String> {
          stubbed: {}\n\
          renamed: {}\n\
          wired: {}\n\
+         shared memories: {}\n\
          extra modules: {}",
         report.core_module_bytes,
         report.component_bytes,
@@ -157,6 +158,7 @@ fn run() -> Result<String, String> {
         report.stubbed.join(", "),
         report.renamed.join(", "),
         report.wired.join(", "),
+        report.shared_memories.join(", "),
         report.extra_modules.join(", "),
     );
 
@@ -169,6 +171,7 @@ fn run() -> Result<String, String> {
             "stubbed": report.stubbed,
             "renamed": report.renamed,
             "wired": report.wired,
+            "shared_memories": report.shared_memories,
             "extra_modules": report.extra_modules,
         });
         let text = serde_json::to_string_pretty(&json).map_err(|error| error.to_string())?;

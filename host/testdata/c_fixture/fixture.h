@@ -42,7 +42,13 @@ FIXTURE_API void fix_free(void *ptr, size_t size);
 /// Count [utf8] (a NUL-terminated UTF-8 string): writes the byte count
 /// (excluding the terminator) to `*out_len` and returns the number of
 /// code points. Returns -1 on a null argument.
-FIXTURE_API int32_t fix_count(const char *utf8, size_t *out_len);
+///
+/// The out-parameter is `int32_t`, not `size_t`: dart2wasm 3.14's
+/// dart:ffi has no accessors for ABI-specific integer pointers
+/// (`Pointer<Size>` goes through `_load/storeAbiSpecificInt`, which are
+/// VM natives), so the fixture proves the out-parameter shape with a
+/// fixed-width type the same declarations can use on both backends.
+FIXTURE_API int32_t fix_count(const char *utf8, int32_t *out_len);
 
 /// Fill the caller-allocated [out] record from [count]. Returns 0 on
 /// success, -1 on a null argument.
