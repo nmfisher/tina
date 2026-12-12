@@ -14,7 +14,7 @@ tina-componentize \
   --abi wasmdart_tests_fixture_app.json \
   --runtime-helpers runtime_helpers.wasm \
   --world fixture-app \
-  --module fixture=fixture.wasm \
+  --module package:c_fixture/src/c_fixture_native.dart=fixture.wasm \
   --output app.component.wasm
 ```
 
@@ -23,12 +23,15 @@ world, `--runtime-helpers` the Dart toolchain's libc. `--module` is the
 extension: an extra core module the program imports by name.
 
 The symbol-to-module mapping is the import module name in the Dart
-source. `@pragma('wasm:import', 'fixture.fix_count')` lowers to a core
-import `fixture.fix_count`; the tool instantiates the module passed as
-`--module fixture=...` and passes that instance to the program
-instantiation under the name `fixture`. There is no hand-written glue and
-no per-function host wrapper: the host never learns the fixture's
-function names.
+source, whatever produced it: `@pragma('wasm:import', 'fixture.fix_count')`
+lowers to a core import `fixture.fix_count` (pass `--module
+fixture=...`), and dart2wasm's FFI transform lowers an `@Native` external
+in a file under `@DefaultAsset('package:x/x.dart')` to the core import
+`package:x/x.dart.fix_count` (pass `--module package:x/x.dart=...`). The
+tool instantiates the module and passes that instance to the program
+instantiation under the name. There is no hand-written glue and no
+per-function host wrapper: the host never learns the fixture's function
+names.
 
 ## The link is validated before anything is built
 
@@ -52,6 +55,10 @@ instantiation:
   satisfiable by the runtime helpers or by a sibling ordered before it;
   a graph where no module is ready in a round is a cycle, rejected with
   the modules in the message.
+* **The address space** (below): the program's memory imports resolve to
+  the runtime memory provider under whatever module name, and a module
+  that defines a memory of its own behind the program's pointers is
+  rejected.
 * **The shared-memory layout** (below).
 * **The final artifact.** The assembled component is validated with a
   wasm validator whose feature set mirrors the host's compile profile
@@ -68,6 +75,32 @@ failed rebuild to the SAME paths never leaves the previous run's
 artifacts behind, looking fresh. (`link_failure_cases.sh`'s `stale-path`
 case is the proof: a real successful packaging, then a failing rebuild
 over it, then neither file.)
+
+## The memory provider and the address space
+
+The program's pointers (dart:ffi `Pointer<T>` values: i32 addresses)
+address the memory its memory imports resolve to. A memory imported
+under any module name other than the runtime helpers' own (`libc`/`env`)
+— dart:ffi's `ffi.memory` in 3.14; the name is the SDK's, nothing here
+depends on it — resolves to the runtime memory provider: the runtime
+helpers' memory, the one every C module is instantiated against. The
+import is validated against that export (limits, index type,
+sharedness), the import keeps its name (the component model rejects two
+imports of one name), and the program instantiation gets the runtime
+helpers' instance under it — merged with a module of that name's
+function exports when one is linked, so an asset-less `@Native` binding
+works too.
+
+A C module is only usable behind those pointers if its loads and stores
+hit the same memory: it must import it from the runtime helpers
+(`-Wl,--import-memory`). A module that DEFINES a memory has its own
+address space — the runtime allocator's pointers are out of bounds or
+wrong inside it — and is rejected, naming the module, its memory and the
+pointer memory. (Before this check, a fixture rebuilt without
+`--import-memory` packaged fine, reported the shared `ffi.memory`, and
+trapped out of bounds in `fix_count`.) A program that imports no memory
+passes no pointers into a module, so for it a self-contained module is
+fine — not the case for a dart2wasm program, which imports its own heap.
 
 ## The shared-memory contract
 
@@ -88,7 +121,8 @@ Both checks read the actual module structure — the data section, the
 globals and the code — so a stripped build is checked the same way; a
 `-z,stack-size=0` flag, a symbol name or a count of modules proves
 nothing. A module that defines its own memory (imports none) is not
-shared and is not checked.
+shared and is not checked here — behind a program that imports a memory,
+the address-space check above rejects it instead.
 
 The supported subset is the stackless, data-free module on the caller's
 buffers and the runtime allocator — the fixture as `build.sh` builds it
@@ -113,8 +147,10 @@ Each extra module is instantiated against the instances it names:
 The modules are instantiated in dependency order (the order was validated
 up front; `assemble` only resolves providers to instances). The program
 module is instantiated last, with `libc`, the `component` instance (the
-WIT imports' canon lowerings), and one instance per extra module under
-its name.
+WIT imports' canon lowerings), one instance per extra module under its
+name, and one argument per memory-provider name (above): the runtime
+helpers' instance, or its merge with the extra module of that name —
+never two arguments with one name.
 
 ## Building and testing
 

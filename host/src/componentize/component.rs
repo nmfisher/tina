@@ -20,7 +20,7 @@
 use std::collections::HashMap;
 
 use super::abi::{Abi, AbiFunction, CanonicalOptions, Primitive, PrimitiveKind, TypeId, TypeKind};
-use super::core::{CoreModule, ImportKind};
+use super::core::CoreModule;
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -530,84 +530,56 @@ impl Linker {
         ))
     }
 
-    /// The program instantiation's `ffi` argument — ONE per namespace,
-    /// because the component model rejects two instantiation arguments
-    /// with the same name.
+    /// The program instantiation's argument for [name] — a module name
+    /// the program imports a MEMORY through, other than the runtime
+    /// helpers' own alias (`libc`): dart:ffi's `ffi` in 3.14, under
+    /// whatever name the SDK's FFI support uses.
     ///
-    /// The namespace serves two masters: dart:ffi's `ffi.memory` (the
-    /// linear memory its pointer loads and stores go through — in this
-    /// component the runtime helpers', the one memory every C module is
-    /// instantiated against) and, when a module is actually NAMED `ffi`,
-    /// that module's function exports (the SDK's own `@Native` style,
-    /// where the C module provides the memory and the symbols). They
-    /// merge like this:
+    /// The name resolves to the runtime memory provider: the one memory
+    /// every C module is instantiated against, so a pointer `fix_malloc`
+    /// returns is valid where Dart reads it. The name may ALSO be an
+    /// extra module's (an asset-less `@Native` names its module `ffi`):
+    /// the program instantiation gets ONE argument per name, so that
+    /// module's function exports are merged into the same instance —
     ///
-    /// * no `ffi` imports: no argument;
-    /// * `ffi.memory` only: the runtime helpers' instance;
-    /// * `ffi` functions only: the module named `ffi`'s instance;
-    /// * a module named `ffi` that exports no memory, plus a `ffi.memory`
-    ///   import: a synthetic instance — the runtime helpers' memory plus
-    ///   the module's function exports;
-    /// * a module named `ffi` that exports its OWN memory, plus a
-    ///   `ffi.memory` import: rejected. The namespace's `memory` would
-    ///   have to be both the runtime helpers' (where this component's C
-    ///   modules allocate) and the module's own; one instance cannot
-    ///   export two memories, and picking either silently would split the
-    ///   address space.
-    pub fn ffi_argument(
+    /// * no extra module of that name: the runtime helpers' instance,
+    ///   which exports `memory`;
+    /// * an extra module of that name: a synthetic instance — the
+    ///   runtime helpers' memory plus the module's function exports.
+    ///   The module cannot export a memory of its own here: the link
+    ///   checks rejected it (`check_address_space`: the namespace's
+    ///   `memory` is the runtime's, and a module with its own address
+    ///   space behind the program's pointers is the out-of-bounds trap).
+    pub fn memory_argument(
         &mut self,
         libc: u32,
-        program: &CoreModule,
-        ffi_extra: Option<(u32, &CoreModule)>,
-    ) -> Result<Option<(String, u32)>> {
-        let memory_import = program.imports().iter().find(|import| {
-            import.module == "ffi" && matches!(import.kind, ImportKind::Memory(_))
-        });
-        let function_import = program.imports().iter().find(|import| {
-            import.module == "ffi" && matches!(import.kind, ImportKind::Func(_))
-        });
-        let Some((instance, module)) = ffi_extra else {
-            if let Some(import) = function_import {
-                return Err(format!(
-                    "the program imports ffi.{}, but no module named ffi provides it: \
-                     pass it with --module ffi=<file> (the runtime helpers provide \
-                     only ffi.memory)",
-                    import.name
-                ));
-            }
-            if memory_import.is_some() {
-                return Ok(Some(("ffi".to_owned(), libc)));
-            }
-            return Ok(None);
+        name: &str,
+        extra: Option<(u32, &CoreModule)>,
+    ) -> Result<(String, u32)> {
+        let Some((instance, module)) = extra else {
+            return Ok((name.to_owned(), libc));
         };
-        match memory_import {
-            None => Ok(Some(("ffi".to_owned(), instance))),
-            Some(_) if module.exports().iter().any(|(name, kind, _)| name == "memory" && *kind == 2) => {
-                Err(
-                    "the program imports ffi.memory, but the module named ffi exports its \
-                     own memory: the namespace cannot merge — its `memory` would have to be \
-                     both the runtime helpers' (where this component's C modules allocate) \
-                     and the module's own. Build the module against the shared memory \
-                     (import it, do not export it) and the runtime provides ffi.memory"
-                        .into(),
-                )
-            }
-            Some(_) => {
-                // The merge: the runtime helpers' memory plus the module's
-                // function exports, one instance for the whole namespace.
-                let memory = self.libc_memory()?;
-                let mut exports: Vec<(String, u8, u32)> =
-                    vec![("memory".to_owned(), 0x02, memory)];
-                for (name, kind, _) in module.exports() {
-                    if *kind == 0 {
-                        let function = self.extra_export(instance, name)?;
-                        exports.push((name.clone(), 0x00, function));
-                    }
-                }
-                let merged = self.core_inline_exports_kinds(exports);
-                Ok(Some(("ffi".to_owned(), merged)))
+        if module.exports().iter().any(|(export, kind, _)| export == "memory" && *kind == 2) {
+            return Err(format!(
+                "the module named {name} exports its own memory: the program imports its \
+                 memory through that name, and the provider is the runtime helpers — one \
+                 instance cannot export two memories, and picking either silently would \
+                 split the address space. Build the module against the shared memory \
+                 (import it, do not export it) and the runtime provides the memory"
+            ));
+        }
+        // The merge: the runtime helpers' memory plus the module's
+        // function exports, one instance for the whole name.
+        let memory = self.libc_memory()?;
+        let mut exports: Vec<(String, u8, u32)> = vec![("memory".to_owned(), 0x02, memory)];
+        for (export, kind, _) in module.exports() {
+            if *kind == 0 {
+                let function = self.extra_export(instance, export)?;
+                exports.push((export.clone(), 0x00, function));
             }
         }
+        let merged = self.core_inline_exports_kinds(exports);
+        Ok((name.to_owned(), merged))
     }
 
     /// The runtime helpers' `dart_realloc`, aliased.

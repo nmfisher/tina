@@ -24,7 +24,7 @@ use tina_wasm_host::compile_service::{CompileService, CompileServiceConfig, stam
 use tina_wasm_host::componentize::abi::{Abi, AbiJson, ImportResolution};
 use tina_wasm_host::componentize::core::{bodies, CoreModule, Transform};
 use tina_wasm_host::componentize::component::Linker;
-use tina_wasm_host::componentize::{componentize, ExtraModule, Inputs};
+use tina_wasm_host::componentize::{componentize, memory_providers, ExtraModule, Inputs};
 use tina_wasm_host::plugin_loader::{EchoBroker, PluginBoundary, PluginPolicy};
 
 const ABI_JSON: &[u8] = include_bytes!(
@@ -589,15 +589,17 @@ fn the_reference_subprocess_path_and_the_in_process_path_agree() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-// --- the link checks (PR #117 follow-up) and the `ffi` namespace (PR #118) --
+// --- the link checks (PR #117 follow-up), the memory provider and the
+// --- address space (PR #118) ---------------------------------------------------
 //
 // The packaging boundary's policy, exercised through the public
 // `componentize`: every import on every edge against its provider, the
-// module names, and the shared-memory layout contract; and, further
-// down, the one instantiation argument dart:ffi's `ffi.memory` shares
-// with a module actually NAMED `ffi`. These are ungated — the modules
-// are built from WAT and the runtime helpers are the committed asset —
-// so they run without the Dart toolchain.
+// module names, the shared-memory layout contract, the resolution of the
+// program's memory imports (dart:ffi's, under whatever module name) to
+// the runtime memory provider, and the address-space contract that
+// follows from it. These are ungated — the modules are built from WAT and
+// the runtime helpers are the committed asset — so they run without the
+// Dart toolchain.
 
 /// The real runtime helpers: the provider every C module is linked
 /// against, and the module whose memory the layout contract protects.
@@ -1014,41 +1016,53 @@ fn a_second_export_refers_to_its_own_instance() {
     assert!(instance.exports(&engine).any(|(name, _)| name == "child"));
 }
 
-// --- the `ffi` namespace (review finding 3) ---------------------------------- ----------------------------------
+// --- the memory provider and the address space (PR #118) ---------------------
 //
-// dart:ffi's `ffi.memory` and — when a module is actually NAMED `ffi` —
-// that module's functions share one instantiation argument: two arguments
-// with the same name are rejected ("duplicate module instantiation
-// argument named `ffi`"). These tests drive `Linker::ffi_argument` the way
-// `assemble` does and require the resulting component to load.
+// The program imports a memory under a module name that is not the
+// runtime helpers' — dart:ffi's `ffi` in 3.14, whatever the SDK's FFI
+// support calls it. That name resolves to the runtime memory provider
+// (the one memory every C module is instantiated against), and the
+// program's pointers address it. `link_fails` drives the checks through
+// the public `componentize`; `program_component` drives the instantiation
+// the way `assemble` does and requires the component to load.
 
-/// Links [program] with an optional module named `ffi` exactly the way
-/// `assemble` does — one `ffi` argument from `Linker::ffi_argument` — and
-/// returns the component.
-fn ffi_component(program: &[u8], ffi_extra: Option<&[u8]>) -> Result<Vec<u8>, String> {
+/// Links [program] with [extras] (`(name, bytes)`) the way `assemble`
+/// does — each extra instantiated against the runtime helpers, then ONE
+/// program argument per module name, with a memory-provider name getting
+/// the runtime helpers' instance merged with the extra of that name —
+/// and returns the component.
+fn program_component(program: &[u8], extras: &[(&str, &[u8])]) -> Result<Vec<u8>, String> {
     let json: AbiJson =
         serde_json::from_slice(FIXTURE_ABI_JSON).expect("the pinned document parses");
     let abi = Abi::from_json(&json, "fixture-app")?;
-    let program_info = CoreModule::parse(program)?;
+    let info = CoreModule::parse(program)?;
+    let memory_names = memory_providers(&info);
     let mut linker = Linker::new(abi);
     let (libc, program_module) = linker.stage_modules(RUNTIME_HELPERS, program.to_vec());
-    let ffi_extra = match ffi_extra {
-        Some(bytes) => {
-            let module = linker.define_extra_module(bytes.to_vec());
-            let instance = linker.instantiate_module(module, vec![("env".to_owned(), libc)]);
-            Some((instance, CoreModule::parse(bytes)?))
-        }
-        None => None,
-    };
-    let argument = match &ffi_extra {
-        Some((instance, module)) => {
-            linker.ffi_argument(libc, &program_info, Some((*instance, module)))?
-        }
-        None => linker.ffi_argument(libc, &program_info, None)?,
-    };
+    let mut instances: Vec<(String, u32, CoreModule)> = Vec::new();
+    for (name, bytes) in extras {
+        let core = CoreModule::parse(bytes)?;
+        let args = core
+            .imports()
+            .iter()
+            .filter(|import| matches!(import.module.as_str(), "libc" | "env"))
+            .map(|import| (import.module.clone(), libc))
+            .collect();
+        let module = linker.define_extra_module(bytes.to_vec());
+        instances.push(((*name).to_owned(), linker.instantiate_module(module, args), core));
+    }
     let mut args = Vec::new();
-    if let Some(argument) = argument {
-        args.push(argument);
+    for (name, instance, core) in &instances {
+        if memory_names.contains(name) {
+            args.push(linker.memory_argument(libc, name, Some((*instance, core)))?);
+        } else {
+            args.push((name.clone(), *instance));
+        }
+    }
+    for name in &memory_names {
+        if !instances.iter().any(|(existing, _, _)| existing == name) {
+            args.push(linker.memory_argument(libc, name, None)?);
+        }
     }
     let component_instance = linker.core_inline_exports(vec![]);
     linker.instantiate_program(program_module, libc, component_instance, &args);
@@ -1060,9 +1074,8 @@ fn assert_loads(component: &[u8]) {
         .expect("the component parses and validates");
 }
 
-/// A program importing the runtime memory AND a function from the `ffi`
-/// namespace, with a module named `ffi` that exports the function but no
-/// memory (the fixture's shape: it imports the shared memory).
+/// A program importing the runtime memory AND a function through the
+/// same name, the way an asset-less `@Native` binding would.
 fn ffi_program() -> Vec<u8> {
     wat_module(
         r#"(module
@@ -1071,6 +1084,8 @@ fn ffi_program() -> Vec<u8> {
     )
 }
 
+/// The fixture's shape under the name `ffi`: exports the function,
+/// imports the shared memory (no memory of its own).
 fn ffi_extra_importing_memory() -> Vec<u8> {
     wat_module(
         r#"(module
@@ -1080,57 +1095,190 @@ fn ffi_extra_importing_memory() -> Vec<u8> {
 }
 
 #[test]
-fn the_ffi_namespace_merges_the_runtime_memory_with_a_module_named_ffi() {
-    // Before the fix this produced two arguments named `ffi` and the
-    // component was rejected at load ("duplicate module instantiation
-    // argument named `ffi`").
-    let component = ffi_component(&ffi_program(), Some(&ffi_extra_importing_memory()))
-        .expect("the namespace merges");
+fn the_memory_provider_name_merges_the_runtime_memory_with_a_module_of_that_name() {
+    // Before PR #118's finding 3 this produced two arguments named `ffi`
+    // and the component was rejected at load ("duplicate module
+    // instantiation argument named `ffi`").
+    let component = program_component(&ffi_program(), &[("ffi", &ffi_extra_importing_memory())])
+        .expect("the name merges");
     assert_loads(&component);
 }
 
 #[test]
-fn without_a_module_named_ffi_the_runtime_helpers_provide_ffi_memory() {
+fn without_a_module_of_that_name_the_runtime_helpers_provide_the_memory() {
     let program = wat_module(r#"(module (import "ffi" "memory" (memory 1)))"#);
-    let component = ffi_component(&program, None).expect("the runtime provides ffi.memory");
+    let component = program_component(&program, &[]).expect("the runtime provides ffi.memory");
     assert_loads(&component);
 }
 
 #[test]
-fn ffi_functions_without_a_module_named_ffi_are_rejected() {
+fn the_memory_provider_resolution_does_not_depend_on_the_name_ffi() {
+    // dart:ffi's import module name is the SDK's choice; the resolution
+    // is "a memory import under a name that is not the runtime helpers'
+    // own", whatever the name.
+    let program = wat_module(r#"(module (import "sdk.pointers" "memory" (memory 1)))"#);
+    let component = program_component(&program, &[]).expect("any name resolves to the runtime");
+    assert_loads(&component);
+}
+
+#[test]
+fn function_imports_through_the_memory_provider_name_need_a_module_of_that_name() {
+    // The runtime helpers provide the memory under that name, not
+    // functions: `ffi.fix_count` has no provider unless a module named
+    // `ffi` is linked (an asset-less `@Native` names that module).
+    link_fails(
+        &wat_module(
+            r#"(module
+                 (import "ffi" "memory" (memory 1))
+                 (import "ffi" "fix_count" (func (param i32 i32) (result i32))))"#,
+        ),
+        &[],
+        "the program imports ffi.fix_count, which no module provides",
+    );
+}
+
+#[test]
+fn a_module_of_the_memory_provider_name_provides_the_functions() {
     let program = wat_module(
         r#"(module (import "ffi" "fix_count" (func (param i32 i32) (result i32))))"#,
     );
-    let error = ffi_component(&program, None).expect_err("no provider for the functions");
-    assert!(
-        error.contains("no module named ffi provides it"),
-        "the rejection must say what to pass:\n  {error}"
-    );
-}
-
-#[test]
-fn a_module_named_ffi_provides_the_functions_on_its_own() {
-    let program = wat_module(
-        r#"(module (import "ffi" "fix_count" (func (param i32 i32) (result i32))))"#,
-    );
-    let component =
-        ffi_component(&program, Some(&ffi_extra_importing_memory())).expect("the module provides it");
+    let component = program_component(&program, &[("ffi", &ffi_extra_importing_memory())])
+        .expect("the module provides it");
     assert_loads(&component);
 }
 
 #[test]
-fn a_module_named_ffi_with_its_own_memory_cannot_merge_the_namespace() {
-    // The namespace's `memory` would have to be both the runtime helpers'
-    // and the module's own: rejected, naming the conflict.
-    let program = wat_module(r#"(module (import "ffi" "memory" (memory 1)))"#);
+fn the_memory_import_is_validated_against_the_runtime_helpers_under_any_name() {
+    // The import wants 100 pages; the runtime helpers export 17.
+    link_fails(
+        &wat_module(r#"(module (import "sdk.pointers" "memory" (memory 100)))"#),
+        &[],
+        "the program imports sdk.pointers.memory: the memory export memory in the runtime \
+         helpers is memory 17, which does not satisfy the import (memory 100)",
+    );
+}
+
+// --- the address-space contract ----------------------------------------------
+
+#[test]
+fn a_module_with_its_own_memory_behind_the_program_s_pointers_is_rejected() {
+    // The review's reproduction: the fixture rebuilt with a private
+    // memory packaged fine, reported the shared `ffi.memory`, and trapped
+    // out of bounds in `fix_count` — the module's loads and stores hit
+    // its own 64 KB memory, not the one the pointers address. A packaging
+    // failure now, naming the module, the memory and the pointer memory.
+    let private = wat_module(
+        r#"(module
+             (memory 1)
+             (func (export "fix_count") (param i32 i32) (result i32) i32.const 0))"#,
+    );
+    link_fails(
+        &ffi_program_with_fixture(),
+        &[("fixture", private)],
+        "extra module fixture defines its own linear memory (memory 0), but the program's \
+         pointers address the shared runtime memory (it imports ffi.memory, which the \
+         runtime helpers provide)",
+    );
+}
+
+/// The fixture's real shape: the program imports dart:ffi's memory, the
+/// fixture's functions through the asset-id module name, and its own
+/// heap from `libc`.
+fn ffi_program_with_fixture() -> Vec<u8> {
+    wat_module(
+        r#"(module
+             (import "ffi" "memory" (memory 0))
+             (import "libc" "memory" (memory 17))
+             (import "fixture" "fix_count" (func (param i32 i32) (result i32))))"#,
+    )
+}
+
+#[test]
+fn a_module_that_also_imports_the_shared_memory_is_still_rejected_when_it_defines_one() {
+    // Two memories: the shared one and its own. Its own is an address
+    // space the program's pointers do not address.
+    let extra = wat_module(
+        r#"(module
+             (import "env" "memory" (memory 1))
+             (memory 1)
+             (func (export "fix_count") (param i32 i32) (result i32) i32.const 0))"#,
+    );
+    link_fails(
+        &ffi_program_with_fixture(),
+        &[("fixture", extra)],
+        "extra module fixture defines its own linear memory (memory 1)",
+    );
+}
+
+#[test]
+fn a_module_named_like_the_memory_provider_with_its_own_memory_is_rejected() {
+    // Its `memory` export would have to be the runtime's; it is its own.
     let extra = wat_module(
         r#"(module
              (memory (export "memory") 1)
              (func (export "fix_count") (param i32 i32) (result i32) i32.const 0))"#,
     );
-    let error = ffi_component(&program, Some(&extra)).expect_err("the shapes cannot merge");
+    link_fails(
+        &ffi_program(),
+        &[("ffi", extra)],
+        "extra module ffi defines its own linear memory (memory 0)",
+    );
+}
+
+#[test]
+fn the_linker_refuses_to_merge_a_module_that_exports_its_own_memory() -> Result<(), String> {
+    // Defense in depth behind the check above: `memory_argument` itself
+    // never merges a memory export into the provider's instance.
+    let json: AbiJson =
+        serde_json::from_slice(FIXTURE_ABI_JSON).expect("the pinned document parses");
+    let abi = Abi::from_json(&json, "fixture-app")?;
+    let mut linker = Linker::new(abi);
+    let (libc, _) = linker.stage_modules(RUNTIME_HELPERS, Vec::new());
+    let extra = wat_module(
+        r#"(module
+             (memory (export "memory") 1)
+             (func (export "fix_count") (param i32 i32) (result i32) i32.const 0))"#,
+    );
+    let module = linker.define_extra_module(extra.clone());
+    let instance = linker.instantiate_module(module, vec![]);
+    let error = linker
+        .memory_argument(libc, "ffi", Some((instance, &CoreModule::parse(&extra)?)))
+        .expect_err("a module with its own memory cannot join the provider");
     assert!(
-        error.contains("cannot merge"),
+        error.contains("exports its own memory"),
         "the rejection must name the conflict:\n  {error}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_module_with_its_own_memory_is_fine_for_a_program_that_imports_none() {
+    // No memory import, no pointers into a module: a self-contained
+    // module is legitimate. (Not the case for a dart2wasm program, which
+    // imports its own heap.)
+    let extras = [(
+        "fixture",
+        wat_module(
+            r#"(module
+                 (memory 1)
+                 (func (export "fix_count") (param i32 i32) (result i32) i32.const 0))"#,
+        ),
+    )];
+    let modules: Vec<ExtraModule<'_>> = extras
+        .iter()
+        .map(|(name, bytes)| ExtraModule { name, bytes })
+        .collect();
+    let error = componentize(&Inputs {
+        core_module: &program_importing_fix_count(),
+        abi_json: FIXTURE_ABI_JSON,
+        runtime_helpers: RUNTIME_HELPERS,
+        world: "fixture-app",
+        extra_modules: &modules,
+        admit_clocks: false,
+    })
+    .expect_err("the hand-built program does not implement the world");
+    assert!(
+        !error.contains("defines its own linear memory"),
+        "a program without a memory import passes no pointers into a module; got:\n  {error}"
     );
 }

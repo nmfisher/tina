@@ -26,9 +26,17 @@
 #   stale-path          a failed rebuild over a REAL previous run: the
 #                       successful component and report at the same paths
 #                       must be gone after the failure
+#   private-memory      the fixture built WITHOUT --import-memory: the C
+#                       module defines its own memory, so the pointers
+#                       the Dart side passes (addresses in the shared
+#                       runtime memory) would be out of bounds inside it
 #
-# Env: DART, WASM_CC, TINA_COMPONENTIZE, RUNTIME_HELPERS, WORK (defaults
-#      as in build_wasm.sh).
+# The program is the real one (build_wasm.sh's core module): its FFI
+# imports name the C module by the binding file's asset id, and the
+# cases pass the fixture module under that name.
+#
+# Env: DART, DART2WASM_SNAPSHOT, PLATFORM_DILL, WASM_CC, TINA_COMPONENTIZE,
+#      RUNTIME_HELPERS, WORK (defaults as in build_wasm.sh).
 set -eu
 cd "$(dirname "$0")/.."
 package=$PWD
@@ -43,6 +51,9 @@ WORK=${WORK:-$fixture_dir/build/wasm}
 CORE="$WORK/app.dart2.wasm"
 ABI=lib/src/components/wasmdart_tests_fixture_app.json
 CASES="$WORK/negative"
+# The import module name of the FFI externals (the `@DefaultAsset` id of
+# the binding file), exactly as dart2wasm emitted it into the core module.
+ASSET_ID='package:c_fixture/src/c_fixture_native.dart'
 
 [ -x "$COMPONENTIZE" ] || { echo "packaging tool not found: $COMPONENTIZE (cargo build --release -p tina-componentize)" >&2; exit 1; }
 [ -f "$RUNTIME_HELPERS" ] || { echo "runtime_helpers.wasm not found: $RUNTIME_HELPERS" >&2; exit 1; }
@@ -114,7 +125,7 @@ if b"fix_count" not in data:
 open(sys.argv[2], "wb").write(data.replace(b"fix_count", b"fix_counT"))
 PY
 package missing-export "no function export named fix_count" \
-  --module "fixture=$CASES/missing-export.wasm"
+  --module "$ASSET_ID=$CASES/missing-export.wasm"
 
 # --- stale-path: a failed rebuild over a REAL previous run --------------------
 # First a successful packaging with the real fixture module, to the paths
@@ -131,14 +142,14 @@ mkdir -p "$CASES/stale-path"
   --abi "$ABI" \
   --runtime-helpers "$RUNTIME_HELPERS" \
   --world fixture-app \
-  --module "fixture=$FIXTURE" \
+  --module "$ASSET_ID=$FIXTURE" \
   --output "$stale_out" \
   --report "$stale_report" > "$CASES/stale-path/previous-run.log"
 [ -s "$stale_out" ] || { echo "FAIL: stale-path: the previous run left no component" >&2; exit 1; }
 grep -q '"extra_modules"' "$stale_report" || { echo "FAIL: stale-path: the previous run left no success report" >&2; exit 1; }
 echo "previous run: $(ls -l "$stale_out" | awk '{print $5}') bytes at $stale_out, report at $stale_report"
 package stale-path "no function export named fix_count" \
-  --module "fixture=$CASES/missing-export.wasm"
+  --module "$ASSET_ID=$CASES/missing-export.wasm"
 
 # --- unresolved-symbol: env.strlen has no provider ---------------------------
 # The module is otherwise valid (it exports the four ABI functions and its
@@ -159,11 +170,11 @@ compile "$CASES/strlen.wasm" "$CASES/strlen.c" "$CASES/strlen.allow" \
   -Wl,--export=fix_malloc -Wl,--export=fix_free -Wl,--export=fix_count \
   -Wl,--export=fix_fill -Wl,--export=fix_len -I "$fixture_dir"
 package unresolved-symbol "no function export named strlen" \
-  --module "fixture=$CASES/strlen.wasm"
+  --module "$ASSET_ID=$CASES/strlen.wasm"
 
 # --- duplicate-name -----------------------------------------------------------
 package duplicate-name "duplicate extra module name" \
-  --module "fixture=$FIXTURE" --module "fixture=$CASES/strlen.wasm"
+  --module "$ASSET_ID=$FIXTURE" --module "$ASSET_ID=$CASES/strlen.wasm"
 
 # --- reserved-name ------------------------------------------------------------
 package reserved-name "is reserved" --module "libc=$FIXTURE"
@@ -175,8 +186,8 @@ __attribute__((import_module("b"), import_name("tick")))
 extern void tick(void);
 void fix_fill_hook(void) { tick(); }
 EOF
-cat > "$CASES/cycle-b.c" <<'EOF'
-__attribute__((import_module("fixture"), import_name("fix_malloc")))
+cat > "$CASES/cycle-b.c" <<EOF
+__attribute__((import_module("$ASSET_ID"), import_name("fix_malloc")))
 extern void *fix_malloc(unsigned long);
 void tick(void) { (void)fix_malloc(1); }
 EOF
@@ -196,7 +207,7 @@ compile "$CASES/cycle-a.wasm" "$CASES/cycle-a-full.c" "$CASES/cycle-a.allow" \
 compile "$CASES/cycle-b.wasm" "$CASES/cycle-b.c" "$CASES/cycle-b.allow" \
   -Wl,--export=tick
 package cycle "dependency cycle" \
-  --module "fixture=$CASES/cycle-a.wasm" --module "b=$CASES/cycle-b.wasm"
+  --module "$ASSET_ID=$CASES/cycle-a.wasm" --module "b=$CASES/cycle-b.wasm"
 
 # --- wrong-signature ----------------------------------------------------------
 cat > "$CASES/signature.c" <<'EOF'
@@ -214,19 +225,19 @@ printf '%s\n' > "$CASES/signature.allow"
 compile "$CASES/signature.wasm" "$CASES/signature.c" "$CASES/signature.allow" \
   -Wl,--export=fix_malloc -Wl,--export=fix_free -Wl,--export=fix_count \
   -Wl,--export=fix_fill
-package wrong-signature "has signature" --module "fixture=$CASES/signature.wasm"
+package wrong-signature "has signature" --module "$ASSET_ID=$CASES/signature.wasm"
 
 # --- incompatible-memory: the import wants 100 pages, the runtime has 17 ----
 compile "$CASES/big-memory.wasm" "$fixture_dir/fixture.c" "$CASES/strlen.allow" \
   -Wl,--initial-memory=6553600 -Wl,--export=fix_malloc -Wl,--export=fix_free \
   -Wl,--export=fix_count -Wl,--export=fix_fill -I "$fixture_dir"
 package incompatible-memory "does not satisfy the import" \
-  --module "fixture=$CASES/big-memory.wasm"
+  --module "$ASSET_ID=$CASES/big-memory.wasm"
 
 # --- self-import --------------------------------------------------------------
-cat > "$CASES/self.c" <<'EOF'
+cat > "$CASES/self.c" <<EOF
 #include "fixture.h"
-__attribute__((import_module("fixture"), import_name("ghost")))
+__attribute__((import_module("$ASSET_ID"), import_name("ghost")))
 extern void ghost(void);
 void fix_ghost_hook(void) { ghost(); }
 EOF
@@ -242,7 +253,7 @@ printf '%s\n' dart_realloc dart_free ghost > "$CASES/self.allow"
 compile "$CASES/self.wasm" "$CASES/self-full.c" "$CASES/self.allow" \
   -Wl,--export=fix_malloc -Wl,--export=fix_free -Wl,--export=fix_count \
   -Wl,--export=fix_fill -I "$fixture_dir"
-package self-import "imports itself" --module "fixture=$CASES/self.wasm"
+package self-import "imports itself" --module "$ASSET_ID=$CASES/self.wasm"
 
 # --- unsafe-layout: the shared-memory collision reproduction -----------------
 # `base` keeps `volatile int value = 2`; the fixture keeps
@@ -283,10 +294,26 @@ compile "$CASES/unsafe-single.wasm" "$CASES/unsafe-single.c" "$CASES/unsafe-sing
   -Wl,--export=fix_malloc -Wl,--export=fix_free -Wl,--export=fix_count \
   -Wl,--export=fix_fill -I "$fixture_dir"
 package unsafe-layout "writes static data into the shared memory" \
-  --module "fixture=$CASES/collide.wasm" --module "base=$CASES/base.wasm"
+  --module "$ASSET_ID=$CASES/collide.wasm" --module "base=$CASES/base.wasm"
 
 # --- a single module with an unsafe layout is rejected on its own ------------
 package single-unsafe-layout "writes static data into the shared memory" \
-  --module "fixture=$CASES/unsafe-single.wasm"
+  --module "$ASSET_ID=$CASES/unsafe-single.wasm"
+
+# --- private-memory: the review's out-of-bounds trap, made a packaging failure
+# The same fixture.c, linked WITHOUT --import-memory: the module defines
+# its own memory (64 KB of its own) while importing the runtime
+# allocator. Packaged, it reported the shared ffi.memory and then trapped
+# in fix_count — dart:ffi's pointers are addresses in the RUNTIME's
+# memory (where fix_malloc allocated), which the module read and wrote
+# in ITS OWN. The address-space check rejects the module, naming it and
+# the memory the program's pointers address.
+"$WASM_CC" --target=wasm32 -O2 -Wall -Wextra -ffreestanding -nostdlib \
+  -Wl,--no-entry -Wl,-z,stack-size=0 \
+  -Wl,--allow-undefined-file="$CASES/unsafe-single.allow" \
+  -Wl,--export=fix_malloc -Wl,--export=fix_free -Wl,--export=fix_count \
+  -Wl,--export=fix_fill -o "$CASES/private-memory.wasm" "$fixture_dir/fixture.c"
+package private-memory "defines its own linear memory (memory 0), but the program's pointers address the shared runtime memory (it imports ffi.memory" \
+  --module "$ASSET_ID=$CASES/private-memory.wasm"
 
 echo "PASS: all packaging failure cases fail at the packaging boundary"
