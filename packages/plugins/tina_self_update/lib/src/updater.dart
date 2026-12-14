@@ -65,12 +65,13 @@ String? targetForCurrentPlatform() {
 /// that exists exclusively for tina.
 const bundleMarkerName = '.tina-bundle';
 
-final _tinaLibEntry = RegExp(r'^lib(tina|notcurses)|^libsqlite3\.(so|dylib)$');
+final _tinaLibEntry = RegExp(r'^lib(tina|notcurses|dart)|^libsqlite3\.(so|dylib)$');
 
 /// Whether [root] is a directory the updater owns outright: it carries
 /// [bundleMarkerName], holds `bin/tina`, and contains nothing beyond tina's
-/// own files — `bin/` with only `tina` in it, `lib/` with only tina and
-/// notcurses/SQLite libraries, and dotfiles. Anything else (a shared prefix like
+/// own files — `bin/` with only `tina` in it, `lib/` with only tina,
+/// notcurses, SQLite and Dart's AOT snapshot libraries, and dotfiles.
+/// Anything else (a shared prefix like
 /// `~/.local`, foreign tools in `bin/`, a legacy unmarked install) fails
 /// this check and must never be renamed, replaced, or deleted by the
 /// updater.
@@ -425,7 +426,7 @@ Future<void> _validateArchive(File archive) async {
   final entries = (names.stdout as String).trim().split('\n');
   final details = (types.stdout as String).trim().split('\n');
   final allowed = RegExp(
-      r'^bundle(?:/|/bin/?|/lib/?|/bin/tina|/\.[a-zA-Z0-9_-]+|/lib/lib(?:tina|notcurses)[a-zA-Z0-9_.-]*|/lib/libsqlite3\.(?:so|dylib))$');
+      r'^bundle(?:/|/bin/?|/lib/?|/bin/tina|/\.[a-zA-Z0-9_-]+|/lib/lib(?:tina|notcurses|dart)[a-zA-Z0-9_.-]*|/lib/libsqlite3\.(?:so|dylib))$');
   final seen = <String>{};
   if (entries.length != details.length || !entries.contains('bundle/bin/tina'))
     throw UpdateError('archive layout unexpected');

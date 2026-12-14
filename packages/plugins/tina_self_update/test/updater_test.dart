@@ -519,6 +519,48 @@ void main() {
     expect(lines.join(), contains('unsafe path or entry type'));
     expect(outside.readAsStringSync(), 'keep');
   });
+  // Dart 3.14 moved the Linux AOT snapshot out of the executable into
+  // lib/libdart<target>.so (v0.10.30). It is tina's own file and must pass
+  // both validators, or every Linux update is refused as unsafe.
+  test('the Dart 3.14 snapshot library is an owned bundle file', () async {
+    final installed = buildInstalledBundle('old');
+    Directory(p.join(installed.path, 'lib')).createSync();
+    File(p.join(installed.path, 'lib', 'libdartaottina.so'))
+        .writeAsStringSync('aot');
+    expect(isOwnedBundleRoot(installed.path), isTrue);
+    final fixture = buildArchive('new', alter: (bundle) {
+      File(p.join(bundle.path, 'lib', 'libdartaottina.so'))
+          .writeAsStringSync('aot');
+    });
+    final lines = <String>[];
+    final result = await prepareUpdate(
+        releaseFor('asset', checksumUrl: 'checksum'),
+        client: _UrlClient({'checksum': fixture.checksum.readAsStringSync()}),
+        notice: lines.add,
+        bundleRootOverride: installed.path,
+        workDirOverride: p.join(scratch!.path, 'work'),
+        archiveSupplier: () async => fixture.archive);
+    expect(result, isNot(isA<UpdatePrepareFailure>()),
+        reason: lines.join());
+  });
+  test('the libdart prefix admits no directory or foreign extension',
+      () async {
+    final installed = buildInstalledBundle('old');
+    final fixture = buildArchive('new', alter: (bundle) {
+      Directory(p.join(bundle.path, 'lib', 'libdartaottina.so'))
+          .createSync();
+    });
+    final lines = <String>[];
+    final result = await prepareUpdate(
+        releaseFor('asset', checksumUrl: 'checksum'),
+        client: _UrlClient({'checksum': fixture.checksum.readAsStringSync()}),
+        notice: lines.add,
+        bundleRootOverride: installed.path,
+        workDirOverride: p.join(scratch!.path, 'work'),
+        archiveSupplier: () async => fixture.archive);
+    expect(result, isA<UpdatePrepareFailure>());
+    expect(lines.join(), contains('unsafe path or entry type'));
+  });
   for (final (decision, restartAnswer) in [
     (ApprovalDecision.allow, ApprovalDecision.allow),
     (ApprovalDecision.allow, ApprovalDecision.deny),
