@@ -81,9 +81,14 @@ final class SettingDefinition<T extends Object> {
   }
 
   T checked(Object? raw) {
+    // Read the optional codecs into locals before the null check: Dart 3.12.2
+    // AOT miscompiles a nullable field that is re-read bare inside the same
+    // expression that null-checks it (the v0.10.29 settings-panel segfault),
+    // and this is the one other place in the tree with that shape.
+    final decode = _decode;
     final T value;
     try {
-      value = _decode != null ? _decode(raw) : raw as T;
+      value = decode != null ? decode(raw) : raw as T;
     } catch (_) {
       throw FormatException('$label has an invalid value');
     }

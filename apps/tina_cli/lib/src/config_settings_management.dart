@@ -151,24 +151,29 @@ final class ConfigSettingsManagement implements SettingsManagement {
   @override
   Map<String, PluginSettingInfo> get plugins {
     _checkOpen();
-    final reasons = _plugins?.blockingReasons ?? const <String, List<String>>{};
+    // Field promotion of the nullable generic fields (Dart 3.12.2 AOT) is
+    // miscompiled here: the snapshot segfaults reading the promoted value
+    // on entry to the settings panel (v0.10.29). Locals promote safely.
+    final plugins = _plugins;
+    final manager = _manager;
+    final reasons = plugins?.blockingReasons ?? const <String, List<String>>{};
     return Map.unmodifiable({
       for (final d in _scoped.catalog.definitions
           .where((d) => d.id.endsWith('/enabled')))
         d.owner: PluginSettingInfo(
             _descriptions[d.owner] ?? d.description,
-            _plugins != null && _manager != null
-                ? _plugins.changeStatus(d.owner, _manager)
+            plugins != null && manager != null
+                ? plugins.changeStatus(d.owner, manager)
                 : d.applyAt == ApplyAt.restart
                     ? 'after restart'
                     : 'when idle',
             reasons[d.owner] ?? const [],
-            locked: _plugins != null &&
-                _plugins.requiredIds.contains(d.owner) &&
-                _plugins.applicationRequired(d.owner),
+            locked: plugins != null &&
+                plugins.requiredIds.contains(d.owner) &&
+                plugins.applicationRequired(d.owner),
             missingDependencies:
-                _plugins?.missingDependenciesOf(d.owner) ?? const [],
-            dependents: _plugins?.dependentsOf(d.owner) ?? const []),
+                plugins?.missingDependenciesOf(d.owner) ?? const [],
+            dependents: plugins?.dependentsOf(d.owner) ?? const []),
     });
   }
 
