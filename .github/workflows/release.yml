@@ -301,6 +301,12 @@ jobs:
     if: ${{ !inputs.build_run_id }}
     name: build wasm runner (${{ matrix.target }})
     runs-on: ${{ matrix.runner }}
+    # Queue after the native builds, not alongside them. Both macOS jobs
+    # request macos-latest; when they queue together, only one gets a
+    # runner during a capacity dip and the other is cancelled after 15
+    # minutes (v0.10.31: three attempts in a row). Serialised, the wasm
+    # build queues alone. Nothing needs these two jobs in parallel.
+    needs: build
     strategy:
       fail-fast: false
       matrix:
