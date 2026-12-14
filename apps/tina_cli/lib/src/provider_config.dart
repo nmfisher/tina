@@ -12,6 +12,7 @@ final class ProviderSettings {
       this.outputTokenField,
       this.structuredOutput,
       this.webSearch,
+      this.reasoningPassback,
       this.name,
       this.baseUrl,
       this.wire,
@@ -38,6 +39,12 @@ final class ProviderSettings {
   /// Server-side web search. Tri-state: null inherits the built-in
   /// descriptor's verified default; true/false override it.
   final bool? webSearch;
+
+  /// Prior assistant reasoning sent back as `reasoning_content`
+  /// (OpenAI-compatible wire; GLM Preserved Thinking). Tri-state like
+  /// [webSearch]: null inherits the built-in descriptor, true/false
+  /// override it.
+  final bool? reasoningPassback;
 
   factory ProviderSettings.parse(String id, Map<String, dynamic> values) {
     String? string(String key) {
@@ -131,6 +138,11 @@ final class ProviderSettings {
     if (rawWebSearch != null && rawWebSearch is! bool) {
       throw FormatException('providers.$id.web_search must be true or false');
     }
+    final rawPassback = values['reasoning_passback'];
+    if (rawPassback != null && rawPassback is! bool) {
+      throw FormatException(
+          'providers.$id.reasoning_passback must be true or false');
+    }
     // Bad values fall back to the default instead of rejecting the
     // config: the watchdog must never be why a session refuses to boot
     // (the stall knob is live-quality, not correctness).
@@ -147,6 +159,7 @@ final class ProviderSettings {
         outputTokenField: outputField,
         structuredOutput: structuredOutput,
         webSearch: rawWebSearch as bool?,
+        reasoningPassback: rawPassback as bool?,
         name: string('name'),
         baseUrl: base,
         wire: wire,
@@ -167,9 +180,11 @@ final class ProviderSettings {
           keyEnvVar: '',
           keyStyle: ProviderKeyStyle.bearer,
           structuredOutput: structuredOutput,
-          // A custom provider declaring web_search claims the endpoint
-          // accepts it — the same self-declaration as its base_url.
+          // A custom provider declaring web_search / reasoning_passback
+          // claims the endpoint accepts it — the same self-declaration as
+          // its base_url.
           supportsWebSearch: webSearch ?? false,
+          passesBackReasoning: reasoningPassback ?? false,
           models: models ?? const {});
     if (builtin == null && baseUrl == null) {
       throw FormatException(
@@ -184,6 +199,11 @@ final class ProviderSettings {
       throw FormatException(
           'providers.$id.web_search requires the openai wire; '
           'the ${protocol.name} wire has no web-search request field');
+    }
+    if (reasoningPassback == true && protocol != ProviderWire.openAiCompatible) {
+      throw FormatException(
+          'providers.$id.reasoning_passback requires the openai wire; '
+          'the ${protocol.name} wire carries thinking its own way');
     }
     return ProviderDescriptor(
         id: id,
@@ -200,6 +220,8 @@ final class ProviderSettings {
             : null,
         supportsWebSearch: protocol == ProviderWire.openAiCompatible &&
             (webSearch ?? builtin?.supportsWebSearch ?? false),
+        passesBackReasoning: protocol == ProviderWire.openAiCompatible &&
+            (reasoningPassback ?? builtin?.passesBackReasoning ?? false),
         models: {
           ...?builtin?.models,
           for (final model in models?.values ?? const <ModelInfo>[])

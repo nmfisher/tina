@@ -196,6 +196,13 @@ const ProviderDescriptor _glm = ProviderDescriptor(
   // Anthropic-wire gateway (api.z.ai/api/anthropic) is a different
   // endpoint with no verified mapping — not enabled there.
   supportsWebSearch: true,
+  // GLM-5.4 enables Preserved Thinking by default on all endpoints: prior
+  // assistant `reasoning_content` must round-trip unchanged or interleaved
+  // tool calling degrades
+  // (https://docs.z.ai/guides/capabilities/thinking-mode, verified 2026-11).
+  // Earlier GLM models ignore the field harmlessly; the Coding Plan
+  // endpoint enables it for them too.
+  passesBackReasoning: true,
   models: {
     'glm-4.6': ModelInfo(
       id: 'glm-4.6',
@@ -231,6 +238,20 @@ const ProviderDescriptor _glm = ProviderDescriptor(
     'glm-5.3-flash': ModelInfo(
       id: 'glm-5.3-flash',
       name: 'GLM-5.3-Flash',
+      contextWindow: 1000000,
+      maxOutput: 131072,
+      supportsTools: true,
+      supportsVision: true,
+    ),
+    // https://docs.z.ai/guides/llm/glm-5.4 (verified 2026-11): 1M context,
+    // 128K max output (`max_tokens` defaults to 65536 server-side), video/
+    // image/text/file input. Thinking cannot be disabled; depth is
+    // `reasoning_effort` low/high/max, default max. Preserved Thinking is on
+    // by default: prior `reasoning_content` must be sent back unchanged
+    // (see ProviderDescriptor.passesBackReasoning).
+    'glm-5.4': ModelInfo(
+      id: 'glm-5.4',
+      name: 'GLM-5.4',
       contextWindow: 1000000,
       maxOutput: 131072,
       supportsTools: true,

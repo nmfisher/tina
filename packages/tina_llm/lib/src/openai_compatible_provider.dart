@@ -246,7 +246,16 @@ final class ChatCompletionsBuilder with WireBuilderState {
 /// types were copied from it), so this is the translation point:
 /// `tool_use` becomes `assistant.tool_calls`, a following `tool_result`
 /// becomes a `role:"tool"` message.
-List<Map<String, dynamic>> chatCompletionsMessages(List<Message> messages) {
+///
+/// [passesBackReasoning] sends an assistant message's reasoning back as
+/// `reasoning_content` on that message — the GLM Preserved Thinking
+/// contract (https://docs.z.ai/guides/capabilities/thinking-mode): blocks
+/// in their original order, text unmodified. The core keeps reasoning as
+/// transcript metadata, so the wire, not the engine, decides whether the
+/// endpoint wants it. Only complete blocks travel; a thought the stream
+/// cut off mid-block stays local transcript data, as on the Anthropic wire.
+List<Map<String, dynamic>> chatCompletionsMessages(List<Message> messages,
+    {bool passesBackReasoning = false}) {
   final out = <Map<String, dynamic>>[];
   final pendingImages = <Map<String, dynamic>>[];
   Map<String, dynamic> imagePart(ImageBlock image) => {
@@ -329,14 +338,27 @@ List<Map<String, dynamic>> chatCompletionsMessages(List<Message> messages) {
         });
       }
     }
+    // An endpoint that preserves thinking gets the model's own reasoning
+    // back verbatim, in block order; everywhere else it stays metadata.
+    final reasoningText = passesBackReasoning
+        ? [
+            for (final r in m.reasoning)
+              if (r.complete && r.text.isNotEmpty) r.text,
+          ].join('\n')
+        : '';
     if (toolCalls.isNotEmpty) {
       out.add({
         'role': 'assistant',
         if (textParts.isNotEmpty) 'content': textParts.join('\n'),
         'tool_calls': toolCalls,
+        if (reasoningText.isNotEmpty) 'reasoning_content': reasoningText,
       });
-    } else if (textParts.isNotEmpty) {
-      out.add({'role': 'assistant', 'content': textParts.join('\n')});
+    } else if (textParts.isNotEmpty || reasoningText.isNotEmpty) {
+      out.add({
+        'role': 'assistant',
+        if (textParts.isNotEmpty) 'content': textParts.join('\n'),
+        if (reasoningText.isNotEmpty) 'reasoning_content': reasoningText,
+      });
     }
   }
   flushImages();
@@ -352,8 +374,10 @@ Map<String, dynamic> chatCompletionsBody({
   required List<Message> messages,
   required List<ToolSchema> tools,
   int maxOutputTokens = 8192,
+  bool passesBackReasoning = false,
 }) {
-  final rest = chatCompletionsMessages(messages);
+  final rest = chatCompletionsMessages(messages,
+      passesBackReasoning: passesBackReasoning);
   return {
     'model': model,
     'stream': true,
@@ -417,6 +441,7 @@ final class OpenAiCompatibleProvider extends LlmProvider
     this.stallTimeout = const Duration(seconds: 300),
     this.generation = const GenerationOptions(),
     OpenAiStructuredOutput? structuredOutput,
+    this.passesBackReasoning = false,
   })  : _endpoint = endpoint,
         structuredOutput =
             structuredOutput ?? openAiStructuredOutputFor(baseUrl),
@@ -435,6 +460,11 @@ final class OpenAiCompatibleProvider extends LlmProvider
   /// JSON-only endpoints constrain syntax, not the schema. The caller still
   /// supplies its schema in the prompt and validates the answer.
   final OpenAiStructuredOutput structuredOutput;
+
+  /// Send prior assistant reasoning back as `reasoning_content`. True only
+  /// for endpoints whose docs ask for it (GLM Preserved Thinking); see
+  /// [chatCompletionsMessages].
+  final bool passesBackReasoning;
 
   @override
   void close() {
@@ -490,6 +520,7 @@ final class OpenAiCompatibleProvider extends LlmProvider
             : system,
         messages: messages,
         tools: tools,
+        passesBackReasoning: passesBackReasoning,
       ));
       if (output != null) {
         request['response_format'] = switch (structuredOutput) {

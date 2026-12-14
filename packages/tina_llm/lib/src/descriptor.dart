@@ -119,6 +119,17 @@ class ProviderDescriptor {
   /// enable it by declaring `web_search` in its config table.
   final bool supportsWebSearch;
 
+  /// This endpoint expects prior assistant reasoning to be sent back on
+  /// the assistant message as `reasoning_content` (OpenAI-compatible
+  /// only). GLM-5.4 enables "Preserved Thinking" by default on every
+  /// endpoint and its docs say missing, truncated or reordered blocks
+  /// "may degrade performance or prevent the feature from taking effect"
+  /// (https://docs.z.ai/guides/capabilities/thinking-mode, verified
+  /// 2026-11). Off everywhere else: strict chat-completions clones may
+  /// reject a message field they do not know. A custom provider may
+  /// enable it by declaring `reasoning_passback` in its config table.
+  final bool passesBackReasoning;
+
   const ProviderDescriptor({
     required this.id,
     required this.name,
@@ -130,6 +141,7 @@ class ProviderDescriptor {
     this.models = const {},
     this.structuredOutput,
     this.supportsWebSearch = false,
+    this.passesBackReasoning = false,
   });
 
   /// Construct the wire provider for [model]. The token closure is
@@ -154,6 +166,7 @@ class ProviderDescriptor {
           endpoint: endpoint,
           tokenFrom: tokenFrom,
           structuredOutput: structuredOutput,
+          passesBackReasoning: passesBackReasoning,
         ),
       ProviderWire.gemini => GeminiProvider(
           model: model,

@@ -431,4 +431,147 @@ void main() {
     expect(tools.whereType<Map>().single['web_search'],
         {'enable': true});
   });
+
+  group('GLM-5.4 thinking', () {
+    // https://docs.z.ai/guides/capabilities/thinking (verified 2026-11):
+    // 5.4 takes only low/high/max, cannot disable thinking, and the server
+    // default is max. Later 5.x inherits the same contract until its docs
+    // say otherwise.
+    test('offers low/high/max, like 5.3, and maps coding-plan aliases', () {
+      for (final model in ['glm-5.4', 'glm-5.3', 'zai/glm-5.4', 'glm-5.5']) {
+        expect(thinkingChoicesFor(model), ['auto', 'low', 'high', 'max'],
+            reason: model);
+      }
+      // Older families keep their own contracts.
+      expect(thinkingChoicesFor('glm-5.2'), ['auto', 'none', 'high', 'max']);
+      expect(thinkingChoicesFor('glm-4.6'), ['auto']);
+
+      final config = parseTinaConfig({
+        'default': {'provider': 'glm', 'model': 'glm-5.4'},
+      }).config;
+      // Automatic leaves reasoning_effort out: the server applies its
+      // own default (max for this family).
+      expect(generationFor(config, 'glm', 'glm-5.4').reasoningEffort, isNull);
+      String? effortFor(String effort) => generationFor(
+              parseTinaConfig({
+                'default': {
+                  'provider': 'glm',
+                  'model': 'glm-5.4',
+                  'reasoning_effort': effort,
+                },
+              }).config,
+              'glm',
+              'glm-5.4')
+          .reasoningEffort;
+      expect(effortFor('low'), 'low');
+      expect(effortFor('high'), 'high');
+      expect(effortFor('max'), 'max');
+      // The Coding Plan endpoint's documented mapping, applied client-side
+      // so the standard endpoint accepts the request too.
+      expect(effortFor('none'), 'low');
+      expect(effortFor('medium'), 'high');
+      expect(effortFor('xhigh'), 'max');
+    });
+
+    test('Automatic output uses the model catalogue, not the 8192 fallback',
+        () {
+      final config = parseTinaConfig({
+        'default': {'provider': 'glm', 'model': 'glm-5.4'},
+      }).config;
+      expect(generationFor(config, 'glm', 'glm-5.4').maxOutputTokens, 131072);
+    });
+
+    test('glm-5.4 requests send prior reasoning back on the openai wire',
+        () async {
+      final endpoint = CaptureEndpoint();
+      final result = parseTinaConfig({
+        'default': {'provider': 'glm', 'model': 'glm-5.4'},
+        'providers': {
+          'glm': {
+            'base_url': 'https://api.z.ai/api/coding/paas/v4',
+            'api_key': 'fixture',
+          }
+        },
+      });
+      final provider = configuredProvider(result.config, 'glm-5.4',
+          environment: {}, endpoint: endpoint);
+      await provider
+          .send(
+              system: '',
+              messages: [
+                const Message(role: Role.user, content: [TextBlock('hi')]),
+                const Message(
+                    role: Role.assistant,
+                    reasoning: [ReasoningBlock('thinking')],
+                    content: [TextBlock('hello')]),
+              ],
+              tools: const [])
+          .drain<void>();
+      provider.close();
+      final messages = (endpoint.body!['messages'] as List).cast<Map>();
+      expect(messages[1]['reasoning_content'], 'thinking');
+    });
+
+    test('reasoning_passback overrides built-in pins and inherits when unset',
+        () {
+      List<ProviderDescriptor> descriptorsOf(
+              Map<String, dynamic> providersTable) =>
+          parseTinaConfig({
+            'default': {'provider': 'glm', 'model': 'glm-5.4'},
+            'providers': providersTable,
+          }).config.descriptors;
+      // An override that does not mention it leaves the built-in pin.
+      expect(
+          descriptorByIdFor('glm',
+              descriptorsOf({
+                'glm': {'base_url': 'https://api.z.ai/api/paas/v4'}
+              }))!.passesBackReasoning,
+          isTrue);
+      // Config can turn a verified one off.
+      expect(
+          descriptorByIdFor('glm',
+              descriptorsOf({
+                'glm': {
+                  'base_url': 'https://api.z.ai/api/paas/v4',
+                  'reasoning_passback': false,
+                }
+              }))!.passesBackReasoning,
+          isFalse);
+      // A custom provider declares it; unset means off.
+      final custom = parseTinaConfig({
+        'default': {'provider': 'p', 'model': 'm'},
+        'providers': {
+          'p': {
+            'wire': 'openai',
+            'base_url': 'https://example.invalid',
+            'reasoning_passback': true,
+          }
+        },
+      }).config;
+      expect(custom.providers['p']!.reasoningPassback, isTrue);
+      expect(
+          descriptorByIdFor('p', custom.descriptors)!.passesBackReasoning,
+          isTrue);
+      final unset = parseTinaConfig({
+        'default': {'provider': 'p', 'model': 'm'},
+        'providers': {
+          'p': {'wire': 'openai', 'base_url': 'https://example.invalid'}
+        },
+      }).config;
+      expect(unset.providers['p']!.reasoningPassback, isNull);
+      expect(
+          descriptorByIdFor('p', unset.descriptors)!.passesBackReasoning,
+          isFalse);
+      // Only the openai wire carries it.
+      expect(
+          () => descriptorsOf({
+                'glm': {
+                  'wire': 'anthropic',
+                  'base_url': 'https://api.z.ai/api/anthropic',
+                  'reasoning_passback': true,
+                }
+              }),
+          throwsA(isA<FormatException>()));
+    });
+  });
 }

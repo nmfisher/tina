@@ -101,7 +101,8 @@ LlmProvider configuredProvider(
         endpoint: endpoint ?? endpointFor(base),
         stallTimeout: stallTimeout ?? const Duration(seconds: 300),
         tokenFrom: () => token,
-        structuredOutput: descriptor.structuredOutput),
+        structuredOutput: descriptor.structuredOutput,
+        passesBackReasoning: descriptor.passesBackReasoning),
     ProviderWire.gemini => GeminiProvider(
         model: model,
         generation: generation,
@@ -155,12 +156,28 @@ LlmProvider Function(String model) configuredEmbeddedProvider(
 }
 
 /// Known model restrictions shared by the UI and request construction.
-/// GLM-5.3 family: https://docs.z.ai/guides/capabilities/thinking
-/// Coding-plan aliases accept extra spellings, but those do not represent
-/// additional choices (e.g. "none" still thinks at low effort).
+/// GLM-5.3/5.4 family: https://docs.z.ai/guides/capabilities/thinking
+/// (5.4 verified 2026-11: https://docs.z.ai/guides/llm/glm-5.4).
+/// Both take only low/high/max, cannot turn thinking off, and default to
+/// `max` on the server — so "auto" means the deepest reasoning the
+/// family offers. Coding-plan aliases accept extra spellings, but those
+/// do not represent additional choices (e.g. "none" still thinks at low
+/// effort). Matched as a version floor so glm-5.5+ inherits until its
+/// docs say otherwise.
+bool _forcedThinkingGlm(String model) {
+  final version = RegExp(r'^glm-(\d+)(?:\.(\d+))?')
+      .firstMatch(model.split('/').last.toLowerCase());
+  if (version == null) return false;
+  final major = int.parse(version.group(1)!);
+  final minor = int.tryParse(version.group(2) ?? '') ?? 0;
+  return major > 5 || (major == 5 && minor >= 3);
+}
+
 List<String> thinkingChoicesFor(String model) {
   final name = model.split('/').last.toLowerCase();
-  if (name.startsWith('glm-5.3')) return const ['auto', 'low', 'high', 'max'];
+  if (_forcedThinkingGlm(model)) {
+    return const ['auto', 'low', 'high', 'max'];
+  }
   if (name.startsWith('glm-5.2')) return const ['auto', 'none', 'high', 'max'];
   if (name.startsWith('glm-')) return const ['auto'];
   return const ['auto', 'none', 'low', 'medium', 'high'];
@@ -168,8 +185,7 @@ List<String> thinkingChoicesFor(String model) {
 
 String? _modelEffort(String model, String? effort) {
   if (effort == null) return null;
-  final name = model.split('/').last.toLowerCase();
-  if (name.startsWith('glm-5.3')) {
+  if (_forcedThinkingGlm(model)) {
     return switch (effort) {
       'none' || 'minimal' || 'low' => 'low',
       'medium' || 'high' => 'high',
@@ -177,7 +193,7 @@ String? _modelEffort(String model, String? effort) {
       _ => effort,
     };
   }
-  if (name.startsWith('glm-5.2')) {
+  if (model.split('/').last.toLowerCase().startsWith('glm-5.2')) {
     return switch (effort) {
       'low' || 'medium' => 'high',
       'xhigh' => 'max',

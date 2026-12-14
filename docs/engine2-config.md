@@ -19,8 +19,11 @@ edit it, preserving unknown legacy tables. Live `/settings` also supports Sessio
 and Workspace scopes; Tab switches scope in menus. See [scoped settings](engine2-settings.md).
 Saving is atomic, uses mode 0600,
 and rejects externally changed files. Generation settings has two controls: **Output limit** (Automatic or a number)
-and **Thinking** (choices for the selected model). GLM-5.3 offers Automatic,
-Low, High and Max; it cannot turn thinking off. Use arrows to select,
+and **Thinking** (choices for the selected model). GLM-5.3 and GLM-5.4 offer
+Automatic, Low, High and Max; they cannot turn thinking off. Automatic means
+the server default, which is **Max** for that family — the deepest reasoning,
+and the one most prone to GLM-5.4's documented "marathon thinking"; pick High
+or Low for long agentic turns. Use arrows to select,
 type an output limit, Ctrl-U to restore Automatic output, and left/right to
 choose thinking. **Ctrl-S or F2 saves the generation draft.** When you
 open generation from a provider’s advanced settings, Enter adds the changes
@@ -133,6 +136,7 @@ max_output = 4096
 # output_token_field = "max_completion_tokens" # OpenAI-compatible wire
 # structured_output = "json_object" # json_object | json_schema (OpenAI-compatible wire)
 # web_search = true # OpenAI-compatible wire: server-side search while generating
+# reasoning_passback = true # OpenAI-compatible wire: send prior assistant reasoning back as reasoning_content (GLM Preserved Thinking)
 # stall_timeout = 300 # seconds of stream silence before a stall; default 300
 
 [providers.other]
@@ -161,6 +165,16 @@ notice when results arrive. It exists only on the OpenAI-compatible wire
 provider off; a custom provider declaring `true` claims its endpoint accepts
 it). Searches bill on the provider's own meter — tina's spend ledger sees
 only the tokens, never the per-search fee.
+
+`reasoning_passback` (OpenAI-compatible wire) sends each prior assistant
+turn's reasoning back on its message as `reasoning_content`. GLM-5.4 enables
+"Preserved Thinking" by default on every endpoint and its docs say missing,
+truncated or reordered blocks "may degrade performance or prevent the feature
+from taking effect", so the built-in GLM descriptor ships it on; every other
+provider ships off, since strict chat-completions clones may reject a message
+field they do not know. `false` turns it off for GLM; a custom provider
+declaring `true` claims its endpoint wants it. Only complete blocks travel —
+a thought the stream cut off mid-block stays local transcript data.
 
 `stall_timeout` (seconds, default 300) is the streaming watchdog: how
 long a response stream may fall silent before it is declared stalled.

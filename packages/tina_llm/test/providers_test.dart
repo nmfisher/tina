@@ -85,6 +85,22 @@ void main() {
           // `/v4`, not `/v1` — the path builder must not invent one.
           expect(chatCompletionsPath(d.baseUrl),
               'https://open.bigmodel.cn/api/paas/v4/chat/completions');
+          // https://docs.z.ai/guides/llm/glm-5.4 (verified 2026-11): 1M
+          // context, 128K output, video/image/text/file input.
+          final m = d.models['glm-5.4']!;
+          expect(m.contextWindow, 1000000);
+          expect(m.maxOutput, 131072);
+          expect(m.supportsTools, isTrue);
+          expect(m.supportsVision, isTrue);
+          // Preserved Thinking is on by default for 5.4 on every endpoint:
+          // prior reasoning_content must round-trip. Off elsewhere until an
+          // endpoint's docs ask for it.
+          expect(d.passesBackReasoning, isTrue);
+          for (final other in builtinDescriptors) {
+            if (other.id != 'glm') {
+              expect(other.passesBackReasoning, isFalse, reason: other.id);
+            }
+          }
         },
         'qwen': (d) {
           expect(chatCompletionsPath(d.baseUrl),
@@ -192,6 +208,91 @@ void main() {
           },
         ],
       });
+    });
+
+    test('GLM pass-back: assistant reasoning rides as reasoning_content',
+        () async {
+      // https://docs.z.ai/guides/capabilities/thinking-mode (verified
+      // 2026-11): GLM-5.4 keeps Preserved Thinking on by default and wants
+      // the complete, unmodified reasoning_content back in block order.
+      // Incomplete blocks (a stream cut mid-thought) stay local.
+      final ep = ReplayEndpoint(sseResponse(200, ['data: [DONE]\n\n']));
+      final p = OpenAiCompatibleProvider(
+        model: 'glm-5.4',
+        baseUrl: 'https://api.z.ai/api/coding/paas/v4',
+        endpoint: ep,
+        tokenFrom: () => 'test-only-token',
+        passesBackReasoning: true,
+      );
+      await p.send(
+        system: 'You are tina.',
+        messages: [
+          const Message(role: Role.user, content: [TextBlock('list files')]),
+          const Message(
+            role: Role.assistant,
+            reasoning: [
+              ReasoningBlock('first thought'),
+              ReasoningBlock('second thought'),
+              ReasoningBlock('cut off', complete: false),
+            ],
+            content: [
+              TextBlock('Let me look.'),
+              ToolUseBlock(
+                  id: 'call_1', name: 'bash', input: {'command': 'ls'}),
+            ],
+          ),
+          const Message(role: Role.user, content: [
+            ToolResultBlock(toolUseId: 'call_1', content: 'a.txt'),
+          ]),
+          // A reasoning-only assistant turn still carries its thinking.
+          const Message(
+              role: Role.assistant,
+              content: [],
+              reasoning: [ReasoningBlock('only')]),
+        ],
+        tools: const [],
+      ).toList();
+
+      // [0] is the system prompt.
+      final messages = (ep.body!['messages'] as List).cast<Map>();
+      expect(messages[2]['role'], 'assistant');
+      expect(messages[2]['content'], 'Let me look.');
+      expect(messages[2]['reasoning_content'], 'first thought\nsecond thought');
+      expect(messages[3], {'role': 'tool', 'tool_call_id': 'call_1', 'content': 'a.txt'});
+      expect(messages[4], {'role': 'assistant', 'reasoning_content': 'only'});
+    });
+
+    test('reasoning stays local unless the endpoint asked for it', () async {
+      final ep = ReplayEndpoint(sseResponse(200, ['data: [DONE]\n\n']));
+      final p = OpenAiCompatibleProvider(
+        model: 'deepseek-reasoner',
+        baseUrl: 'https://api.deepseek.com/v1',
+        endpoint: ep,
+        tokenFrom: () => 'test-only-token',
+      );
+      await p.send(
+        system: '',
+        messages: [
+          const Message(role: Role.user, content: [TextBlock('hi')]),
+          const Message(
+            role: Role.assistant,
+            reasoning: [ReasoningBlock('private')],
+            content: [TextBlock('hello')],
+          ),
+          // Reasoning-only and no pass-back: not a wire message at all.
+          const Message(
+              role: Role.assistant,
+              content: [],
+              reasoning: [ReasoningBlock('only')]),
+        ],
+        tools: const [],
+      ).toList();
+
+      final messages = (ep.body!['messages'] as List).cast<Map>();
+      expect(messages, [
+        {'role': 'user', 'content': 'hi'},
+        {'role': 'assistant', 'content': 'hello'},
+      ]);
     });
 
     test('delta frames map to events; arguments by index; usage; [DONE]',
