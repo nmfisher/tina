@@ -131,15 +131,15 @@ def smoke(launcher, endpoint, backend, columns, rows):
                 assert len(tops) == len(bottoms) == 1, grid()
                 top, bottom = tops[0], bottoms[0]
                 assert top[1:] == bottom[1:], grid()
-                assert top[2] - top[1] + 1 <= 80
-                assert bottom[0] - top[0] + 1 <= 22
+                assert top[2] - top[1] + 1 <= 116
+                assert bottom[0] - top[0] + 1 <= 32
                 return top, bottom
 
             line('/settings')
             visible('Settings')
             terminal.expect_idle()
             original_frame = frame()
-            line('Plugins')
+            line('Plugin scopes')
             visible('Plugins · ✓ on in this scope')
             terminal.expect_idle()
             assert frame() == original_frame
@@ -157,7 +157,10 @@ def smoke(launcher, endpoint, backend, columns, rows):
             # The usual 350ms idle gate still permits a double-Esc gesture.
             terminal.expect_idle(quiet_for=0.6)
             terminal.send('\x1b')
-            visible('› General')
+            visible('Find: Plugin scopes')
+            terminal.expect_idle(quiet_for=0.6)
+            terminal.send('\x1b')
+            visible('Main model')
             assert frame() == original_frame
             terminal.expect_idle(quiet_for=0.6)
             terminal.send('\x1b')

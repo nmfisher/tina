@@ -70,7 +70,7 @@ def smoke(binary, endpoint, columns, rows):
             terminal.expect('smoke > ')
             terminal.expect_idle()
             start = send_line(terminal, '/settings')
-            terminal.expect('enter select', start, wrapped=True)
+            terminal.expect('Enter edit', start, wrapped=True)
             terminal.expect_cursor(False)
             start = terminal.resize(columns - 8, rows + 2)
             terminal.expect_cursor(False)

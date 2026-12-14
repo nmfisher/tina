@@ -8,6 +8,10 @@ abstract interface class SettingsManagement {
   void Function() listen(void Function() listener);
   Map<String, PluginSettingInfo> get plugins;
   List<ProviderOption> get providers;
+
+  /// Public labels for browsing. Credentials and endpoints stay out of search.
+  List<({String id, String name, bool configured, Map<String, String> models})>
+      get providerCatalog;
   bool get hasCommandApprovals;
   List<Map<String, Object?>> get commandApprovals;
   void revokeCommandApproval(String id);
@@ -25,6 +29,9 @@ abstract interface class SettingsManagement {
   ProviderDraft openDraft(SettingScope scope, {bool providerCatalog = false});
   GenerationForm generation(ProviderDraft draft, {String? provider});
   void saveDraft(ProviderDraft draft);
+
+  /// User-initiated reachability check. No credentials or model request.
+  Future<int> testEndpoint(String baseUrl);
   void saveGeneration(
       ProviderDraft draft, String provider, Map<String, dynamic> fields);
   void closeDraft(ProviderDraft draft);
@@ -132,16 +139,19 @@ final class ProviderDraft {
     ..secretEdits.addAll(secretEdits);
 
   bool get hasChanges {
-    Object? normalize(Object? value) => switch (value) {
+    Object? normalize(Object? value, {bool root = false}) => switch (value) {
           Map value => {
               for (final key in value.keys.cast<String>().toList()..sort())
-                if (value[key] is! Map || (value[key] as Map).isNotEmpty)
+                if (!root ||
+                    value[key] is! Map ||
+                    (value[key] as Map).isNotEmpty)
                   key: normalize(value[key]),
             },
           List value => value.map(normalize).toList(),
           _ => value,
         };
-    return jsonEncode(normalize(values)) != jsonEncode(normalize(_baseline)) ||
+    return jsonEncode(normalize(values, root: true)) !=
+            jsonEncode(normalize(_baseline, root: true)) ||
         secretEdits.values.any((edit) => edit.action != SecretAction.keep);
   }
 
@@ -191,3 +201,18 @@ Map<String, String> providerModels(
             ? spec.substring(spec.indexOf('|') + 1).trim()
             : spec.trim(),
     };
+
+/// Endpoint bases are joined with protocol paths. Credentials belong in
+/// the separate secret fields, never in a URL.
+bool validProviderEndpoint(String value) {
+  final uri = Uri.tryParse(value);
+  return uri != null &&
+      (uri.scheme == 'https' || uri.scheme == 'http') &&
+      uri.host.isNotEmpty &&
+      uri.port > 0 &&
+      uri.port <= 65535 &&
+      uri.userInfo.isEmpty &&
+      !uri.hasQuery &&
+      !uri.hasFragment &&
+      !RegExp(r'\s').hasMatch(value);
+}

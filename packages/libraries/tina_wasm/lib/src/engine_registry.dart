@@ -26,6 +26,7 @@ import 'package:tina_session_controls/tina_session_controls.dart';
 import 'package:tina_engine_2/tina_engine_2.dart' show AgentPlugin, TurnContext;
 
 import 'package:tina_core/src/command.dart' show Command;
+import 'package:tina/src/panels_definition.dart';
 import 'package:tina/src/session_context.dart';
 
 import 'installed_component.dart';
@@ -76,6 +77,7 @@ const _workingContext = PluginCapability<ContextPlugin>('tina/working-context');
 PluginRegistry<SessionPluginContext> wasmEngineRegistry({
   WasiSessionStore? persistenceStore,
   void Function(WasmPersistencePlugin plugin)? onPersistence,
+  bool interactive = false,
   bool includeRemotePromptPlugin = false,
   required PromptPluginHostBridge remotePromptHost,
 
@@ -168,6 +170,7 @@ PluginRegistry<SessionPluginContext> wasmEngineRegistry({
         ),
         description: 'Conversation controls (model, reasoning, stop).',
       ),
+      if (interactive) panelsDefinition(),
       // The live chat projection: token streaming reaches the attached front
       // end as `tina/chat-tui` feature previews in snapshot events. The same
       // definition the native catalog serves (snapshot_catalog maps it).

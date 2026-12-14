@@ -84,7 +84,7 @@ void main() {
         clear,
         CharInput(value),
         cancel ? escape : enter,
-        escape,
+        escape, escape,
       ];
 
   List<StreamEvent> readRound(String id) => scriptedReply('', calls: [

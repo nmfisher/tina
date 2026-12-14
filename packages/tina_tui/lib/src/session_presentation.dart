@@ -27,7 +27,11 @@ final class SessionPresentation {
 /// operations and owns their configuration backend.
 final class SessionSettingsView {
   const SessionSettingsView(
-      {required this.open, required this.repaint, required this.close});
-  final Future<String> Function() open;
+      {required Future<String> Function(String query) open,
+      required this.repaint,
+      required this.close})
+      : _open = open;
+  final Future<String> Function(String query) _open;
+  Future<String> open([String query = '']) => _open(query);
   final void Function() repaint, close;
 }

@@ -600,12 +600,12 @@ unknown = "preserve me"
     final screen = fakeScreen(io);
     final input = LineEditor(screen: screen);
     final keys = <InputEvent>[
-      CharInput('Plugins'),
+      CharInput('Plugin scopes'),
       enter,
       CharInput('tina/goals'),
       CharInput(' '),
       ControlKey(ControlCode.ctrlR),
-      escape,
+      escape, escape,
       escape
     ];
     try {
@@ -635,8 +635,6 @@ unknown = "preserve me"
     final visible = fakeScreen(io);
     final editor = LineEditor(screen: visible);
     final keys = <InputEvent>[
-      CharInput('Request and token limits'),
-      enter,
       CharInput('Requests per minute'),
       enter,
       EditingKey(EditingAction.killToStart),
@@ -682,13 +680,12 @@ unknown = "preserve me"
       enter,
       EditingKey(EditingAction.killToStart),
       CharInput('120'),
-      escape,
-      CharInput('Requests per minute'),
+      escape, // Cancel the edit. The same search result stays selected.
       enter,
       EditingKey(EditingAction.killToStart),
       CharInput('60'),
       enter,
-      escape,
+      escape, escape,
     ];
     final original = global.readAsStringSync();
     var reads = 0;
@@ -729,7 +726,7 @@ unknown = "preserve me"
       CharInput('Requests per minute'), enter,
       EditingKey(EditingAction.killToStart), CharInput('120'), enter,
       escape, // conflict message
-      escape, // settings
+      escape, escape, // clear filter and close settings
     ];
     var reads = 0;
     final panel = SettingsPanel(screen, input, readEvent: () async {
@@ -763,12 +760,10 @@ unknown = "preserve me"
     final screen = fakeScreen(io);
     final input = LineEditor(screen: screen);
     final keys = <InputEvent>[
-      enter, // General
-      enter, // Request and token limits
       CharInput('Requests per minute'), ControlKey(ControlCode.tab), enter,
       EditingKey(EditingAction.killToStart), CharInput('45'), enter,
       ControlKey(ControlCode.ctrlR),
-      escape, escape, escape,
+      escape, escape,
     ];
     try {
       await SettingsPanel(screen, input,

@@ -9,7 +9,10 @@ export 'src/approval_dialog.dart';
 export 'src/command_pattern_review.dart';
 
 /// One attachment's dialog, regex draft, input capture and overlay state.
-final class ApprovalView implements ConsoleContribution {
+final class ApprovalView implements ConsoleContribution, ConsoleApprovalStatus {
+  @override
+  bool get awaitingApproval => interaction.pending.isNotEmpty;
+
   ApprovalView(this.interaction);
   final ApprovalInteraction interaction;
   void Function()? _unlisten;

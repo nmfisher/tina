@@ -19,6 +19,11 @@ abstract interface class ConsoleCommandReceiver {
   Future<void>? offerCommand(String text);
 }
 
+/// Lets the workspace display a pending decision without exposing its contents.
+abstract interface class ConsoleApprovalStatus {
+  bool get awaitingApproval;
+}
+
 abstract interface class ConsoleInputHistory {
   Iterable<String> get inputHistory;
 }

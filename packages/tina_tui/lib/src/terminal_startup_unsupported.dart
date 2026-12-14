@@ -15,5 +15,7 @@ final class TerminalStartupSnapshot {
   void restore() => throw UnsupportedError(
       'the host owns the terminal under wasm: no guest-side startup snapshot');
 
+  static void Function()? suspendFlowControl() => null;
+
   void dispose() {}
 }

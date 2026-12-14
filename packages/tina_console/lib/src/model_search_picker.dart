@@ -27,7 +27,7 @@ Future<String?> runModelSearchOverlay({
   Future<InputEvent> Function()? readEvent,
   String? accent,
 }) async {
-  final input = readEvent == null ? editor.openInputSession() : null;
+  final input = readEvent == null ? editor.openInputSession(mouse: true) : null;
   try {
     return await ModelSearchPicker(
             screen: screen,
@@ -96,8 +96,8 @@ class ModelSearchPicker {
 
   String _query = '';
   int _focus = 0; // index into the filtered model refs
-  int _scrollOffset = 0; // first visible display row, including headings
   String? _selected;
+  final _list = DialogList();
 
   /// The filtered refs in display order (Recent group first when the query is
   /// empty, provider groups otherwise).
@@ -178,6 +178,20 @@ class ModelSearchPicker {
 
   /// Returns true when the user made a selection.
   bool _dispatch(InputEvent ev) {
+    if (ev is MouseEvent) {
+      final hit = _list.hit(ev);
+      if (hit == null) return false;
+      if (hit == _focus) {
+        _selected = _filtered[hit];
+        return true;
+      }
+      _focus = hit;
+      return false;
+    }
+    if (ev is ScrollEvent || ev is ArrowKey) {
+      _focus = _list.move(ev, _focus, _filtered.length) ?? _focus;
+      return false;
+    }
     // The search field swallows text first: typing refines the filter.
     if (ev is CharInput) {
       _query += inputDisplayText(ev.text);
@@ -210,31 +224,13 @@ class ModelSearchPicker {
       _refilter();
       return false;
     }
-    if (ev is ArrowKey) {
-      if (_filtered.isEmpty) return false;
-      final page = _visibleRows;
-      switch (ev.direction) {
-        case ArrowDirection.up:
-          _focus = (_focus - 1).clamp(0, _filtered.length - 1);
-        case ArrowDirection.down:
-          _focus = (_focus + 1).clamp(0, _filtered.length - 1);
-        case ArrowDirection.pageUp:
-          _focus = (_focus - page).clamp(0, _filtered.length - 1);
-        case ArrowDirection.pageDown:
-          _focus = (_focus + page).clamp(0, _filtered.length - 1);
-        case ArrowDirection.left:
-        case ArrowDirection.right:
-          break;
-      }
-      return false;
-    }
     return false;
   }
 
   void _refilter() {
     _filtered = _computeFiltered();
     _focus = 0;
-    _scrollOffset = 0;
+    _list.reset();
   }
 
   int get _visibleRows =>
@@ -257,6 +253,7 @@ class ModelSearchPicker {
           width: width,
           height: height,
         );
+    _list.begin(_rect, _visibleRows);
     if (_contextLine != null && height < 8 && height >= 4 && width >= 4) {
       final body = [
         if (height >= 7) _contextLine!(),
@@ -266,6 +263,7 @@ class ModelSearchPicker {
         else
           '▸ ${_filtered[_focus]}',
       ];
+      if (_filtered.isNotEmpty) _list.mark(body.length, _focus);
       _overlay.update(
           bounds: _rect,
           lines: dialogBoxLines(
@@ -296,16 +294,17 @@ class ModelSearchPicker {
               .toList());
       return;
     }
+    final body = _body();
     _overlay.update(
         bounds: _rect,
         lines: dialogBoxLines(
           width: _rect.width,
           height: _rect.height,
           title: _query.isEmpty
-              ? _title
+              ? '$_title · ${_list.position(_focus, _filtered.length)}'
               : '$_title — ${_filtered.length} match'
                   '${_filtered.length == 1 ? '' : 'es'}',
-          body: _body(),
+          body: body,
           footer: _rect.width < 56
               ? '↑↓ move · Enter select · Esc cancel'
               : 'type to filter · ↑↓ move · enter select · esc cancel',
@@ -378,6 +377,7 @@ class ModelSearchPicker {
     if (cap <= 0) return [];
     final rows = <String>[];
     final recentLen = _query.isEmpty ? _recent.length : 0;
+    final indices = <int, int>{};
     var focusedRow = 0;
     String? previous;
     for (var i = 0; i < _filtered.length; i++) {
@@ -392,16 +392,18 @@ class ModelSearchPicker {
       }
       final slash = ref.indexOf('/');
       final modelId = slash <= 0 ? ref : ref.substring(slash + 1);
+      indices[rows.length] = i;
       if (i == _focus) focusedRow = rows.length;
       rows.add(i == _focus
           ? '  $_focusMark ${_screen.colorize(_accentColor, modelId)}'
           : '    $modelId');
     }
-    if (focusedRow < _scrollOffset) _scrollOffset = focusedRow;
-    if (focusedRow >= _scrollOffset + cap) _scrollOffset = focusedRow - cap + 1;
-    _scrollOffset =
-        _scrollOffset.clamp(0, (rows.length - cap).clamp(0, rows.length));
-    return rows.skip(_scrollOffset).take(cap).toList();
+    final offset = _list.first(focusedRow, rows.length);
+    final start = _contextLine == null ? 3 : 4;
+    for (var i = 0; i < cap; i++) {
+      if (indices[offset + i] case final index?) _list.mark(start + i, index);
+    }
+    return rows.skip(offset).take(cap).toList();
   }
 
   /// The count shown next to a header: the full group size when unfiltered,

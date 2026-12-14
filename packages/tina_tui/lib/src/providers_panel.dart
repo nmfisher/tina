@@ -1,374 +1,385 @@
-import 'package:tina_console/tina_console.dart';
-import 'settings_management.dart';
+part of 'settings_panel.dart';
 
 enum _Kind {
-  search,
   provider,
+  enabled,
   key,
   url,
-  separator,
+  test,
   model,
   addModel,
   advanced,
   addProvider
 }
 
-typedef _Row = ({_Kind kind, String id, String? model});
+typedef _Row = ({_Kind kind, String label, String? id});
 
-/// The legacy settings tree: expand providers, paste a masked credential or
-/// endpoint inline, and check individual models. Config ownership stays with
-/// the settings document. Confirmed model additions are saved when returning;
-/// Escape still cancels an unfinished model entry or an unconfirmed draft.
-final class ProvidersPanel {
-  ProvidersPanel(
-      {required this.screen,
-      required this.readEvent,
-      required this.draft,
-      required this.descriptors,
-      required this.editAdvanced,
-      required this.onShow,
-      this.bounds,
-      this.contextLine,
-      this.title = 'Providers & models'}) {
-    _checked.addAll(providers.keys);
-    // The configured default is active even when it uses only built-in
-    // settings or an environment credential and has no provider table yet.
-    final selected = draft.table('default')['provider'] as String? ?? 'anthropic';
-    if (_ids.contains(selected)) _checked.add(selected);
-    for (final id in _ids) {
-      _disabled[id] = _checked.contains(id)
-          ? _disabledModels(id)
-          : _models(id).keys.toSet();
+/// A list and a separate detail page sharing one transaction. Navigating the
+/// catalog must never create a provider table or start editing a credential.
+final class _ProviderEditor {
+  _ProviderEditor(
+      this.panel, this.draft, this.descriptors, this.provider, String? model)
+      : direct = provider != null {
+    if (model != null) {
+      final index =
+          rows.indexWhere((r) => r.kind == _Kind.model && r.id == model);
+      if (index >= 0) focus = index;
     }
   }
-  final Screen screen;
-  final Future<InputEvent> Function() readEvent;
+  final SettingsPanel panel;
   final ProviderDraft draft;
-  Map<String, dynamic> get providers => draft.table('providers');
   final List<ProviderOption> descriptors;
-  final Future<void> Function(String) editAdvanced;
-  final void Function() onShow;
-  final Rect Function()? bounds;
-  final String Function()? contextLine;
-  final String title;
-  final _checked = <String>{}, _expanded = <String>{};
-  final _disabled = <String, Set<String>>{};
-  final _dismissedHint = <String>{};
-  late final OverlayRegion _overlay;
-  int _focus = 1, _offset = 0;
-  String _query = '', _entry = '';
-  _Row? _adding;
-  bool _open = false;
-  bool _addedModel = false;
+  final bool direct;
+  final list = DialogList();
+  String? provider;
+  String query = '', previousQuery = '';
+  int focus = 0, previousFocus = 0;
+  String? message;
+  final removed = <String, dynamic>{};
+  final checks = <String, String>{};
 
-  List<String> get _ids =>
-      {...descriptors.map((d) => d.id), ...providers.keys}.toList();
-  ProviderOption? _descriptor(String id) =>
-      descriptors.where((d) => d.id == id).firstOrNull;
-  Map<String, dynamic> _values(String id) =>
-      providers.putIfAbsent(id, () => <String, dynamic>{})
+  Map<String, dynamic> get providers => draft.table('providers');
+  Map<String, dynamic> get defaults => draft.table('default');
+  String get defaultId => defaults['provider'] as String? ?? 'anthropic';
+  ProviderOption? descriptor(String id) =>
+      descriptors.where((option) => option.id == id).firstOrNull;
+  Map<String, dynamic> fields(String id) =>
+      (providers[id] ?? removed[id] ?? <String, dynamic>{})
           as Map<String, dynamic>;
-  Set<String> _disabledModels(String id) =>
-      (((providers[id] as Map?)?['disabled_models'] as List?) ?? const [])
+  bool enabled(String id) => providers.containsKey(id) || id == defaultId;
+  String name(String id) =>
+      fields(id)['name'] as String? ?? descriptor(id)?.name ?? id;
+  Map<String, String> models(String id) =>
+      providerModels(descriptor(id), fields(id));
+  String endpoint(String id) =>
+      fields(id)['base_url'] as String? ?? descriptor(id)?.baseUrl ?? '';
+  String keyField(String id) => draft.hasSecret(id, 'auth_token') ||
+          draft.secretEdits.containsKey('$id/auth_token')
+      ? 'auth_token'
+      : 'api_key';
+  Set<String> disabled(String id) =>
+      (fields(id)['disabled_models'] as List? ?? const [])
           .cast<String>()
           .toSet();
-  Map<String, String> _models(String id) => providerModels(
-      _descriptor(id), (providers[id] as Map?)?.cast<String, dynamic>() ?? {});
-  String _name(String id) =>
-      (providers[id] as Map?)?['name'] as String? ??
-      _descriptor(id)?.name ??
-      id;
-  String _keyField(String id) =>
-      (draft.configuredSecrets.contains('$id/auth_token') ||
-              draft.secretEdits.containsKey('$id/auth_token'))
-          ? 'auth_token'
-          : 'api_key';
+  Set<String> get ids =>
+      {...descriptors.map((d) => d.id), ...providers.keys, ...removed.keys};
+  Map<String, dynamic> enable(String id) =>
+      providers.putIfAbsent(id, () => removed.remove(id) ?? <String, dynamic>{})
+          as Map<String, dynamic>;
 
-  List<_Row> get _rows => [
-        (kind: _Kind.search, id: '', model: null),
-        for (final id in _ids)
-          if ('$id ${_name(id)}'
-              .toLowerCase()
-              .contains(_query.toLowerCase())) ...[
-            (kind: _Kind.provider, id: id, model: null),
-            if (_expanded.contains(id)) ...[
-              (kind: _Kind.key, id: id, model: null),
-              (kind: _Kind.url, id: id, model: null),
-              (kind: _Kind.separator, id: id, model: null),
-              for (final model in _models(id).keys)
-                (kind: _Kind.model, id: id, model: model),
-              (kind: _Kind.addModel, id: id, model: null),
-              (kind: _Kind.advanced, id: id, model: null),
-            ],
-          ],
-        (kind: _Kind.addProvider, id: '', model: null),
+  List<_Row> get rows {
+    final id = provider;
+    final term = query.toLowerCase();
+    if (id == null) {
+      return [
+        for (final key in ids)
+          if ('$key ${name(key)}'.toLowerCase().contains(term) ||
+              models(key).entries.any(
+                  (m) => '${m.key} ${m.value}'.toLowerCase().contains(term)))
+            (
+              kind: _Kind.provider,
+              id: key,
+              label:
+                  '${enabled(key) ? '☑' : '☐'} ${name(key)}  ${key == defaultId ? '· Default ' : ''}›'
+            ),
+        (kind: _Kind.addProvider, id: null, label: '+ Add provider'),
       ];
+    }
+    final field = keyField(id);
+    final secret = switch (draft.secret(id, field).action) {
+      SecretAction.replace => 'Replacement pending',
+      SecretAction.clear => 'Removal pending',
+      SecretAction.keep => draft.hasSecret(id, field)
+          ? 'Configured'
+          : descriptor(id)?.keyEnvVar.isNotEmpty == true
+              ? 'Unset · env ${descriptor(id)!.keyEnvVar}'
+              : 'Unset',
+    };
+    final off = disabled(id);
+    final url = endpoint(id);
+    return [
+      if (query.isEmpty) ...[
+        (
+          kind: _Kind.enabled,
+          id: id,
+          label:
+              'Enabled     ${enabled(id) ? 'On' : 'Off'}${id == defaultId ? ' · Default' : ''}'
+        ),
+        (
+          kind: _Kind.key,
+          id: id,
+          label: '${field == 'api_key' ? 'API key   ' : 'Auth token'}  $secret'
+        ),
+        (
+          kind: _Kind.url,
+          id: id,
+          label:
+              'Base URL    ${url.isEmpty ? 'Unset' : validProviderEndpoint(url) ? url : 'Invalid URL'}'
+        ),
+        (
+          kind: _Kind.test,
+          id: id,
+          label: 'Test connection  ${checks[url] ?? '›'}'
+        ),
+      ],
+      for (final model in models(id).entries)
+        if ('${model.key} ${model.value}'.toLowerCase().contains(term))
+          (
+            kind: _Kind.model,
+            id: model.key,
+            label:
+                '${off.contains(model.key) ? '☐' : '☑'} ${model.value}${id == defaultId && model.key == defaults['model'] ? ' · Default' : ''}'
+          ),
+      (kind: _Kind.addModel, id: null, label: '+ Add model'),
+      if (query.isEmpty)
+        (kind: _Kind.advanced, id: id, label: 'Advanced settings ›'),
+    ];
+  }
+
+  void paint() {
+    final frame = panel._frame;
+    final items = rows;
+    focus = focus.clamp(0, items.length - 1);
+    final context = frame.height >= 6;
+    final room = (frame.height - (context ? 5 : 4)).clamp(1, items.length);
+    list.begin(frame, room);
+    final first = list.first(focus, items.length);
+    final id = provider;
+    final title = id == null ? 'Providers & models' : name(id);
+    final hint = switch (items[focus].kind) {
+      _Kind.key => 'Enter replace · Ctrl-U clear',
+      _Kind.enabled || _Kind.model => 'Space toggle',
+      _Kind.test => 'Enter test without credentials',
+      _Kind.url => 'Enter edit',
+      _ => 'Enter open',
+    };
+    final total = id == null ? 'providers' : 'models';
+    final count = list.position(focus, items.length);
+    final search = query.isEmpty ? 'Type to filter $total' : 'Find: $query';
+    final lines = <String>[
+      '${draft.hasChanges ? 'Unsaved · ' : ''}$title · $count',
+    ];
+    for (var i = first; i < first + room; i++) {
+      list.mark(i - first + (context ? 2 : 1), i);
+      final text =
+          '${i == focus ? '›' : ' '} ${clipDialogText(items[i].label, panel._contentWidth - 2)}';
+      lines.add(i == focus
+          ? panel.screen.colorize(panel.screen.theme.border.focus, text)
+          : text);
+    }
+    final back = query.isEmpty ? 'back' : 'clear';
+    final actions = panel._contentWidth < 54
+        ? '${draft.hasChanges ? 'F2 save · ' : ''}${hint.split(' · ').first} · Esc $back'
+        : '$hint · Ctrl-S/F2 save · Esc $back';
+    lines.add(message ?? actions);
+    var contextLine = '${panel._scopeLine} · $search';
+    if (id != null && query.isEmpty) {
+      final catalog = models(id);
+      final off = disabled(id);
+      final count = catalog.keys.where((key) => !off.contains(key)).length;
+      contextLine += ' · $count/${catalog.length} models enabled';
+    }
+    panel._show(lines, contextLine: contextLine);
+  }
+
+  void open(String id) {
+    previousFocus = focus;
+    previousQuery = query;
+    provider = id;
+    query = '';
+    focus = 0;
+  }
+
+  Future<void> toggle(String id) async {
+    if (!enabled(id)) {
+      enable(id);
+    } else if (id == defaultId) {
+      message = 'Choose a different default model first';
+    } else if (await panel._menu(
+            'Remove ${name(id)} and its credentials on save?',
+            ['Keep provider', 'Remove provider']) ==
+        1) {
+      removed[id] = providers.remove(id);
+    }
+  }
+
+  Future<void> activate(_Row row) async {
+    final id = provider;
+    if (id == null) {
+      if (row.kind == _Kind.provider) {
+        open(row.id!);
+        return;
+      }
+      final value = await panel._edit('New provider ID', '',
+          validate: (value) =>
+              !RegExp(r'^[a-zA-Z][a-zA-Z0-9_-]*$').hasMatch(value.trim())
+                  ? 'Start with a letter. Use letters, digits, - or _'
+                  : ids.contains(value.trim())
+                      ? 'Provider already exists'
+                      : null);
+      if (value != null) {
+        enable(value.trim())['wire'] = 'openai';
+        open(value.trim());
+      }
+      return;
+    }
+    switch (row.kind) {
+      case _Kind.enabled:
+        await toggle(id);
+      case _Kind.key:
+        final field = keyField(id);
+        await panel._editCredential(draft, id, field);
+        if (draft.secret(id, field).action == SecretAction.replace) enable(id);
+      case _Kind.url:
+        final current = fields(id);
+        final old = current['base_url'];
+        await panel._editEndpoint(current);
+        if (old != current['base_url']) {
+          final target = enable(id);
+          if (current.containsKey('base_url'))
+            target['base_url'] = current['base_url'];
+        }
+      case _Kind.test:
+        final url = endpoint(id);
+        if (!validProviderEndpoint(url)) {
+          message = 'Set a valid HTTP or HTTPS base URL first';
+          return;
+        }
+        checks[url] = 'Checking…';
+        paint();
+        try {
+          final status = await panel._management.testEndpoint(url);
+          checks[url] = 'Reached · HTTP $status';
+        } on TimeoutException {
+          checks[url] = 'Timed out';
+        } catch (_) {
+          checks[url] = 'Failed · check URL and network access';
+        }
+      case _Kind.model:
+        final off = disabled(id);
+        if (!off.remove(row.id)) off.add(row.id!);
+        final target = enable(id);
+        if (off.isEmpty) {
+          target.remove('disabled_models');
+        } else {
+          target['disabled_models'] = off.toList();
+        }
+      case _Kind.addModel:
+        final text = await panel._edit('New model ID or id|Name', '',
+            validate: (text) => text.split('|').first.trim().isEmpty
+                ? 'Enter a model ID'
+                : null);
+        if (text == null) return;
+        final model = text.split('|').first.trim();
+        final target = enable(id);
+        final specs = List<String>.from(target['models'] as List? ?? []);
+        specs.removeWhere((s) => s.split('|').first.trim() == model);
+        target['models'] = [...specs, text.trim()];
+        target['disabled_models'] = (disabled(id)..remove(model)).toList();
+        query = '';
+        focus = rows.indexWhere((r) => r.kind == _Kind.model && r.id == model);
+      case _Kind.advanced:
+        if (removed.containsKey(id)) {
+          message = 'Enable this provider before editing advanced settings';
+          return;
+        }
+        final wasEnabled = providers.containsKey(id);
+        final value = enable(id);
+        try {
+          await panel._providerFields(draft, descriptors, id);
+        } finally {
+          if (!wasEnabled &&
+              value.isEmpty &&
+              !draft.secretEdits.keys.any((key) => key.startsWith('$id/')))
+            providers.remove(id);
+        }
+      default:
+        break;
+    }
+  }
 
   Future<bool> run() async {
-    _overlay = OverlayRegion(screen, Rect.empty);
-    final cursor = screen.claimCursor();
-    _open = true;
-    try {
-      while (true) {
-        repaint();
-        final event = await readEvent();
-        if (event is ControlKey && event.code == ControlCode.ctrlC)
+    while (!panel._cancelled) {
+      panel._paint = paint;
+      paint();
+      final event = await panel._formEvent();
+      if (panel._cancelled) break;
+      message = null;
+      final items = rows;
+      final row = items[focus];
+      final next = list.move(event, focus, items.length);
+      if (next != null) {
+        focus = next;
+      } else if (event is MouseEvent) {
+        final index = list.hit(event);
+        if (index == focus) {
+          await activate(row);
+        } else if (index != null) {
+          focus = index;
+        }
+      } else if (event is EscapeKey ||
+          event is ControlKey && event.code == ControlCode.ctrlC) {
+        if (query.isNotEmpty) {
+          query = '';
+          focus = 0;
+        } else if (provider != null && !direct) {
+          provider = null;
+          query = previousQuery;
+          focus = previousFocus;
+        } else if (!draft.hasChanges || await panel._discardDraft()) {
           return false;
-        if (_adding != null) {
-          if (event is EscapeKey) {
-            _adding = null;
-            _entry = '';
-            continue;
-          }
-          if (event is ControlKey && event.code == ControlCode.enter) {
-            final text = _entry.trim();
-            final adding = _adding!;
-            if (adding.kind == _Kind.addProvider) {
-              if (!RegExp(r'^[a-zA-Z][a-zA-Z0-9_-]*$').hasMatch(text) ||
-                  _ids.contains(text)) continue;
-              providers[text] = <String, dynamic>{'wire': 'openai'};
-              _checked.add(text);
-              _expanded.add(text);
-              _disabled[text] = {};
-              _query = '';
-              _focus = _rows
-                  .indexWhere((r) => r.id == text && r.kind == _Kind.provider);
-            } else {
-              if (text.isEmpty || text.split('|').first.trim().isEmpty)
-                continue;
-              final values = _values(adding.id);
-              final models = List<String>.from(values['models'] as List? ?? []);
-              final id = text.split('|').first.trim();
-              models.removeWhere((m) => m.split('|').first.trim() == id);
-              values['models'] = [...models, text];
-              _checked.add(adding.id);
-              _disabled[adding.id]!.remove(id);
-              _addedModel = true;
-            }
-            _adding = null;
-            _entry = '';
-            continue;
-          }
-          _entry = _editText(_entry, event);
-          continue;
         }
-        if (event is EscapeKey) return _addedModel ? _apply() : false;
-        final rows = _rows;
-        _focus = _focus.clamp(0, rows.length - 1);
-        final row = rows[_focus];
-        if (event is ArrowKey) {
-          switch (event.direction) {
-            case ArrowDirection.up:
-              _focus = (_focus - 1).clamp(0, rows.length - 1);
-            case ArrowDirection.down:
-              _focus = (_focus + 1).clamp(0, rows.length - 1);
-            case ArrowDirection.pageUp:
-              _focus = (_focus - _room).clamp(0, rows.length - 1);
-            case ArrowDirection.pageDown:
-              _focus = (_focus + _room).clamp(0, rows.length - 1);
-            case ArrowDirection.right:
-              if (row.kind == _Kind.provider) _expanded.add(row.id);
-            case ArrowDirection.left:
-              if (row.kind == _Kind.provider) {
-                _expanded.remove(row.id);
-              } else if (row.id.isNotEmpty) {
-                _focus = rows.indexWhere(
-                    (r) => r.kind == _Kind.provider && r.id == row.id);
-              }
-          }
-          continue;
-        }
-        if (row.kind == _Kind.search) {
-          _query = _editText(_query, event);
-          _offset = 0;
-          continue;
-        }
-        if (row.kind == _Kind.key || row.kind == _Kind.url) {
-          if (event is CharInput ||
-              event is PasteInput ||
-              event is EditingKey ||
-              event is ControlKey && event.code == ControlCode.backspace) {
-            final field =
-                row.kind == _Kind.key ? _keyField(row.id) : 'base_url';
-            final values = _values(row.id);
-            final secret = row.kind == _Kind.key;
-            final old = secret
-                ? draft.secret(row.id, field).value ?? ''
-                : values[field] as String? ?? '';
-            final next = _editText(old, event);
-            if (secret) {
-              draft.editSecret(
-                  row.id,
-                  field,
-                  next.isEmpty
-                      ? const SecretEdit.clear()
-                      : SecretEdit.replace(next));
-              _checked.add(row.id);
-              _dismissedHint.add(row.id);
-            } else {
-              if (next.isEmpty)
-                values.remove(field);
-              else
-                values[field] = next;
-              if (next != old) _checked.add(row.id);
-            }
+      } else if (event is ControlKey && event.code == ControlCode.ctrlS ||
+          event is FunctionKey && event.code == FunctionKeyCode.f2) {
+        if (disabled(defaultId).contains(defaults['model'])) {
+          final previous = defaults['model'];
+          await panel._defaultModel(draft, descriptors);
+          if (defaults['model'] == previous ||
+              disabled(defaultId).contains(defaults['model'])) {
+            message = 'Select an enabled default model to save';
             continue;
           }
         }
-        if (event is CharInput && event.text == ' ') {
-          if (row.kind == _Kind.provider) {
-            if (!_checked.add(row.id)) {
-              _checked.remove(row.id);
-              _expanded.remove(row.id);
-            }
-          } else if (row.kind == _Kind.model) {
-            final disabled = _disabled[row.id]!;
-            if (!disabled.add(row.model!)) {
-              disabled.remove(row.model);
-              _checked.add(row.id);
-            }
-          }
-          continue;
+        if (!draft.hasChanges) return false;
+        try {
+          panel._management.saveDraft(draft);
+          panel._saved();
+          return true;
+        } on FormatException catch (error) {
+          message = error.message;
+        } on SettingsConflict {
+          rethrow;
+        } catch (_) {
+          message = 'Could not save · check configuration and permissions';
         }
-        if (event is ControlKey && event.code == ControlCode.enter) {
-          if (row.kind == _Kind.addModel || row.kind == _Kind.addProvider) {
-            _adding = row;
-            _entry = '';
-            continue;
-          }
-          if (row.kind == _Kind.advanced) {
-            _overlay.hide();
-            _checked.add(row.id);
-            _values(row.id);
-            await editAdvanced(row.id);
-            _disabled[row.id] = _disabledModels(row.id);
-            continue;
-          }
-          return _apply();
+      } else if (event is EditingKey &&
+          event.action == EditingAction.killToStart &&
+          row.kind == _Kind.key) {
+        final id = provider!;
+        final field = keyField(id);
+        if (draft.hasSecret(id, field) &&
+            await panel._menu('Clear saved credential?', ['Keep', 'Clear']) ==
+                1) {
+          draft.editSecret(id, field, const SecretEdit.clear());
         }
+      } else if (event is CharInput &&
+          event.text == ' ' &&
+          row.kind == _Kind.provider) {
+        await toggle(row.id!);
+      } else if (event is ControlKey && event.code == ControlCode.enter ||
+          event is ArrowKey && event.direction == ArrowDirection.right ||
+          event is CharInput &&
+              event.text == ' ' &&
+              (row.kind == _Kind.enabled || row.kind == _Kind.model)) {
+        await activate(row);
+      } else if ((event is PasteInput || event is CharInput) &&
+          row.kind == _Kind.key) {
+        message = 'Press Enter to replace the credential';
+      } else if (DialogList.filter(event, query) case final text?) {
+        focus = 0;
+        query = text;
       }
-    } finally {
-      _open = false;
-      _overlay.hide();
-      _overlay.dispose();
-      cursor.release();
     }
+    return false;
   }
-
-  bool _apply() {
-    for (final id in _checked) {
-      _values(id)['disabled_models'] = _disabled[id]!.toList();
-    }
-    providers.removeWhere((id, _) => !_checked.contains(id));
-    return true;
-  }
-
-  int get _room => (_height - 4 - (_height >= 6 && contextLine != null ? 1 : 0))
-      .clamp(1, 10000);
-  int get _height {
-    if (bounds != null) return bounds!().height;
-    final height = dialogArea(screen.layout).height;
-    return (height ~/ 2).clamp(height < 12 ? height : 12, height);
-  }
-
-  void repaint() {
-    if (!_open) return;
-    onShow();
-    final area = dialogArea(screen.layout);
-    final rect = bounds?.call();
-    final width = rect?.width ??
-        (area.width - 4)
-            .clamp(area.width < 40 ? area.width : 40, area.width.clamp(0, 70));
-    final height = _height;
-    final rows = _rows;
-    _focus = _focus.clamp(0, rows.length - 1);
-    if (_focus < _offset) _offset = _focus;
-    if (_focus >= _offset + _room) _offset = _focus - _room + 1;
-    _offset = _offset.clamp(0, (rows.length - _room).clamp(0, rows.length));
-    final lines = <String>[
-      if (height >= 6 && contextLine != null) contextLine!(),
-    ];
-    for (var i = _offset; i < rows.length && i < _offset + _room; i++) {
-      final row = rows[i], focused = i == _focus;
-      final text = switch (row.kind) {
-        _Kind.search =>
-          '  / ${_query.isEmpty && !focused ? '(type to filter providers)' : _query}${focused ? '▏' : ''}',
-        _Kind.provider =>
-          '${_checked.contains(row.id) ? '☑' : '☐'} ${_name(row.id)}',
-        _Kind.key => _credential(row.id, focused),
-        _Kind.url => _url(row.id, focused),
-        _Kind.separator => '  ── models ──',
-        _Kind.model =>
-          '  ${_disabled[row.id]!.contains(row.model) ? '☐' : '☑'} ${_models(row.id)[row.model]!}',
-        _Kind.addModel =>
-          _adding == row ? '  ＋ $_entry▏' : '  ＋ add model id (or id|Name)',
-        _Kind.advanced => '  Advanced settings…',
-        _Kind.addProvider => _adding == row ? '＋ $_entry▏' : '＋ add provider',
-      };
-      final marker = focused
-          ? '❯'
-          : row.kind == _Kind.provider
-              ? _expanded.contains(row.id)
-                  ? '▾'
-                  : '▸'
-              : ' ';
-      final shown = '$marker $text';
-      lines.add(
-          focused ? screen.colorize(screen.theme.border.focus, shown) : shown);
-    }
-    _overlay.update(
-        bounds: rect ??
-            Rect(
-                row: area.row + (area.height - height) ~/ 2,
-                col: area.col + (area.width - width) ~/ 2,
-                width: width,
-                height: height),
-        lines: dialogBoxLines(
-            width: width,
-            height: height,
-            title: title,
-            body: lines,
-            footer: _adding != null
-                ? 'Enter confirm model or provider · Esc cancel entry'
-                : '↑↓ move · → expand · space toggle · Enter apply · '
-                    '${_addedModel ? 'Esc save & back' : 'Esc cancel'}',
-            paint: (text) => screen.colorize(screen.theme.border.focus, text)));
-  }
-
-  String _credential(String id, bool focused) {
-    final field = _keyField(id);
-    final edit = draft.secret(id, field);
-    final present = draft.hasSecret(id, field);
-    final env = _descriptor(id)?.keyEnvVar ?? '';
-    final hint = !present && !_dismissedHint.contains(id) && env.isNotEmpty
-        ? '(or env $env)'
-        : '';
-    final masked = edit.action == SecretAction.replace
-        ? '*' * (edit.value?.length ?? 0)
-        : present
-            ? '••••'
-            : '';
-    return '  ${field == 'auth_token' ? 'Auth token' : 'API key'}: $masked$hint${focused ? ' _ (type replaces; Ctrl-U clears)' : ''}';
-  }
-
-  String _url(String id, bool focused) {
-    final url = (providers[id] as Map?)?['base_url'] as String? ?? '';
-    return '  Base URL: ${url.isEmpty ? '(default: ${_descriptor(id)?.baseUrl ?? 'none'})' : url}${focused ? '_' : ''}';
-  }
-
-  String _editText(String old, InputEvent event) => switch (event) {
-        CharInput(:final text) ||
-        PasteInput(:final text) =>
-          old + text.replaceAll(RegExp(r'[\x00-\x1f\x7f-\x9f]'), ''),
-        ControlKey(code: ControlCode.backspace) ||
-        EditingKey(action: EditingAction.delete) =>
-          old.isEmpty
-              ? old
-              : String.fromCharCodes(old.runes.toList()..removeLast()),
-        EditingKey(
-          action: EditingAction.killToStart || EditingAction.killToEnd
-        ) =>
-          '',
-        _ => old,
-      };
 }

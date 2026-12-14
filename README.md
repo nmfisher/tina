@@ -51,15 +51,18 @@ settings editor for durable configuration changes.
 
 The first launch without config opens settings. Choose a provider and model,
 supply credentials in settings or the provider's environment variable, then
-close settings and launch Tina. Confirmed edits save immediately.
+close settings and launch Tina. Setup starts on **Default model** in Global scope.
 
-`/settings` uses a centered 80×22 frame that shrinks to fit smaller terminals.
-General, Models, Appearance, Permissions and Plugins share the same layout;
-lists scroll inside the frame. Type to find a section or setting, use arrows
-to navigate, Enter to edit/confirm, Space to toggle, and Escape to cancel/go back.
-Tab selects Session, Workspace or Global scope; Ctrl-R restores inheritance
-in setting lists. `?` opens descriptions and scope details. Supported changes
-apply immediately or on the next request, as shown in the status row.
+Type `/settings limits` to open a category or `/settings thinking` to search.
+Press Tab at the prompt for suggestions. Inside `/settings`, type to search
+settings, plugins, providers and models. Use ←/→ to switch categories and
+↑/↓ or the wheel to move between rows. Enter edits a value. Space toggles a
+switch. Escape backs out of an editor or clears a search.
+
+Tab cycles through the scopes supported by the selected setting. On wide
+screens the side pane shows the active value and where it comes from.
+Press `?` for details or open `/settings modified` to review explicit
+overrides by scope. Ctrl-R removes just the selected override.
 
 ## Configuration and plugins
 
@@ -78,10 +81,10 @@ enabled = ["tina/persistence", "tina/plans", "tina/goals",
            "tina/auto-compact", "tina/subagents", "tina/update"]
 ```
 
-Open `/settings` → **Plugins** to enable or disable plugins with checkboxes.
-Press Tab to choose Session, Workspace or Global scope; Space/Enter toggles, Ctrl-R restores
-inheritance. Changes save immediately and supported plugins load/unload live.
-Required plugins are locked; restart-only changes are marked pending restart.
+Open `/settings` → **Plugins** to see enabled, disabled and required plugins.
+Use Space to enable or disable a plugin and Enter to configure its settings.
+Changes save immediately. **Plugin scopes** compares the session, workspace
+and global values and lets you change all three together.
 
 Session overrides take precedence over workspace, then global and plugin defaults.
 Workspace config is `<workspace>/.tina/config`. Request limits, generation settings
@@ -94,9 +97,11 @@ UI plugins can register settings sections and other console contributions;
 see [UI contribution interfaces and lifecycle](docs/ui-contributions.md).
 See [scoped settings](docs/engine2-settings.md) for the plugin API and scope rules.
 
-In Settings → Models → Providers and models, confirm a new model ID with Enter.
-Esc then saves the confirmed addition and returns to Settings. Esc while typing
-an unfinished model cancels that entry. Adding a model does not switch to it.
+In `/settings providers`, choose a provider and press Enter on **API key** or
+**Auth token** to replace the credential. **Test connection** checks HTTP
+reachability without sending credentials. In **Model profiles**, press C to
+duplicate the selected profile. Save a provider, profile or generation draft
+with Ctrl-S or F2. Escape asks before discarding unsaved changes.
 
 **Model profiles** bundle three legs — main (conversation), subagent
 (`launch_subagent` children) and approver (the permission classifier and
@@ -117,7 +122,7 @@ In the same section, **Auto-approval classifier timeout (seconds)** defaults to
 **60** and accepts positive whole seconds at Session, Workspace or Global scope.
 
 MCP servers, including Blender Lab's official server, are supported by `tina/mcp`.
-Configure them in Settings → Permissions → MCP servers; see [MCP setup](docs/engine2-mcp.md).
+Configure them in Settings → MCP servers; see [MCP setup](docs/engine2-mcp.md).
 
 See [configuration reference](docs/engine2-config.md) for pools, rates, token
 limits, reasoning/output controls, themes, credentials and completion.
@@ -179,6 +184,8 @@ conversation panels from inside a running TUI was removed with `/spawn`:
 start a new conversation by launching tina again (or `--resume`/
 `--continue` to reopen a saved one).
 
+- `/panels` shows each panel’s visibility and whether it is idle, running or
+  awaiting approval. Enter restores the selected panel.
 - Ctrl+G or Ctrl+W enters panel navigation: arrows/Tab select, Enter focuses,
   Escape cancels navigation.
 - Ctrl+O toggles the selected panel between full width and the split layout.
@@ -194,6 +201,8 @@ an explicit enabled-plugin list, add it and restart. Saved conversations can
 be resumed individually; the arrangement of open panels is not persisted.
 After shutdown, Tina prints a command to resume the saved main session,
 including any custom config and store paths. Empty sessions have no resume hint.
+In the `--resume` picker, type to search by title, summary, model, session ID
+or local save time. Press Enter to resume or Escape to clear the search.
 Resuming paints a recent page first. Page Up or scrolling upward loads older
 pages on demand, within the terminal's retained scrollback limit. The engine
 restores the full session for model context and session state.

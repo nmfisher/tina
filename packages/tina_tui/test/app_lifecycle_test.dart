@@ -85,7 +85,7 @@ void main() {
             listenViews: (loaded, unloading) => listen(),
             listenTheme: (_) => listen(),
             settingsFor: (_) => SessionSettingsView(
-                open: () async => '', repaint: () {}, close: () {}),
+                open: (_) async => '', repaint: () {}, close: () {}),
           ));
       final io = _Io();
       addTearDown(io.input.close);

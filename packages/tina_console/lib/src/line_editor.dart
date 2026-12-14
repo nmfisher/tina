@@ -351,6 +351,7 @@ class LineEditor {
   InputSession openInputSession({
     bool globalKeys = false,
     bool panelNavigation = true,
+    bool mouse = false,
     bool acceptPaste = true,
     bool releaseOnEscape = false,
     Future<void>? cancelSignal,
@@ -358,7 +359,7 @@ class LineEditor {
     if (_inputSession != null || _readKeyTurn != null) {
       throw StateError('another dialog owns the keyboard');
     }
-    final resumeMouse = screen.pauseMouseSelection();
+    final resumeMouse = mouse ? screen.bindMouseSelection() : screen.pauseMouseSelection();
     _burstTimer?.cancel();
     _burstTimer = null;
     _pending.clear();

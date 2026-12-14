@@ -16,6 +16,7 @@
 /// - [fuzzyScore] / [rankFuzzy]: subsequence-fuzzy ranking helpers.
 library;
 
+export 'src/dialog_list.dart';
 export 'src/renderer.dart';
 export 'src/console_image.dart';
 export 'src/status_layout.dart';

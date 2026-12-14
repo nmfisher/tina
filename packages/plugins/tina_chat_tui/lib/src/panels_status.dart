@@ -25,7 +25,20 @@ final class PanelsStatus implements PanelInputTarget {
   OverlayRegion? _overlay;
   ScreenCursor? _cursor;
   bool _focused = false, _highlighted = false, _open = false;
-  int _selected = 0, _offset = 0;
+  int _selected = 0;
+  final _list = DialogList();
+  void Function()? _releasePointer;
+
+  void open(int index) {
+    if (!_focused) return;
+    _selected = index;
+    _open = true;
+    // Claim clicks before the underlying chat can start a text selection.
+    _releasePointer ??= context.bindShortcut((event) =>
+        event is MouseEvent && !context.isReadingKey && handleEvent(event));
+    _render();
+  }
+
   Screen get screen => context.screen;
 
   List<RenderLine> status() {
@@ -77,6 +90,8 @@ final class PanelsStatus implements PanelInputTarget {
     _focused = false;
     _highlighted = false;
     _open = false;
+    _releasePointer?.call();
+    _releasePointer = null;
     _overlay?.hide();
     onDismiss();
     _cursor?.release();
@@ -106,20 +121,22 @@ final class PanelsStatus implements PanelInputTarget {
       if (_open) {
         restore(_selected);
       } else {
-        _open = true;
+        open(_selected);
+      }
+      return true;
+    }
+    if (_open && event is MouseEvent) {
+      final index = _list.hit(event);
+      if (index == _selected) {
+        restore(_selected);
+      } else if (index != null) {
+        _selected = index;
         _render();
       }
       return true;
     }
-    if (_open && event is ArrowKey) {
-      switch (event.direction) {
-        case ArrowDirection.up:
-          _selected = (_selected - 1) % panels.length;
-        case ArrowDirection.down:
-          _selected = (_selected + 1) % panels.length;
-        default:
-          return true;
-      }
+    if (_open && (event is ArrowKey || event is ScrollEvent)) {
+      _selected = _list.move(event, _selected, panels.length) ?? _selected;
       _render();
       return true;
     }
@@ -159,29 +176,28 @@ final class PanelsStatus implements PanelInputTarget {
     final height =
         (panels.length + 5).clamp(0, layout.stripRow - layout.chat.row);
     final room = (height - 5).clamp(1, panels.length);
-    if (_selected < _offset) _offset = _selected;
-    if (_selected >= _offset + room) _offset = _selected - room + 1;
-    _offset = _offset.clamp(0, (panels.length - room).clamp(0, panels.length));
+    final rect = Rect(
+        row: layout.stripRow - height,
+        col: (layout.width - width) ~/ 2,
+        width: width,
+        height: height);
+    _list.begin(rect, room);
+    final offset = _list.first(_selected, panels.length);
+    for (var i = 0; i < room; i++) _list.mark(i + 1, offset + i);
     final body = [
-      for (var i = _offset; i < panels.length && i < _offset + room; i++)
+      for (var i = offset; i < panels.length && i < offset + room; i++)
         '${i == _selected ? '❯' : ' '} ${panels[i].label} · ${panels[i].state}',
       'M minimize · X toggle maximize',
     ];
     final lines = dialogBoxLines(
         width: width,
         height: height,
-        title: 'Panels',
+        title: 'Panels · ${_list.position(_selected, panels.length)}',
         body: body,
         footer: '↑↓ select · Enter restore · Esc chat',
         paint: (s) => screen.colorize(screen.theme.border.focus, s));
     _overlay ??= OverlayRegion(screen, Rect.empty);
-    _overlay!.update(
-        bounds: Rect(
-            row: layout.stripRow - height,
-            col: (layout.width - width) ~/ 2,
-            width: width,
-            height: height),
-        lines: lines);
+    _overlay!.update(bounds: rect, lines: lines);
   }
 
   void dispose() {

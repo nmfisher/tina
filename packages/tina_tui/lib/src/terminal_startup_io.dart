@@ -30,6 +30,29 @@ final class TerminalStartupSnapshot {
     return TerminalStartupSnapshot._(fd, modes, flags);
   }
 
+  /// Dart's noncanonical stdin mode can leave IXON set, swallowing Ctrl-S
+  /// and pausing output. Change only that bit and restore it on teardown.
+  static void Function()? suspendFlowControl() {
+    if (!Platform.isLinux && !Platform.isMacOS) return null;
+    final ixon = Platform.isMacOS ? 0x200 : 0x400;
+    // c_iflag is the first field of termios. IXON lives in its low bits.
+    bool set(bool enabled) {
+      final modes = calloc<Uint8>(128);
+      try {
+        if (_tcgetattr(0, modes) != 0) return false;
+        final flags = modes.cast<Uint32>();
+        if ((flags.value & ixon != 0) == enabled) return false;
+        flags.value = enabled ? flags.value | ixon : flags.value & ~ixon;
+        return _tcsetattr(0, _applyNow, modes) == 0;
+      } finally {
+        calloc.free(modes);
+      }
+    }
+
+    if (!set(false)) return null;
+    return () => set(true);
+  }
+
   void restore() {
     if (_dup2(_fd, 0) < 0 ||
         _tcsetattr(0, _applyNow, _modes) != 0 ||

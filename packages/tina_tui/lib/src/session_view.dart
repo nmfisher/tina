@@ -18,6 +18,7 @@ final class SessionView
         ConsoleInputReceiver,
         ConsolePendingInput,
         ConsoleInputHistory,
+        ConsoleApprovalStatus,
         ConsoleCommandReceiver {
   SessionView(this.connection, this.presentation, {this.showConfig = false}) {
     _stopStatus = connection.listen((_) => _sessionChanged());
@@ -33,7 +34,7 @@ final class SessionView
   ConsoleAttachment? _questions;
   SessionAttachment? _observation;
   int _noticeSeq = -1, _noticeHistorySeq = -1;
-  Future<void> Function()? _openSettings;
+  Future<void> Function(String)? _openSettings;
   final _releases = <void Function()>[];
   bool _closed = false, _quitRequested = false;
   late final void Function() _stopStatus;
@@ -45,6 +46,10 @@ final class SessionView
           (_) => Random.secure().nextInt(256).toRadixString(16).padLeft(2, '0'))
       .join();
   int _nextRequest = 0;
+
+  @override
+  bool get awaitingApproval => contributions.whereType<ConsoleApprovalStatus>()
+      .any((view) => view.awaitingApproval);
 
   SessionStatus get status => connection.status;
   Theme get theme => presentation.theme();
@@ -297,14 +302,14 @@ final class SessionView
       context.screen.repaintAfterThemeChange();
       repaintConsole();
     }));
-    _openSettings = () => context.interact(() async {
+    _openSettings = (query) => context.interact(() async {
           if (_closed || _context != context || !context.isActive) return;
           if (!connection.canControl) {
             notice('Settings changes require a controlling connection.');
             return;
           }
           try {
-            final message = await settings.open();
+            final message = await settings.open(query);
             if (!_closed && _context == context) notice(message);
           } catch (error) {
             // Never a silent catch-all: the open path is deep (panel,

@@ -8,17 +8,44 @@ the plugins that need it.
 
 ## Editing and inheritance
 
-Open `/settings`. General, Models, Appearance, Permissions, Plugins and MCP use
-the same centered 80×22 frame, shrinking only when the terminal is smaller. Lists
-scroll inside it; typing searches sections and individual settings from the root.
-The header shows the editing scope; Tab cycles Session, Workspace and Global
-in menus. Rows show names and values; the status row shows inheritance and
-application timing. Enter edits a field, Space toggles, and Ctrl-R removes its
-override in setting lists. `?` opens descriptions and the values at each scope.
-An explicit value equal to the inherited value still creates an override.
-Confirmed edits save immediately. Generation forms save on Enter and cancel on
-Escape. Escape from a list returns to its parent. In Plugins, Space/Enter toggles
-and Ctrl-R removes an override; `?` shows the full description.
+Open a category with `/settings limits`, or search with `/settings thinking`
+or `/settings zai`. Tab completes names at the chat prompt. In the browser,
+type to search all categories, including disabled plugins, providers and
+models. Escape clears the search before closing the browser. Returning from
+an editor keeps the query and selection.
+
+Use ←/→ to switch categories and ↑/↓, Page Up/Down or the wheel to move
+between rows. Click a row to select it and click the selected row to open it.
+Enter edits a value. Space toggles a switch. In **Plugins**, Enter opens a
+plugin’s settings when available. **Plugin scopes** compares all three scopes.
+
+The header shows the editing scope. Tab cycles through supported scopes.
+Global-only rows preserve your preferred scope for other rows. Wide terminals
+also show a pane with the effective value and an entry for each supported
+scope. The dot marks the active source. Click a scope to edit it. Press `?`
+to see the description, inheritance and when the change takes effect.
+
+Open `/settings modified` to see explicit overrides grouped by scope, including
+values equal to the inherited value. Ctrl-R removes the highlighted override.
+The standalone `--configure` editor writes Global settings. In Wasm the
+panel marks in-memory configuration as session only.
+
+### Saving changes
+
+Simple changes such as toggling a switch take effect on confirmation.
+**Providers**, **Model profiles** and **Generation** show **Unsaved** while
+you edit. Ctrl-S or F2 saves the draft. Escape cancels an unfinished field,
+clears a filter or goes back one level. Before leaving a changed draft, choose
+**Keep editing** or **Discard changes**. Inside a provider’s advanced settings,
+Enter on the generation form stages the changes in the same provider draft.
+
+In a provider’s detail view, press Enter on **API key** or **Auth token**
+to replace it. Blank input keeps the current credential. To remove it,
+press Ctrl-U on the credential row and confirm, then save the draft.
+Base URLs accept HTTP or HTTPS without embedded credentials, a query or a
+fragment. **Test connection** sends a GET to the displayed base URL only
+when selected. It sends no provider credentials or model prompt. An HTTP
+status confirms that a server responded, even if it refused the request.
 
 | Scope | Storage | Applies to |
 |---|---|---|
@@ -60,7 +87,7 @@ Keep **This terminal** for normal CLI use. **External app** sends requests to a
 connected client that must show and answer them. Permission mode (Approve or
 Auto) controls how actions are reviewed separately. Changing the prompt location
 applies to new conversations or after restarting Tina.
-The editor offers a supported scope when the selected one is unavailable.
+The editor automatically selects a supported scope when needed.
 Actions and temporary controls remain UI contributions with callbacks; they do
 not acquire inherited configuration merely because they appear in Settings.
 Provider identities/credentials use the specialized Global editor. This pass
