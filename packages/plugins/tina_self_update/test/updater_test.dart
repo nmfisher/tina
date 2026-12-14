@@ -543,23 +543,36 @@ void main() {
     expect(result, isNot(isA<UpdatePrepareFailure>()),
         reason: lines.join());
   });
+  // Both validators pin the .so suffix on the libdart entry, exactly as
+  // install.sh does: a prefix alone would admit e.g. libdartaottina.txt.
   test('the libdart prefix admits no directory or foreign extension',
       () async {
     final installed = buildInstalledBundle('old');
-    final fixture = buildArchive('new', alter: (bundle) {
-      Directory(p.join(bundle.path, 'lib', 'libdartaottina.so'))
-          .createSync();
-    });
-    final lines = <String>[];
-    final result = await prepareUpdate(
-        releaseFor('asset', checksumUrl: 'checksum'),
-        client: _UrlClient({'checksum': fixture.checksum.readAsStringSync()}),
-        notice: lines.add,
-        bundleRootOverride: installed.path,
-        workDirOverride: p.join(scratch!.path, 'work'),
-        archiveSupplier: () async => fixture.archive);
-    expect(result, isA<UpdatePrepareFailure>());
-    expect(lines.join(), contains('unsafe path or entry type'));
+    Directory(p.join(installed.path, 'lib')).createSync();
+    for (final name in ['libdartaottina.txt', 'libdartforeign.dylib']) {
+      final foreign = File(p.join(installed.path, 'lib', name))
+        ..writeAsStringSync('x');
+      expect(isOwnedBundleRoot(installed.path), isFalse, reason: name);
+      foreign.deleteSync();
+    }
+    for (final alter in [
+      (Directory bundle) =>
+          Directory(p.join(bundle.path, 'lib', 'libdartaottina.so')).createSync(),
+      (Directory bundle) => File(p.join(bundle.path, 'lib', 'libdartaottina.txt'))
+          .writeAsStringSync('x'),
+    ]) {
+      final fixture = buildArchive('new', alter: alter);
+      final lines = <String>[];
+      final result = await prepareUpdate(
+          releaseFor('asset', checksumUrl: 'checksum'),
+          client: _UrlClient({'checksum': fixture.checksum.readAsStringSync()}),
+          notice: lines.add,
+          bundleRootOverride: installed.path,
+          workDirOverride: p.join(scratch!.path, 'work'),
+          archiveSupplier: () async => fixture.archive);
+      expect(result, isA<UpdatePrepareFailure>());
+      expect(lines.join(), contains('unsafe path or entry type'));
+    }
   });
   for (final (decision, restartAnswer) in [
     (ApprovalDecision.allow, ApprovalDecision.allow),

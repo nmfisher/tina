@@ -65,7 +65,8 @@ String? targetForCurrentPlatform() {
 /// that exists exclusively for tina.
 const bundleMarkerName = '.tina-bundle';
 
-final _tinaLibEntry = RegExp(r'^lib(tina|notcurses|dart)|^libsqlite3\.(so|dylib)$');
+final _tinaLibEntry = RegExp(
+    r'^lib(tina|notcurses)|^libdart[a-zA-Z0-9_.-]*\.so$|^libsqlite3\.(so|dylib)$');
 
 /// Whether [root] is a directory the updater owns outright: it carries
 /// [bundleMarkerName], holds `bin/tina`, and contains nothing beyond tina's
@@ -426,7 +427,7 @@ Future<void> _validateArchive(File archive) async {
   final entries = (names.stdout as String).trim().split('\n');
   final details = (types.stdout as String).trim().split('\n');
   final allowed = RegExp(
-      r'^bundle(?:/|/bin/?|/lib/?|/bin/tina|/\.[a-zA-Z0-9_-]+|/lib/lib(?:tina|notcurses|dart)[a-zA-Z0-9_.-]*|/lib/libsqlite3\.(?:so|dylib))$');
+      r'^bundle(?:/|/bin/?|/lib/?|/bin/tina|/\.[a-zA-Z0-9_-]+|/lib/lib(?:tina|notcurses)[a-zA-Z0-9_.-]*|/lib/libdart[a-zA-Z0-9_.-]*\.so|/lib/libsqlite3\.(?:so|dylib))$');
   final seen = <String>{};
   if (entries.length != details.length || !entries.contains('bundle/bin/tina'))
     throw UpdateError('archive layout unexpected');
