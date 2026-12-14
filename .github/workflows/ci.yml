@@ -80,7 +80,7 @@ jobs:
           submodules: recursive
       - uses: dart-lang/setup-dart@v1
         with:
-          sdk: '3.12'
+          sdk: '3.14.0'
       - run: dart pub get
         working-directory: tool/repository
       - name: Test release smoke-runner failure handling
@@ -99,8 +99,9 @@ jobs:
           fi
 
   # The host fixture (PR #117): the Dart-calls-C-through-Wasm proof, from a
-  # clean checkout with nothing pre-built. Dart 3.14.0 (the package matrix
-  # is on 3.12), Rust for the packaging tool and the case runner, the
+  # clean checkout with nothing pre-built. Dart 3.14.0 (the pinned SDK every
+  # job in this file builds with), Rust for the packaging tool and the case
+  # runner, the
   # system cc for the native reference, and a Clang/LLD pair with the
   # wasm32 backend for the C module. The packaging failure cases run
   # first (a malformed or unsafe link must fail at the packaging
@@ -164,7 +165,7 @@ jobs:
           submodules: recursive
       - uses: dart-lang/setup-dart@v1
         with:
-          sdk: '3.12'
+          sdk: '3.14.0'
       - name: Resolve console dependencies
         working-directory: packages/tina_console
         run: dart pub get
@@ -197,7 +198,7 @@ jobs:
           submodules: recursive
       - uses: dart-lang/setup-dart@v1
         with:
-          sdk: '3.12'
+          sdk: '3.14.0'
       - name: Test active tools against the macOS sandbox
         working-directory: packages/plugins/tina_tools
         run: |
@@ -215,7 +216,7 @@ jobs:
           submodules: recursive
       - uses: dart-lang/setup-dart@v1
         with:
-          sdk: '3.12'
+          sdk: '3.14.0'
       - name: Install native link dependencies
         run: |
           sudo python3 tool/ci/use_ubuntu_mirror.py

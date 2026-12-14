@@ -12,8 +12,9 @@
 #
 # Linux builds run in the image's own filesystem (no bind-mount); the bundle is
 # extracted with docker create + cp — mirroring packages/dart_notcurses/tool.
-# macOS builds need a local Dart SDK >=3.12 (tina's pubspec requires it; e.g.
-# a recent Flutter ships one). Run from the repo root.
+# macOS builds need a local Dart SDK matching the release pin (3.14.0, see
+# the Dockerfile and release.yml; e.g. a recent Flutter ships one). Run from
+# the repo root.
 #
 # Prereqs for each platform's notcurses archive must already be staged under
 # packages/dart_notcurses/native/lib/<os>_<arch>/ (see
@@ -57,7 +58,7 @@ build_linux() {
 }
 
 build_macos_arm64() {
-  command -v dart >/dev/null 2>&1 || err "dart not found in PATH (need Dart >=3.12)"
+  command -v dart >/dev/null 2>&1 || err "dart not found in PATH (need the release SDK, Dart 3.14.0)"
   [ "$(uname -s)" = "Darwin" ] || err "macos-arm64 must be built on macOS"
   echo "==> building macos/arm64 bundle (native)"
   # Regenerate apps/tina_cli/lib/version.g.dart from the pubspec first so the compiled

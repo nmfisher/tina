@@ -135,14 +135,18 @@ jobs:
             exit 1
           fi
 
-      # Only macOS builds natively on the host and needs a local Dart SDK
-      # (>=3.12, per pubspec). Linux builds run inside the dart:3.12 Docker
-      # image, so no host Dart is required there.
+      # Only macOS builds natively on the host and needs a local Dart SDK.
+      # Pinned to the exact stable SDK the wasm runner and the embedder
+      # bundle use (DART_EMBEDDER_TAG), so every Dart artifact in a release
+      # is compiled by one compiler. A floating `3.12` here is what shipped
+      # v0.10.29 with a settings-panel segfault the 3.14 jobs never saw.
+      # Linux builds run inside the matching dart:3.14.0 Docker image, so no
+      # host Dart is required there.
       - name: Set up Dart (macOS only)
         if: runner.os == 'macOS'
         uses: dart-lang/setup-dart@7654d458321ee25acccccfdb86cd48bd95768ff1 # v1.8.0
         with:
-          sdk: 3.12
+          sdk: 3.14.0
 
       - name: Build bundle
         run: ./tool/build_bundle.sh ${{ matrix.target }}

@@ -3,7 +3,12 @@
 # the resulting build/cli/<os>_<arch>/bundle/. Mirrors the approach used by
 # packages/dart_notcurses/tool/docker: the build runs in the image's own
 # filesystem (no bind-mount) for reproducibility.
-FROM dart:3.12
+#
+# Pinned to the exact stable SDK the release workflow sets up on macOS
+# (and DART_EMBEDDER_TAG in .github/workflows/release.yml): every Dart
+# artifact in a release must come from one compiler. dart:3.12 compiled the
+# v0.10.29 settings-panel segfault; 3.14.0 does not. Bump the three together.
+FROM dart:3.14.0
 
 # tina's native build hook (packages/dart_notcurses/hook/build.dart) needs
 # clang — native_toolchain_c's CBuilder requires it (gcc alone won't do) — plus
