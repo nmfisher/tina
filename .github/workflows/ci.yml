@@ -69,6 +69,10 @@ jobs:
       packages: ${{ steps.select.outputs.packages }}
       interactive: ${{ steps.select.outputs.interactive }}
       full: ${{ steps.select.outputs.full }}
+      # A job condition sees only the outputs declared here. The selector
+      # emitted `host_fixture` from the start, but it was not listed, so
+      # the `host_fixture` job below never ran (always "skipped").
+      host_fixture: ${{ steps.select.outputs.host_fixture }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -93,6 +97,61 @@ jobs:
           else
             dart run tool/repository/bin/select_packages.dart
           fi
+
+  # The host fixture (PR #117): the Dart-calls-C-through-Wasm proof, from a
+  # clean checkout with nothing pre-built. Dart 3.14.0 (the package matrix
+  # is on 3.12), Rust for the packaging tool and the case runner, the
+  # system cc for the native reference, and a Clang/LLD pair with the
+  # wasm32 backend for the C module. The packaging failure cases run
+  # first (a malformed or unsafe link must fail at the packaging
+  # boundary), then the normal entry points: the native reference test,
+  # the reverse-ordered sibling case and the pass condition. The case
+  # runner needs no Tina config (the fixture scripts give it an empty
+  # HOME, so the run is the clean machine's even on a dev box) and has its
+  # own timeout (CASE_RUNNER_TIMEOUT, default 300 s) on top of the step's.
+  # The job runs when the selector's `host_fixture` output is true — an
+  # output the `changes` job must expose, or the job is silently skipped.
+  host_fixture:
+    name: host fixture (Dart calls C through Wasm)
+    needs: changes
+    if: needs.changes.outputs.host_fixture == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: '3.14.0'
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install the wasm32 C toolchain (clang + lld)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld
+      - name: Build the packaging tool and the case runner
+        run: |
+          cargo build --release --manifest-path host/crates/tina_componentize/Cargo.toml
+          cargo build --manifest-path host/Cargo.toml --bin tina-case-runner
+      - name: The packaging failure cases (through the CLI)
+        run: host/testdata/c_fixture/dart/tool/link_failure_cases.sh
+        env:
+          WASM_CC: clang
+      - name: The reverse-ordered sibling case
+        run: host/testdata/c_fixture/dart/tool/sibling_order_test.sh
+        env:
+          WASM_CC: clang
+      - name: The native reference test
+        working-directory: host/testdata/c_fixture/dart
+        run: |
+          dart pub get --enforce-lockfile
+          dart test -r expanded
+      - name: The pass condition (native AOT and Wasm, eight values)
+        run: host/testdata/c_fixture/dart/tool/wasm_test.sh
+        env:
+          WASM_CC: clang
+      - name: The componentizer tests
+        run: cargo test --manifest-path host/Cargo.toml --test componentize_test
+      - name: The standalone packaging crate's tests
+        run: cargo test --manifest-path host/crates/tina_componentize/Cargo.toml
 
   macos_interactive:
     name: macOS interactive startup

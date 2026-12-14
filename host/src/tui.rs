@@ -88,7 +88,15 @@ pub async fn run_bytes(
         plugin_runtime,
         layout_runtime,
         plugin_admin,
-    } = crate::runner::prepare(&component_bytes, precompiled, &flags, true, true)?;
+    } = crate::runner::prepare(
+        &component_bytes,
+        precompiled,
+        &flags,
+        true,
+        true,
+        // The TUI is the engine session: it needs the user's config.
+        crate::runner::ConfigRequirement::Required,
+    )?;
     crate::runner::boot_mark("tui:prepare-done");
 
     // With epoch interruption on, an unset deadline is 0 — every tick

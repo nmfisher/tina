@@ -11,5 +11,13 @@ description = "Standalone entry to the in-process componentizer (host/src/compon
 [dependencies]
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = { version = "1.0.150", features = ["raw_value"] }
+# The link checks (import/export types, memory limits, the shared-memory
+# layout) and the final component validation: the same wasmparser the
+# host's wasmtime embeds (one version via the lock), no compiler.
+wasmparser = "0.252.0"
+
+[dev-dependencies]
+# The CLI tests build their small core modules from WAT.
+wat = "1"
 
 [workspace]

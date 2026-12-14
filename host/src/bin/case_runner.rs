@@ -4,8 +4,18 @@
 //! drives. The packaged `tina-wasm-host` is embedded-only (its engine
 //! is compiled in); this binary exists for the case suite, which feeds
 //! arbitrary case components as its single positional argument.
+//!
+//! It needs no Tina config. The session flags are the shared ones
+//! (`--config-file=<path>` selects a config explicitly), but default
+//! discovery does not REQUIRE `~/.tina/config` the way the engine's
+//! launch does: a case component may never read it (the Dart-calls-C
+//! fixture does not), and the fixture must run on a clean CI machine.
+//! When the machine has a config it is mounted read-only as for the
+//! engine; when it has none, the case runs without one.
 
 use std::{env, fs};
+
+use tina_wasm_host::runner::ConfigRequirement;
 
 fn main() -> wasmtime::Result<()> {
     // Wasmtime's concurrent (async component model) internals log under the
@@ -40,6 +50,6 @@ fn main() -> wasmtime::Result<()> {
         let flags = tina_wasm_host::runner::parse_flags(flag_args.into_iter())?;
         let bytes = fs::read(path)
             .map_err(|e| wasmtime::Error::msg(format!("Reading {path}: {e}")))?;
-        tina_wasm_host::runner::run_guest(bytes, None, flags).await
+        tina_wasm_host::runner::run_guest(bytes, None, flags, ConfigRequirement::Optional).await
     })
 }
