@@ -230,13 +230,24 @@ fn check_link(program: &CoreModule, extras: &[Extra<'_>], runtime: &CoreModule) 
             // `assemble`; it cannot bring its own memory, see
             // `check_address_space`).
             _ if matches!(import.kind, ImportKind::Memory(_)) => {
+                // The name may also be a linked module's: its FUNCTIONS join
+                // the memory provider's instance — the runtime helpers'
+                // memory plus them, one instance for the whole name (the
+                // merge in `Linker::memory_argument`) — and nothing else
+                // does. Everything the module exports must fit that, checked
+                // here so the merge can never drop or duplicate an export
+                // silently; a memory of its own is the address-space case,
+                // which `check_address_space` names right after this.
                 if let Some(extra) = extras.iter().find(|extra| extra.name == import.module) {
-                    // The name is also a linked module's (its functions
-                    // join the same instantiation argument in `assemble`).
-                    // A memory export there is a second memory behind the
-                    // program's pointers — `check_address_space` names it;
-                    // anything else the module exports under the name is
-                    // the kind mismatch, named against the module.
+                    if extra.core.exported_function("memory").is_some() {
+                        return Err(format!(
+                            "extra module {} exports a function named memory: the program \
+                             imports its memory through that name, and the provider instance \
+                             already exports the runtime memory as memory — two exports of one \
+                             name. Rename the function",
+                            import.module
+                        ));
+                    }
                     if extra.core.export(&import.name).is_some_and(|(kind, _)| kind != 2) {
                         validate_import(
                             program,
@@ -247,6 +258,36 @@ fn check_link(program: &CoreModule, extras: &[Extra<'_>], runtime: &CoreModule) 
                         )?;
                         continue;
                     }
+                    for (export, kind, _) in extra.core.exports() {
+                        if *kind == 0 || (*kind == 2 && export == "memory") {
+                            continue;
+                        }
+                        return Err(format!(
+                            "extra module {} exports a {} named {}: the program imports its \
+                             memory through that name, and the provider instance carries the \
+                             runtime memory and the module's functions only — a {} cannot be \
+                             merged into it. Drop the export, or give the module a name of its \
+                             own",
+                            import.module,
+                            export_kind_name(*kind),
+                            export,
+                            export_kind_name(*kind)
+                        ));
+                    }
+                }
+                // The provider instance exports its memory under ONE name:
+                // `memory`, the runtime helpers' export, which
+                // `Linker::memory_argument` builds the merged instance
+                // around. A memory imported under any other name has
+                // nothing to meet it — here or at instantiation — so it is
+                // named now rather than left for component validation.
+                if import.name != "memory" {
+                    return Err(format!(
+                        "the program imports a memory as {}.{}: the provider for that name \
+                         is the runtime helpers, which export their memory as {}.memory and \
+                         under no other name",
+                        import.module, import.name, import.module
+                    ));
                 }
                 validate_import(program, "the program", import, "the runtime helpers", runtime)?
             }
@@ -625,6 +666,10 @@ fn check_address_space(program: &CoreModule, extras: &[Extra<'_>]) -> Result<()>
         .find(|import| !matches!(import.module.as_str(), "libc" | "env"))
         .or_else(|| memories.first())
     else {
+        // No memory import at all: no pointer crosses into any module, so
+        // there is no address space to share. A dart2wasm program always
+        // imports its heap, so this branch cannot fire for one; it exists
+        // for a core module that is not a dart2wasm program.
         return Ok(());
     };
     for extra in extras {

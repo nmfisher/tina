@@ -1226,6 +1226,56 @@ fn a_module_named_like_the_memory_provider_with_its_own_memory_is_rejected() {
 }
 
 #[test]
+fn a_memory_import_under_another_name_is_refused_at_the_link() {
+    // The provider instance exports its memory as `<name>.memory` and
+    // under no other name; an import spelled otherwise used to reach
+    // component validation unnamed (review round 3).
+    let program = wat_module(r#"(module (import "ffi" "heap" (memory 1)))"#);
+    link_fails(
+        &program,
+        &[("ffi", ffi_extra_importing_memory())],
+        "the program imports a memory as ffi.heap: the provider for that name is the runtime \
+         helpers, which export their memory as ffi.memory",
+    );
+}
+
+#[test]
+fn a_function_named_memory_in_the_merged_module_is_refused() {
+    // Its function `memory` would sit beside the runtime memory exported
+    // as `memory` in one instance: two exports of one name.
+    let extra = wat_module(
+        r#"(module
+             (import "env" "memory" (memory 1))
+             (func (export "fix_count") (param i32 i32) (result i32) i32.const 0)
+             (func (export "memory") (param i32 i32) (result i32) i32.const 0))"#,
+    );
+    link_fails(
+        &ffi_program(),
+        &[("ffi", extra)],
+        "extra module ffi exports a function named memory",
+    );
+}
+
+#[test]
+fn a_global_export_in_the_merged_module_is_refused() {
+    // The merge carries the runtime memory and the module's functions; a
+    // global or table used to be dropped without a word.
+    let extra = wat_module(
+        r#"(module
+             (import "env" "memory" (memory 1))
+             (global $c (mut i32) (i32.const 0))
+             (export "counter" (global $c))
+             (func (export "fix_count") (param i32 i32) (result i32) i32.const 0))"#,
+    );
+    link_fails(
+        &ffi_program(),
+        &[("ffi", extra)],
+        "extra module ffi exports a global named counter: the program imports its memory \
+         through that name",
+    );
+}
+
+#[test]
 fn the_linker_refuses_to_merge_a_module_that_exports_its_own_memory() -> Result<(), String> {
     // Defense in depth behind the check above: `memory_argument` itself
     // never merges a memory export into the provider's instance.

@@ -275,6 +275,30 @@ the same checkout's `gen_snapshot` (`ninja dart2wasm_product.snapshot`), so
 it carries the patch; the platform dill is unchanged by it and comes from
 the official SDK.
 
+Two more changes from PR #118's review round 3 live in the same patch. A
+half-written import pair (`wasm:import-module` without
+`wasm:import-name`, or the reverse) is refused by name at compile time —
+an `ArgumentError` naming the pragma present, the one missing and the
+procedure — instead of reading as a nameless import and crashing the
+compiler later on a null (`pragma_pair_test.sh` in the fixture pins it).
+And the constructor allocator's two shape checks are `StateError`s, not
+`assert`s: the shipped compiler is `dart2wasm_product.snapshot`, with
+asserts stripped, so a future unboxed class of another shape would have
+compiled to wrong code silently.
+
+### Upstreaming
+
+The patch is apply-or-fail per SDK tag — every Dart bump rebases it (the
+script refuses a tree with any other tracked change) — so these fixes
+belong upstream. Send them to dart-lang/sdk: one CL per fix (the import
+pair in `ffi_native_transformer.dart` / `util.dart`; the `WasmI32`
+constructor and allocator in `code_generator.dart` / `translator.dart` /
+`functions.dart`), or one CL with the patch's five files. No upstream
+issue covers them as of this writing; the nearest are
+dart-lang/sdk#53570 (import pragma parsing, closed) and
+dart-lang/sdk#64255 (shared-memory imports, closed). **Open one** against
+dart-lang/sdk (`dart2wasm`) and link it here once it exists.
+
 ## Building
 
 ```
