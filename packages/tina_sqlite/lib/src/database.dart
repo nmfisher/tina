@@ -38,16 +38,19 @@ import 'package:sqlite3/sqlite3.dart';
 /// * [normal] — a successful write acknowledges the commit as the OS has
 ///   it. Any **process** crash (`kill -9` included) loses nothing: the
 ///   pages are the OS's, not the process's. A **power loss** or OS crash
-///   may lose the transactions committed since the last WAL sync. For an
-///   insert-only log that is a suffix of whole entries, never a hole: the
-///   file stays consistent, the earlier entries stay readable, and a
-///   resume sees exactly the shape a mid-turn crash leaves (the store's
-///   own gap check is written for it).
+///   may lose the transactions committed since the last WAL sync — under
+///   NORMAL SQLite syncs the WAL only at checkpoints, and between them the
+///   data is the OS's to write back, so the loss can span several
+///   completed turns, not only the one in flight. For an insert-only log
+///   it is a suffix of whole entries, never a hole: the file stays
+///   consistent, the earlier entries stay readable, and a resume replays
+///   from the last recorded entry.
 ///
-/// Acceptable for [normal]: an append-only log whose tail is cheap to lose
-/// — the session/persistence store, where a lost tail means one turn is
-/// replayed from its recorded input. Not acceptable: anything a user was
-/// told is saved (a grant, a consent, a setting, a channel checkpoint),
+/// Acceptable for [normal]: an append-only log whose tail is cheap to
+/// lose — the session/persistence store, where the turns since the last
+/// WAL sync are replayed from their recorded inputs, and whatever remote
+/// side effects they had may happen twice. Not acceptable: anything a user
+/// was told is saved (a grant, a consent, a setting, a channel checkpoint),
 /// which keeps [full]. The level is set on every connection — it is not a
 /// persistent file setting — so a file's durability is a property of
 /// whoever opens it, and two stores may share a file with different levels.

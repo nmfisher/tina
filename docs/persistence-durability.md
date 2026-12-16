@@ -22,7 +22,7 @@ connection (it is not a persistent file setting). The matrix:
 
 | Store | Connection | Level | Why |
 | --- | --- | --- | --- |
-| Session/persistence (`SessionStore.open`) | `log_registry` | **NORMAL** | Append-only log; a lost tail is one replayed turn (below) |
+| Session/persistence (`SessionStore.open`) | `log_registry` | **NORMAL** | Append-only log; a power loss may drop the turns since the last WAL sync, which are then replayed — and may have had side effects (below) |
 | Channel store (`sqlite_channel_store.dart`) | messages, deliveries | FULL (default) | a checkpoint or a delivered message is something the user was told happened |
 | Memory store (`sqlite_memory_store.dart`) | | FULL (default) | same |
 | Command approvals, path grants, classification | files, not SQLite | — | atomic temp + fsync + rename |
@@ -36,12 +36,18 @@ What differs is what a crash can lose:
 - **NORMAL** — a successful write is committed as the OS has it. Any
   **process** crash (`kill -9` included) loses nothing: the pages are the
   OS's, not the process's. A **power loss** or OS crash may lose the
-  transactions committed since the last WAL sync. For this insert-only log
-  that is a suffix of whole entries, never a hole: `checkGaps` passes, the
-  earlier entries stay readable, and a resume replays the unfinished turn
-  from its recorded input — the shape a mid-turn crash already leaves. The
-  difference from FULL is the width of the window (entries committed since
-  the last sync — seconds, not microseconds), not the shape of the damage.
+  transactions committed since the last WAL sync — under NORMAL, SQLite
+  syncs the WAL only at checkpoints, and between them the data rides on
+  the OS's dirty-page writeback (about 30 s on Linux), so the loss can
+  span several **completed** turns, not only the one in flight. For this
+  insert-only log it is still a suffix of whole entries, never a hole:
+  `checkGaps` passes, the earlier entries stay readable, and a resume
+  replays from the last recorded entry. The difference from FULL is the
+  width of the window — completed turns, not microseconds — and so also
+  what those turns did: their remote side effects (a git push, a PR
+  comment, an HTTP call, a channel post) happened while their record did
+  not, so a resumed agent may repeat them. Under FULL only an unfinished
+  turn could be lost this way.
 
 Why: FULL costs an fsync per appended batch, the dominant per-entry write
 cost of the session store — measured on a development container at ~9 ms per

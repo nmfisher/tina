@@ -31,13 +31,16 @@
 /// `PRAGMA synchronous=NORMAL` under WAL ([SessionStore.synchronous]) —
 /// the one tina store that does. Committed entries survive any process
 /// crash (`kill -9` too: the OS holds the pages); a power loss may lose
-/// the entries committed since the last WAL sync, which for this
-/// insert-only log is a suffix of whole entries — never a hole, never
-/// corruption — and a resume replays the unfinished turn from its
-/// recorded input, the shape a mid-turn crash already leaves. The fsync
-/// per appended batch that FULL cost (~9 ms on a development container)
-/// was the dominant per-entry write cost; every other store (grants,
-/// settings, channel checkpoints, memory) keeps FULL.
+/// the turns committed since the last WAL sync — NORMAL syncs only at
+/// checkpoints, and between them the data is the OS's to write back —
+/// which for this insert-only log is a suffix of whole entries, never a
+/// hole, never corruption. A resume replays those turns from their
+/// recorded inputs; their remote side effects, though, may already have
+/// happened. The fsync per appended batch that FULL cost was the dominant
+/// per-entry write cost (the price is the disk's and the OS's:
+/// `TinaSynchronous`, and the matrix in docs/persistence-durability.md);
+/// every other store (grants, settings, channel checkpoints, memory)
+/// keeps FULL.
 library;
 
 import '../session_store_api.dart';
