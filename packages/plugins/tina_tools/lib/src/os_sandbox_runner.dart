@@ -818,9 +818,13 @@ final class OsSandboxRunner implements ConfinedProcessRunner {
           'apply. Child environments remain filtered.';
     }
     if (backend == SandboxBackend.passThrough) {
-      return 'OS sandbox unavailable (${passThroughReason ?? 'no backend'}): '
-          '${unavailableBehaviour == UnavailableBehaviour.allow ? 'approved commands run without OS confinement' : 'commands are refused'}. '
-          'The permission gate still applies.';
+      // A standing clause, not a paragraph: the model reads this on every
+      // prompt and echoes it in results, so the reason lives in the
+      // once-per-runner warning (_warnOnce), which is for the user.
+      return unavailableBehaviour == UnavailableBehaviour.allow
+          ? 'OS sandbox: unavailable; approved commands run unconfined. '
+              'The permission gate still applies.'
+          : 'OS sandbox: unavailable; commands are refused at this layer.';
     }
     final network = plan.isolateNetwork
         ? 'Network is isolated unless network access is approved.'

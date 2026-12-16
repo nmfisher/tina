@@ -16,10 +16,28 @@ import 'package:tina_tui/tina_tui.dart';
 import 'package:tina/tui.dart';
 import 'shell_completion.dart';
 import 'restart.dart';
+import 'run_status.dart';
 import 'session_selection.dart';
 import 'tui_remote.dart';
 
 String get cliHelp => applicationCliSchema().help;
+
+/// What a startup or internal failure exits with (the CLI's EX_NOINPUT).
+/// The handler that reports the error and the status a run's failure path
+/// records must agree on it, so they share this constant.
+const int internalExitCode = 66;
+
+/// A session command's `@FILE` source, read whole before the session
+/// exists. Unreadable is a usage error carrying the OS's reason, so the
+/// command that asked never has to touch the process.
+Future<String> _readTextFile(String path) async {
+  try {
+    return await File(path).readAsString();
+  } on FileSystemException catch (e) {
+    throw FormatException(
+        'cannot read $path (${e.osError?.message ?? e.message})');
+  }
+}
 
 Future<int> runCli(
   List<String> args, {
@@ -76,9 +94,23 @@ Future<int> runCli(
     }
     schema.validate(parsed);
     selected = schema.sessionCommand(parsed);
+    if (parsed.contains(onExitOption) && selected == null) {
+      throw const FormatException(
+          '--on-exit requires a session command such as --goal');
+    }
   } on FormatException catch (e) {
-    stderr.writeln('tina: ${e.message}');
-    stderr.writeln(schema.help);
+    // One line, not the whole help: the reason a harness acts on and a
+    // pointer for a human. A headless invocation gets it on stdout too,
+    // the stream a harness is more likely to keep.
+    final line = 'tina: ${e.message} (see --help)';
+    stderr.writeln(line);
+    // --pipes stdout is the JSON protocol, one object per line that the
+    // launcher parses: a usage error there stays on stderr. A plain
+    // headless run's stdout is where a harness reads, so it gets a copy.
+    if (!pipesOption.spellings.any(args.contains) &&
+        schema.headlessInvocation(args)) {
+      stdout.writeln(line);
+    }
     return 64;
   }
   final configPath = parsed[configOption];
@@ -122,7 +154,7 @@ Future<int> runCli(
   }
   if (!Directory(workingDirectory).existsSync()) {
     stderr.writeln('tina: workspace does not exist: $workingDirectory');
-    return 66;
+    return internalExitCode;
   }
   if (pipes) {
     final conflicting = [
@@ -230,7 +262,7 @@ Future<int> runCli(
       );
       if (sessions.isEmpty) {
         stderr.writeln('tina: no main sessions to resume');
-        return 66;
+        return internalExitCode;
       }
       if (continueLatest) {
         sessionId = sessions.first.id;
@@ -251,7 +283,7 @@ Future<int> runCli(
     } catch (e) {
       startup?.close();
       stderr.writeln('tina: $e');
-      return 66;
+      return internalExitCode;
     }
   }
   try {
@@ -259,11 +291,17 @@ Future<int> runCli(
     try {
       operationArguments =
           await command?.prepare.call(
-            readStdin ?? () => stdin.transform(systemEncoding.decoder).join(),
+            readStdin ??
+                () => stdin.transform(systemEncoding.decoder).join(),
+            readFile: _readTextFile,
           ) ??
           const {};
     } on FormatException catch (e) {
-      stderr.writeln('tina: ${e.message}');
+      // The input's problem, not the command line's: no --help hint, but
+      // the same two streams for a headless run.
+      final line = 'tina: ${e.message}';
+      stderr.writeln(line);
+      if (headless) stdout.writeln(line);
       return 64;
     }
     final path = configPath ?? defaultConfigPath();
@@ -399,8 +437,31 @@ Future<int> runCli(
     }
 
     if (command != null) {
+      // The run's end goes to <store>.status and to --on-exit; a previous
+      // run's status must never be read as this one's.
+      final statusPath = runStatusPath(
+          storePath: storePath, workingDirectory: workingDirectory);
+      clearRunStatus(statusPath);
       final connection = assembly.host.connect();
+      // Session notices — the sandbox's one-time warning, a skipped plugin —
+      // are how the app tells a user something; a headless run has no
+      // transcript, so they go to stderr as they arrive.
+      final notices = switch (assembly.terminal) {
+        SessionTerminal(:final notices) => notices,
+        _ => null,
+      };
+      var noticeSeq = -1;
+      void drainNotices() {
+        for (final entry in notices?.retained ?? const <SessionNotice>[]) {
+          if (entry.seq <= noticeSeq) continue;
+          noticeSeq = entry.seq;
+          stderr.writeln('tina: ${entry.text}');
+        }
+      }
+
+      var finished = false;
       try {
+        drainNotices();
         final id = connection.requestWindow.id('cli');
         final request = connection.submitOperation(
           selected!.owner,
@@ -410,6 +471,7 @@ Future<int> runCli(
         );
         var afterSeq = -1;
         void drainOutput() {
+          drainNotices();
           final page = connection.output(id, afterSeq: afterSeq);
           if (page.missed)
             stderr.writeln('tina: some operation output expired');
@@ -431,16 +493,65 @@ Future<int> runCli(
           drainOutput();
           final notice = result.result?.notice;
           if (notice != null) stderr.writeln('tina: $notice');
-          return switch (result.state) {
+          final code = switch (result.state) {
             SessionRequestState.completed => 0,
             SessionRequestState.cancelled => 130,
+            // The session refused the operation (plugin off, session busy).
             SessionRequestState.rejected => 78,
-            _ => 1,
+            // A failure names its reason and the command prices it (BSD
+            // sysexits where one fits); unnamed failures stay 1.
+            _ => selected.command.exitCodes[result.result?.reason] ?? 1,
           };
+          // Written after the last output line, before the process exits:
+          // a harness that sees the file has the whole run behind it.
+          // Marked finished BEFORE the call: were finishRun itself to
+          // throw, the catch below must not run it a second time.
+          finished = true;
+          await finishRun(
+            statusPath: statusPath,
+            status: RunStatus(
+              session: assembly.host.session.id,
+              exitCode: code,
+              state: result.state.name,
+              stopReason: result.result?.stopReason?.name,
+              reason: result.result?.reason,
+              detail: result.result?.detail ?? '',
+              turns: turnsIn(assembly.host.session.loop.log),
+            ),
+            onExit: parsed[onExitOption],
+            workingDirectory: workingDirectory,
+          );
+          return code;
         } finally {
           release();
           await interruption.cancel();
         }
+      } catch (error) {
+        // The run ended without a result — a throw after the previous
+        // status was cleared and, perhaps, after the run was submitted.
+        // That end is still an end: it goes to the status file with the
+        // code the caller's handler returns (66, below) and to the hook,
+        // and the error itself propagates unchanged.
+        if (!finished) {
+          final detail = '$error';
+          await finishRun(
+            statusPath: statusPath,
+            status: RunStatus(
+              session: assembly.host.session.id,
+              exitCode: internalExitCode,
+              state: 'failed',
+              stopReason: 'error',
+              reason: 'internal-error',
+              detail: detail.length > 2048
+                  ? '${detail.substring(0, 2047)}…'
+                  : detail,
+              turns: turnsIn(assembly.host.session.loop.log),
+            ),
+            onExit: parsed[onExitOption],
+            workingDirectory: workingDirectory,
+          );
+        }
+        rethrow;
       } finally {
         connection.close();
         await assembly.shutdown();
@@ -511,7 +622,7 @@ Future<int> runCli(
   } catch (e) {
     startup?.close();
     stderr.writeln('tina: $e');
-    return 66;
+    return internalExitCode;
   } finally {
     startup?.close();
   }

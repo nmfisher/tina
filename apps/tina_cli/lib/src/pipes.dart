@@ -535,6 +535,7 @@ final class _SessionPipes {
     if (s.inputId case final input?) 'inputId': input,
     if (s.workId case final work?) 'workId': work,
     if (s.result?.stopReason case final reason?) 'stopReason': reason.name,
+    if (s.result?.reason case final reason?) 'reason': reason,
     if (s.result?.detail case final detail? when detail.isNotEmpty)
       'detail': detail,
     if (s.resultTruncated) 'resultTruncated': true,

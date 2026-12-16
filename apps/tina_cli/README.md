@@ -321,13 +321,57 @@ before compaction or `/clear`. Each panel keeps its own history and draft.
 
 `--model provider/model` selects a model at startup; `--models [provider]` lists
 models. `--goal "objective"` runs headlessly until the goals plugin judges it
-achieved; `--goal -` reads the objective from stdin. The goal is also the first
-instruction. These can use `--continue` or `--resume ID`.
+achieved; `--goal -` reads the objective from stdin and `--goal @FILE` from a
+file (a harness need not hold a pipe open; a relative `@FILE` resolves against
+the process's working directory, not `--cwd`). A goal that itself starts with
+`@` is written with the `@` doubled: `--goal "@@alice's PR: fix the flaky
+test"` runs the goal `@alice's PR: fix the flaky test`. The goal is also the
+first instruction. These can use `--continue` or `--resume ID`. The exit code
+names
+how the run ended: 0 achieved, 70 not verified or turn bound reached, 75 nothing
+judged (judge or provider unavailable; retry), 69 a turn failed, 65 invalid
+input at the operation boundary, 130 cancelled; a usage error is 64.
 
 `--max-goal-turns N` sets an explicit positive turn bound. Without that bound the
 plugin continues while judgments report more work is needed; uncertain/failed
 judgments stop the run. `tina/goals` must be enabled. Goals accept 1–500 characters
-after trimming whitespace, including when read from stdin.
+after trimming whitespace, wherever they are read from. A goal that fails that
+check is reported as one line on stderr — and on stdout for a headless run —
+with a pointer to `--help` rather than the whole help text.
+
+A headless command run also writes its end to `<store>.status` (by default
+`<cwd>/.tina/sessions.db.status`), atomically, as it exits: `session`,
+`exit_code`, `state`, `stop_reason`, `reason`, `detail`, `turns` and `at`. The
+next run removes the previous status before it starts, so a harness can wait
+for the file instead of polling the process. `--on-exit COMMAND` runs
+`COMMAND` through `/bin/sh` at the same moment with `TINA_EXIT_CODE`,
+`TINA_SESSION`, `TINA_REASON` and `TINA_STATUS` (the status file's path) in its
+environment; tina waits at most 5 s for it and sends its output to stderr as it
+arrives, and its last lines are read to the end of the pipe after it exits.
+A hook still running then is left to finish on its own and does not delay the
+exit: the process exits explicitly rather than waiting for the event loop. The
+hook runs for every submitted run, including one that dies on an error — the
+status then reads `internal-error` with exit code 66. A usage error (64) starts
+no run: no status is written, no hook runs, and the previous status is left as
+it was.
+
+That freedom has one condition. Once tina stops reading — at the limit, or at
+its own exit — the hook's stdout and stderr have no reader, and the hook's next
+write raises SIGPIPE, which kills a process by default. "Left to finish on its
+own" holds for a hook that has stopped printing; a hook that keeps running and
+printing past that point should redirect its output and detach:
+`--on-exit 'cmd >/dev/null 2>&1 &'`. What a hook prints before tina stops
+reading is on tina's stderr.
+
+Session notices — how the app tells the user something — are printed to stderr,
+prefixed `tina:`, as they arrive during a headless command run. The one that
+matters most: when no OS sandbox backend is available (bwrap or sandbox-exec
+missing), the first command runs unconfined (or is refused, per the setting) and
+the one-time warning, `OS sandbox unavailable (<reason>): commands run
+unsandboxed`, is such a notice — once per run, not per command. The model's
+prompt carries only a short standing clause (`OS sandbox: unavailable; approved
+commands run unconfined`), so it does not echo the paragraph in every result;
+the reason lives in the warning, for you.
 
 Each turn's final reply goes to stdout and failures go to stderr. Achieved goals
 return zero; incomplete goals and provider failures return nonzero. Ctrl-C

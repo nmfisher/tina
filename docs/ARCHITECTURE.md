@@ -38,7 +38,8 @@ derived per request via `deriveSession` (`tina_core`).
 
 **Where input comes from.** Usually a person: the TUI hands a line to the
 host, which runs it as a turn (`Host.send`). But a user is optional.
-Headless, the initial input is the `--goal` argument or stdin (`--goal -`).
+Headless, the initial input is the `--goal` argument, stdin (`--goal -`) or a
+file (`--goal @FILE`).
 After each turn a judge reads the transcript against the goal. An in-progress
 verdict supplies the next continuation instruction; success ends the run, and
 uncertain or failed judgments stop it unsuccessfully.

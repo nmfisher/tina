@@ -154,7 +154,7 @@ void main() {
               ? CliSessionCommand(
                   option: review,
                   operation: 'review',
-                  prepare: (_) async => const {},
+                  prepare: (_, {readFile}) async => const {},
                 )
               : null,
         ),
@@ -168,6 +168,17 @@ void main() {
           schema.sessionCommand(schema.parse(['--review', '--goal', 'do it'])),
       throwsFormatException,
     );
+  });
+
+  test('a headless invocation is recognised from the raw words, even invalid',
+      () {
+    final schema = applicationCliSchema();
+    expect(schema.headlessInvocation(['--goal', 'x' * 501]), isTrue);
+    expect(schema.headlessInvocation(['--goal=finish']), isTrue);
+    expect(schema.headlessInvocation(['--cwd', '.']), isFalse);
+    expect(schema.headlessInvocation(['--backend', 'nope']), isFalse,
+        reason: 'a bad application option is a usage error for a human, '
+            'not a headless run');
   });
 
   test(

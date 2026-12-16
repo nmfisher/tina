@@ -176,6 +176,32 @@ void main() {
     expect(_sections(loop, plugin).single, contains('ACHIEVED'));
   });
 
+  test('a judge answer streamed as deltas and a complete message is read once',
+      () async {
+    const answer = 'VERDICT: no — the parser tests fail';
+    final provider = ScriptedProvider([
+      scriptedReply('work'),
+      // The wire shape the OpenAI-compatible provider emits: every text
+      // delta, then the whole message.
+      [const TextDelta(answer), ...scriptedReply(answer)],
+    ]);
+    final (loop, plugin, _) = _wired(provider: provider);
+    loop.stateWriter('tina/goals')(
+        const GoalChangedEntry(text: 'land slice five'));
+
+    await loop.runTurn(const Input('do the work', id: 't1'));
+    await settle();
+
+    final verdicts = loop.log
+        .whereType<PluginStateEntry>()
+        .where(GoalChangedEntry.matches)
+        .map(GoalChangedEntry.decode)
+        .toList();
+    expect(verdicts.last.verdict, GoalVerdict.inProgress);
+    expect(verdicts.last.evidence, 'the parser tests fail',
+        reason: 'the evidence is the verdict line\'s, not the line twice');
+  });
+
   test(
       'an errored or cancelled turn is not evidence: no judge request '
       'fires', () async {

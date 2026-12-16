@@ -5,8 +5,10 @@ import 'package:test/test.dart';
 import 'package:tina/tina.dart';
 import 'package:tina/session.dart';
 import 'package:tina/tui.dart';
+import 'package:tina/src/run_status.dart';
 import 'package:tina_persistence/tina_persistence.dart';
 import 'package:tina_goals/tina_goals.dart';
+import 'package:tina_tools/tina_tools.dart';
 
 void main() {
   test(
@@ -202,13 +204,14 @@ enabled = ["tina/persistence", "tina/session-controls", "tina/goals"]
       expect(credentials.last, 'Bearer another-fixture');
       tools = true;
       verdict = 'VERDICT: unclear — requested write was denied';
+      // A genuine verdict that did not verify the goal: 70, not a bare 1.
       expect(
         await runCli([
           ...args,
           '--goal',
           'write a file',
         ]).timeout(const Duration(seconds: 10)),
-        1,
+        70,
       );
       expect(File('${directory.path}/should-not-exist').existsSync(), false);
       final messages = requests.last['messages'] as List;
@@ -256,6 +259,31 @@ enabled = ["tina/persistence", "tina/session-controls", "tina/goals"]
         'piped goal\n',
       );
 
+      // `--goal @FILE` is sugar over `-`: the same text, no pipe to hold.
+      // An unreadable file and a file that is not a goal are usage errors.
+      final goalFile = File('${directory.path}/goal.txt')
+        ..writeAsStringSync('file goal\n');
+      expect(await runCli([...args, '--goal', '@${goalFile.path}']), 0);
+      expect(
+        (requests.last['messages'] as List).last['content'],
+        'file goal\n',
+      );
+      goalFile.writeAsStringSync('x' * (goalMaxTextLength + 1));
+      expect(await runCli([...args, '--goal', '@${goalFile.path}']), 64);
+      expect(
+        await runCli([...args, '--goal', '@${directory.path}/missing.txt']),
+        64,
+      );
+      // A goal that starts with @ is written with the @ doubled (review S2).
+      expect(
+        await runCli([...args, '--goal', "@@alice's PR: fix the flaky test"]),
+        0,
+      );
+      expect(
+        (requests.last['messages'] as List).last['content'],
+        "@alice's PR: fix the flaky test",
+      );
+
       // Validate stdin after reading it, before opening a session or contacting
       // the provider. The literal '-' must never become the objective.
       // The process above covers the real stdin adapter; invalid inputs use the
@@ -273,7 +301,8 @@ enabled = ["tina/persistence", "tina/session-controls", "tina/goals"]
         expect(requests, hasLength(count));
       }
       fail = true;
-      expect(await runCli([...args, '--goal', 'fail']), 1);
+      // The provider died mid-work: 69 EX_UNAVAILABLE, nothing was judged.
+      expect(await runCli([...args, '--goal', 'fail']), 69);
       expect(await runCli([...args, '--goal', '   ']), 64);
       expect(await runCli([...args, '--models', 'local']), 0);
       final store = SessionStore.open(defaultSessionStorePath(directory.path));
@@ -348,6 +377,11 @@ enabled = ["tina/goals"]
         await request.response.close();
       });
       final args = ['--config', config.path, '--cwd', directory.path];
+      // The run's end is on disk, not only in the exit code: <store>.status.
+      final status = File(runStatusPath(
+          storePath: null, workingDirectory: directory.path));
+      Map<String, Object?> readStatus() =>
+          jsonDecode(status.readAsStringSync()) as Map<String, Object?>;
       expect(
         await runCli([
           ...args,
@@ -360,8 +394,18 @@ enabled = ["tina/goals"]
       );
       expect(turns, 2);
       expect(judgments, 2);
+      expect(readStatus()['exit_code'], 0);
+      expect(readStatus()['state'], 'completed');
+      expect(readStatus()['stop_reason'], 'complete');
+      expect(readStatus()['reason'], isNull);
+      expect(readStatus()['detail'], '');
+      expect(readStatus()['turns'], 2);
+      expect(readStatus()['session'], isNotEmpty);
       turns = 0;
       judgments = 0;
+      // Bound reached while the judge still reported progress: 70. The
+      // hook sees the same end in its environment.
+      final hook = File('${directory.path}/on-exit.txt');
       expect(
         await runCli([
           ...args,
@@ -369,22 +413,40 @@ enabled = ["tina/goals"]
           'Finish the work',
           '--max-goal-turns',
           '1',
+          '--on-exit',
+          'printf "%s %s %s" "\$TINA_EXIT_CODE" "\$TINA_REASON" "\$TINA_SESSION" > "${hook.path}"',
         ]),
-        1,
+        70,
       );
       expect(turns, 1);
       expect(judgments, 1);
+      expect(readStatus()['exit_code'], 70);
+      expect(readStatus()['state'], 'failed');
+      expect(readStatus()['stop_reason'], 'error');
+      expect(readStatus()['reason'], 'goal/max-turns');
+      expect(readStatus()['detail'], contains('turn bound (1)'));
+      expect(readStatus()['turns'], 1);
+      expect(
+        hook.readAsStringSync(),
+        '70 goal/max-turns ${readStatus()['session']}',
+      );
       invalidJudge = true;
       turns = 0;
       judgments = 0;
-      expect(await runCli([...args, '--goal', 'Finish the work']), 1);
+      // Nothing was judged: 75 EX_TEMPFAIL, worth a retry.
+      expect(await runCli([...args, '--goal', 'Finish the work']), 75);
       expect(turns, 1);
       expect(judgments, 1);
+      expect(readStatus()['exit_code'], 75);
+      expect(readStatus()['reason'], 'goal/judge-failed');
+      // A usage error starts no run: the previous status stays as it was.
       expect(
         await runCli([...args, '--goal', 'Work', '--max-goal-turns', '0']),
         64,
       );
       expect(await runCli([...args, '--max-goal-turns', '2']), 64);
+      expect(await runCli([...args, '--on-exit', 'true']), 64);
+      expect(readStatus()['exit_code'], 75);
       config.writeAsStringSync(
         config.readAsStringSync().replaceFirst(
           'enabled = ["tina/goals"]',
@@ -396,4 +458,263 @@ enabled = ["tina/goals"]
       expect(turns + judgments, requestsBefore);
     },
   );
+
+  test('a goal that fails validation is one line on both streams, no help dump',
+      () async {
+    final directory =
+        Directory.systemTemp.createTempSync('tina-headless-usage-');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    var root = Directory.current;
+    while (!File('${root.path}/bin/tina.dart').existsSync()) {
+      if (root.parent.path == root.path) {
+        throw StateError('Cannot locate the CLI application');
+      }
+      root = root.parent;
+    }
+    final child = await Process.start(Platform.resolvedExecutable, [
+      'run',
+      'bin/tina.dart',
+      '--cwd',
+      directory.path,
+      '--goal',
+      'x' * (goalMaxTextLength + 1),
+    ], workingDirectory: root.path);
+    addTearDown(() => child.kill(ProcessSignal.sigkill));
+    final output = child.stdout.transform(utf8.decoder).join();
+    final errors = child.stderr.transform(utf8.decoder).join();
+    expect(
+      await child.exitCode.timeout(const Duration(minutes: 5)),
+      64,
+      reason: await errors,
+    );
+    // The reason, once, on the stream a harness keeps as well as the one a
+    // human watches — and not the whole help after it.
+    const line =
+        'tina: --goal must be 1–$goalMaxTextLength characters (see --help)';
+    expect((await output).trim(), line);
+    expect(await errors, contains(line));
+    expect(await errors, isNot(contains('usage: tina')));
+  }, timeout: const Timeout(Duration(minutes: 6)));
+
+  test('without a sandbox backend the one-time warning reaches stderr once',
+      () async {
+    final directory =
+        Directory.systemTemp.createTempSync('tina-headless-sandbox-');
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() async {
+      server.close(force: true);
+      directory.deleteSync(recursive: true);
+    });
+    // The production probe decides which branch this host exercises: no
+    // backend (a container without bwrap) or a real one (CI installs it).
+    final probe = OsSandboxRunner(
+        inner: const IoProcessRunner(),
+        plan: SandboxPlan(workspaceRoot: directory.path));
+    final passThrough = probe.backend == SandboxBackend.passThrough;
+    final config = File('${directory.path}/config')
+      ..writeAsStringSync('''
+[default]
+provider = "local"
+model = "goal"
+[providers.local]
+base_url = "http://127.0.0.1:${server.port}/v1"
+api_key = "fixture"
+models = ["goal"]
+[plugins]
+enabled = ["tina/goals"]
+''');
+    var toolCalls = 0;
+    server.listen((request) async {
+      final body = jsonDecode(await utf8.decoder.bind(request).join()) as Map;
+      final judging = (body['tools'] as List?)?.isNotEmpty != true;
+      final call = !judging && toolCalls++ == 0;
+      request.response.headers.contentType = ContentType('text', 'event-stream',
+          charset: 'utf-8');
+      final delta = judging
+          ? {'content': 'VERDICT: yes — the command ran'}
+          : call
+              ? {
+                  'tool_calls': [
+                    {
+                      'index': 0,
+                      'id': 'run-1',
+                      'type': 'function',
+                      'function': {
+                        'name': 'bash',
+                        'arguments': jsonEncode({'command': 'echo hi'}),
+                      },
+                    },
+                  ],
+                }
+              : {'content': 'ran it'};
+      request.response.write(
+        'data: ${jsonEncode({
+          'choices': [
+            {
+              'index': 0,
+              'delta': delta,
+              'finish_reason': call ? 'tool_calls' : 'stop',
+            },
+          ],
+        })}\n\n',
+      );
+      request.response.write('data: [DONE]\n\n');
+      await request.response.close();
+    });
+    var root = Directory.current;
+    while (!File('${root.path}/bin/tina.dart').existsSync()) {
+      if (root.parent.path == root.path) {
+        throw StateError('Cannot locate the CLI application');
+      }
+      root = root.parent;
+    }
+    final child = await Process.start(Platform.resolvedExecutable, [
+      'run',
+      'bin/tina.dart',
+      '--config',
+      config.path,
+      '--cwd',
+      directory.path,
+      '--yolo',
+      '--goal',
+      'run a command',
+    ], workingDirectory: root.path);
+    addTearDown(() => child.kill(ProcessSignal.sigkill));
+    final output = child.stdout.transform(utf8.decoder).join();
+    final errors = child.stderr.transform(utf8.decoder).join();
+    expect(
+      await child.exitCode.timeout(const Duration(minutes: 5)),
+      0,
+      reason: await errors,
+    );
+    expect(await output, contains('ran it'));
+    final text = await errors;
+    if (passThrough) {
+      // Once per run, as a session notice on stderr — for the harness —
+      // not only inside the first command's captured output, for the model.
+      expect('tina: OS sandbox unavailable ('.allMatches(text), hasLength(1));
+      expect(
+        text,
+        contains('tina: OS sandbox unavailable (${probe.passThroughReason})'),
+      );
+    } else {
+      expect(text, isNot(contains('OS sandbox unavailable')));
+    }
+  }, timeout: const Timeout(Duration(minutes: 6)));
+
+  test('--on-exit cannot hold the process open past its limit', () async {
+    final directory = Directory.systemTemp.createTempSync('tina-headless-hook-');
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() async {
+      server.close(force: true);
+      directory.deleteSync(recursive: true);
+    });
+    server.listen((request) async {
+      await utf8.decoder.bind(request).join();
+      request.response.headers.contentType =
+          ContentType('text', 'event-stream', charset: 'utf-8');
+      request.response.write(
+        'data: ${jsonEncode({
+          'choices': [
+            {
+              'index': 0,
+              'delta': {'content': 'VERDICT: yes — done'},
+              'finish_reason': 'stop',
+            },
+          ],
+        })}\n\n',
+      );
+      request.response.write('data: [DONE]\n\n');
+      await request.response.close();
+    });
+    final config = File('${directory.path}/config')
+      ..writeAsStringSync('''
+[default]
+provider = "local"
+model = "goal"
+[providers.local]
+base_url = "http://127.0.0.1:${server.port}/v1"
+api_key = "fixture"
+models = ["goal"]
+[plugins]
+enabled = ["tina/goals"]
+''');
+    var root = Directory.current;
+    while (!File('${root.path}/bin/tina.dart').existsSync()) {
+      if (root.parent.path == root.path) {
+        throw StateError('Cannot locate the CLI application');
+      }
+      root = root.parent;
+    }
+    final status = File(
+        runStatusPath(storePath: null, workingDirectory: directory.path));
+    final child = await Process.start(Platform.resolvedExecutable, [
+      'run',
+      'bin/tina.dart',
+      '--config',
+      config.path,
+      '--cwd',
+      directory.path,
+      '--goal',
+      'finish',
+      '--on-exit',
+      'printf "hook started\\n"; sleep 8',
+    ], workingDirectory: root.path);
+    addTearDown(() => child.kill(ProcessSignal.sigkill));
+    final output = child.stdout.transform(utf8.decoder).join();
+    final errors = child.stderr.transform(utf8.decoder).join();
+    final code = await child.exitCode.timeout(const Duration(minutes: 5));
+    final exitAt = DateTime.now();
+    expect(code, 0, reason: await errors);
+    // The hook prints, then sleeps past the 5 s limit. Measured from the
+    // status file — written the moment the hook starts — to the process
+    // exit: within the limit plus noise. Before the fix the VM waited for
+    // the child (the limit only bounded this function, not the process).
+    final elapsed = exitAt.difference(status.lastModifiedSync());
+    // (Without the explicit exit this measured 8 154 ms: the child's life.)
+    expect(elapsed, lessThan(const Duration(seconds: 6)),
+        reason: 'exit ${elapsed.inMilliseconds} ms after the status file');
+    // What the hook printed before the limit is on stderr already; stdout
+    // stays the run's own.
+    expect(await errors,
+        allOf(contains('hook started'), contains('still running after 5 s')));
+    expect(await output, isNot(contains('hook started')));
+  }, timeout: const Timeout(Duration(minutes: 6)));
+
+  test('a usage error under --pipes leaves stdout to the protocol', () async {
+    final directory =
+        Directory.systemTemp.createTempSync('tina-headless-pipes-usage-');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    var root = Directory.current;
+    while (!File('${root.path}/bin/tina.dart').existsSync()) {
+      if (root.parent.path == root.path) {
+        throw StateError('Cannot locate the CLI application');
+      }
+      root = root.parent;
+    }
+    final child = await Process.start(Platform.resolvedExecutable, [
+      'run',
+      'bin/tina.dart',
+      '--cwd',
+      directory.path,
+      '--pipes',
+      '--backend',
+      'nope',
+    ], workingDirectory: root.path);
+    addTearDown(() => child.kill(ProcessSignal.sigkill));
+    final output = child.stdout.transform(utf8.decoder).join();
+    final errors = child.stderr.transform(utf8.decoder).join();
+    expect(
+      await child.exitCode.timeout(const Duration(minutes: 5)),
+      64,
+      reason: await errors,
+    );
+    // stdout under --pipes is one JSON object per line for the launcher;
+    // the one-line reason would not parse, so it stays on stderr only.
+    expect(await output, isEmpty);
+    expect(
+      await errors,
+      contains('tina: --backend must be auto, ansi, notcurses (see --help)'),
+    );
+  }, timeout: const Timeout(Duration(minutes: 6)));
 }

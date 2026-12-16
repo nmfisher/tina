@@ -135,6 +135,11 @@ final class ToolsPlugin extends AgentPlugin
       plan: osPlan,
       enabled: osSandbox,
       unavailableBehaviour: osUnavailable,
+      // The one-time pass-through notice goes where the user reads the
+      // tools' other notes — the mode policy's transcript line. (The
+      // runner also puts it in the first command's stderr, for the model;
+      // the prompt carries only a standing clause, see describeEnvironment.)
+      onWarn: (message) => this.modePolicy.terminal?.writeln(message),
     );
     sandbox.readablePath = (target) =>
         osPlan.canRead(target) ||

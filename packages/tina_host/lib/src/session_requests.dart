@@ -142,7 +142,8 @@ final class _RequestRecord {
         result: truncated
             ? SessionResult(
                 stopReason: result.stopReason,
-                detail: result.detail.substring(0, detailLimit))
+                detail: result.detail.substring(0, detailLimit),
+                reason: result.reason)
             : result,
         resultTruncated: truncated);
     owner.byInput.remove(snapshot.inputId);

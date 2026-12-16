@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:test/test.dart';
 import 'package:tina/tina.dart';
@@ -62,11 +63,21 @@ enabled = ["acme/report"]
               return CliSessionCommand(
                 option: option,
                 operation: 'report',
-                prepare: (_) async {
-                  if (value == 'invalid')
+                prepare: (readStdin, {readFile}) async {
+                  // `@FILE` sources are the CLI's to read: the command asks.
+                  var text = value;
+                  if (text.startsWith('@')) {
+                    text = await readFile!(text.substring(1));
+                  }
+                  // Too large for the request record to admit: the run is
+                  // submitted and refused by the host's own bound, which is
+                  // the throw the CLI's failure path must still record.
+                  if (text == 'too-big') text = 'x' * 1100000;
+                  if (text == 'invalid') {
                     throw const FormatException('bad report');
-                  events.add('prepare:$value');
-                  return {'value': value};
+                  }
+                  events.add('prepare:$text');
+                  return {'value': text};
                 },
               );
             },
@@ -98,6 +109,54 @@ enabled = ["acme/report"]
       expect(closes, 1);
       expect(File('${dir.path}/.tina/sessions.db').existsSync(), false);
 
+      // `@FILE`: read by the CLI before the session, checked by the command;
+      // an unreadable file is a usage error and builds nothing.
+      File('${dir.path}/report.txt').writeAsStringSync('from-file');
+      expect(
+        await runCli(
+          [...args, '--report=@${dir.path}/report.txt'],
+          registerPlugins: register,
+          locateTerminalDevice: () =>
+              throw StateError('headless has no terminal'),
+        ),
+        0,
+      );
+      expect(events.sublist(2), ['prepare:from-file', 'run:from-file']);
+      expect(
+        await runCli(
+          [...args, '--report=@${dir.path}/missing.txt'],
+          registerPlugins: register,
+        ),
+        64,
+      );
+      expect(events.last, 'run:from-file');
+      expect(builds, 2);
+
+      // A run that dies after it was submitted still leaves its end on disk
+      // and still tells the hook: the host refuses the oversized argument
+      // with a throw, after the previous status was cleared. The caller
+      // sees the throw exactly as before (66); the status names it.
+      final status = File('${dir.path}/.tina/sessions.db.status');
+      final hook = File('${dir.path}/on-exit.txt');
+      expect(
+        await runCli(
+          [
+            ...args,
+            '--report=too-big',
+            '--on-exit',
+            'printf "%s %s" "\$TINA_EXIT_CODE" "\$TINA_REASON" > "${hook.path}"',
+          ],
+          registerPlugins: register,
+        ),
+        66,
+      );
+      final recorded = jsonDecode(status.readAsStringSync()) as Map;
+      expect(recorded['exit_code'], 66);
+      expect(recorded['state'], 'failed');
+      expect(recorded['reason'], 'internal-error');
+      expect(recorded['detail'], contains('Request input exceeds'));
+      expect(hook.readAsStringSync(), '66 internal-error');
+
       config.writeAsStringSync(
         config.readAsStringSync().replaceFirst('["acme/report"]', '[]'),
       );
@@ -105,9 +164,10 @@ enabled = ["acme/report"]
         await runCli([...args, '--report=summary'], registerPlugins: register),
         78,
       );
-      expect(builds, 1);
-      expect(closes, 1);
-      expect(events.where((e) => e.startsWith('run:')), ['run:summary']);
+      expect(builds, 3);
+      expect(closes, 3);
+      expect(events.where((e) => e.startsWith('run:')),
+          ['run:summary', 'run:from-file']);
     },
   );
 }

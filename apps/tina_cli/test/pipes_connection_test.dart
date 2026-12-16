@@ -218,4 +218,18 @@ void main() {
     expect(() => connection.offerInput('x'), throwsUnsupportedError);
     expect(() => connection.offerCommand('/mode'), throwsUnsupportedError);
   });
+
+  test('a failed receipt\'s reason key reaches the client result', () async {
+    final request = connection.submitOperation('tina/goals', 'run',
+        arguments: {'text': 'finish the work'},
+        id: connection.requestWindow.id('goal-op'));
+    final receipt =
+        await request.completed.timeout(const Duration(seconds: 30));
+    expect(receipt.state, SessionRequestState.failed);
+    // Whatever the scripted provider has left is no VERDICT line, so the
+    // judge failed — and the client learns that as the operation's reason,
+    // not as an undifferentiated error.
+    expect(receipt.result!.stopReason, StopReason.error);
+    expect(receipt.result!.reason, 'goal/judge-failed');
+  });
 }

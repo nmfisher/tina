@@ -463,4 +463,59 @@ void main() {
     input.add(utf8.encode('${jsonEncode({'op': 'shutdown'})}\n'));
     expect(await exitCode.timeout(const Duration(seconds: 30)), 0);
   });
+
+  test('a failed operation receipt carries its reason; others carry no key',
+      () async {
+    final (:assembly, :provider, :input, :events, :exitCode) = _piped([
+      scriptedReply('work'),
+      scriptedReply('VERDICT: unclear — nothing was shown'),
+    ]);
+    addTearDown(() async {
+      input.close();
+      await exitCode;
+      await assembly.shutdown();
+    });
+
+    await waitForEvent(events, 'ready', (e) => e['type'] == 'ready');
+
+    input.add(utf8.encode('${jsonEncode({
+      'op': 'operation',
+      'plugin': 'tina/mode',
+      'operation': 'set',
+      'arguments': {'mode': 'auto', 'expected_mode': 'approve'},
+      'id': 'mode-1',
+    })}\n'));
+    final completed = await waitForEvent(
+      events,
+      'mode-1 completed',
+      (e) =>
+          e['type'] == 'receipt' &&
+          e['id'] == 'mode-1' &&
+          e['state'] == 'completed',
+    );
+    expect(completed.containsKey('reason'), isFalse,
+        reason: 'a receipt without a reason is byte-identical to before');
+
+    input.add(utf8.encode('${jsonEncode({
+      'op': 'operation',
+      'plugin': 'tina/goals',
+      'operation': 'run',
+      'arguments': {'text': 'finish the work'},
+      'id': 'goal-1',
+    })}\n'));
+    final failed = await waitForEvent(
+      events,
+      'goal-1 failed',
+      (e) =>
+          e['type'] == 'receipt' &&
+          e['id'] == 'goal-1' &&
+          e['state'] == 'failed',
+    );
+    expect(failed['stopReason'], 'error');
+    expect(failed['reason'], 'goal/not-achieved');
+    expect(failed['detail'], contains('nothing was shown'));
+
+    input.add(utf8.encode('${jsonEncode({'op': 'shutdown'})}\n'));
+    expect(await exitCode.timeout(const Duration(seconds: 30)), 0);
+  });
 }

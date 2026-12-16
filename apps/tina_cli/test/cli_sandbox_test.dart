@@ -72,6 +72,8 @@ enabled = ["tina/goals"]
         request.response.write('data: [DONE]\n\n');
         await request.response.close();
       });
+      // The judge could not verify the goal after the denial: a genuine
+      // verdict, 70 — not the bare 1 that once also meant "judge failed".
       expect(
         await runCli([
           '--config',
@@ -82,7 +84,7 @@ enabled = ["tina/goals"]
           '--goal',
           'try command',
         ]),
-        1,
+        70,
       );
       final messages = requests.first['messages'] as List;
       final system =
