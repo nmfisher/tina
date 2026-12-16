@@ -347,12 +347,21 @@ for the file instead of polling the process. `--on-exit COMMAND` runs
 `COMMAND` through `/bin/sh` at the same moment with `TINA_EXIT_CODE`,
 `TINA_SESSION`, `TINA_REASON` and `TINA_STATUS` (the status file's path) in its
 environment; tina waits at most 5 s for it and sends its output to stderr as it
-arrives. A hook still running then is left to finish on its own and does not
-delay the exit: the process exits explicitly rather than waiting for the event
-loop. The hook runs for every submitted run, including one that dies on an
-error — the status then reads `internal-error` with exit code 66. A usage error
-(64) starts no run: no status is written, no hook runs, and the previous status
-is left as it was.
+arrives, and its last lines are read to the end of the pipe after it exits.
+A hook still running then is left to finish on its own and does not delay the
+exit: the process exits explicitly rather than waiting for the event loop. The
+hook runs for every submitted run, including one that dies on an error — the
+status then reads `internal-error` with exit code 66. A usage error (64) starts
+no run: no status is written, no hook runs, and the previous status is left as
+it was.
+
+That freedom has one condition. Once tina stops reading — at the limit, or at
+its own exit — the hook's stdout and stderr have no reader, and the hook's next
+write raises SIGPIPE, which kills a process by default. "Left to finish on its
+own" holds for a hook that has stopped printing; a hook that keeps running and
+printing past that point should redirect its output and detach:
+`--on-exit 'cmd >/dev/null 2>&1 &'`. What a hook prints before tina stops
+reading is on tina's stderr.
 
 Session notices — how the app tells the user something — are printed to stderr,
 prefixed `tina:`, as they arrive during a headless command run. The one that

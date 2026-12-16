@@ -83,7 +83,9 @@ const onExitOption = CliOption(
   description:
       'Run COMMAND through /bin/sh when a headless command run exits, with '
       'TINA_EXIT_CODE, TINA_SESSION, TINA_REASON and TINA_STATUS in its '
-      'environment. Waited on for at most 5 s; its output goes to stderr. '
+      'environment. Waited on for at most 5 s; its output goes to stderr, and '
+      'a hook still running then must redirect its output and detach '
+      '(cmd >/dev/null 2>&1 &) or its next write kills it. '
       'Requires a session command such as --goal. Runs for every submitted '
       'run, including one that dies on an error; a usage error or a failed '
       'prepare starts no run and runs no hook.',
