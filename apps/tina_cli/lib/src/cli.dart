@@ -22,6 +22,11 @@ import 'tui_remote.dart';
 
 String get cliHelp => applicationCliSchema().help;
 
+/// What a startup or internal failure exits with (the CLI's EX_NOINPUT).
+/// The handler that reports the error and the status a run's failure path
+/// records must agree on it, so they share this constant.
+const int internalExitCode = 66;
+
 /// A session command's `@FILE` source, read whole before the session
 /// exists. Unreadable is a usage error carrying the OS's reason, so the
 /// command that asked never has to touch the process.
@@ -149,7 +154,7 @@ Future<int> runCli(
   }
   if (!Directory(workingDirectory).existsSync()) {
     stderr.writeln('tina: workspace does not exist: $workingDirectory');
-    return 66;
+    return internalExitCode;
   }
   if (pipes) {
     final conflicting = [
@@ -257,7 +262,7 @@ Future<int> runCli(
       );
       if (sessions.isEmpty) {
         stderr.writeln('tina: no main sessions to resume');
-        return 66;
+        return internalExitCode;
       }
       if (continueLatest) {
         sessionId = sessions.first.id;
@@ -278,7 +283,7 @@ Future<int> runCli(
     } catch (e) {
       startup?.close();
       stderr.writeln('tina: $e');
-      return 66;
+      return internalExitCode;
     }
   }
   try {
@@ -499,6 +504,9 @@ Future<int> runCli(
           };
           // Written after the last output line, before the process exits:
           // a harness that sees the file has the whole run behind it.
+          // Marked finished BEFORE the call: were finishRun itself to
+          // throw, the catch below must not run it a second time.
+          finished = true;
           await finishRun(
             statusPath: statusPath,
             status: RunStatus(
@@ -513,7 +521,6 @@ Future<int> runCli(
             onExit: parsed[onExitOption],
             workingDirectory: workingDirectory,
           );
-          finished = true;
           return code;
         } finally {
           release();
@@ -531,7 +538,7 @@ Future<int> runCli(
             statusPath: statusPath,
             status: RunStatus(
               session: assembly.host.session.id,
-              exitCode: 66,
+              exitCode: internalExitCode,
               state: 'failed',
               stopReason: 'error',
               reason: 'internal-error',
@@ -615,7 +622,7 @@ Future<int> runCli(
   } catch (e) {
     startup?.close();
     stderr.writeln('tina: $e');
-    return 66;
+    return internalExitCode;
   } finally {
     startup?.close();
   }
