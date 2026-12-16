@@ -671,4 +671,41 @@ enabled = ["tina/goals"]
         allOf(contains('hook started'), contains('still running after 5 s')));
     expect(await output, isNot(contains('hook started')));
   }, timeout: const Timeout(Duration(minutes: 6)));
+
+  test('a usage error under --pipes leaves stdout to the protocol', () async {
+    final directory =
+        Directory.systemTemp.createTempSync('tina-headless-pipes-usage-');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    var root = Directory.current;
+    while (!File('${root.path}/bin/tina.dart').existsSync()) {
+      if (root.parent.path == root.path) {
+        throw StateError('Cannot locate the CLI application');
+      }
+      root = root.parent;
+    }
+    final child = await Process.start(Platform.resolvedExecutable, [
+      'run',
+      'bin/tina.dart',
+      '--cwd',
+      directory.path,
+      '--pipes',
+      '--backend',
+      'nope',
+    ], workingDirectory: root.path);
+    addTearDown(() => child.kill(ProcessSignal.sigkill));
+    final output = child.stdout.transform(utf8.decoder).join();
+    final errors = child.stderr.transform(utf8.decoder).join();
+    expect(
+      await child.exitCode.timeout(const Duration(minutes: 5)),
+      64,
+      reason: await errors,
+    );
+    // stdout under --pipes is one JSON object per line for the launcher;
+    // the one-line reason would not parse, so it stays on stderr only.
+    expect(await output, isEmpty);
+    expect(
+      await errors,
+      contains('tina: --backend must be auto, ansi, notcurses (see --help)'),
+    );
+  }, timeout: const Timeout(Duration(minutes: 6)));
 }

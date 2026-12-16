@@ -99,7 +99,10 @@ Future<int> runCli(
     // the stream a harness is more likely to keep.
     final line = 'tina: ${e.message} (see --help)';
     stderr.writeln(line);
-    if (pipesOption.spellings.any(args.contains) ||
+    // --pipes stdout is the JSON protocol, one object per line that the
+    // launcher parses: a usage error there stays on stderr. A plain
+    // headless run's stdout is where a harness reads, so it gets a copy.
+    if (!pipesOption.spellings.any(args.contains) &&
         schema.headlessInvocation(args)) {
       stdout.writeln(line);
     }
