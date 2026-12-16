@@ -49,6 +49,18 @@ What differs is what a crash can lose:
   not, so a resumed agent may repeat them. Under FULL only an unfinished
   turn could be lost this way.
 
+**One cross-store case, where the damage does not look like a mid-turn
+crash.** The channel store keeps FULL, and `ChannelWatcher.acknowledge()`
+saves pending → recent there after a turn completes. After a power loss
+that acknowledgement can survive while the session log lost the very turn
+that received the messages: on resume they appear only under "Recent
+channel messages" (trimmed to the message budget), never again as "New
+messages addressed to you". Nothing is corrupt, but the record of the turn
+is gone while its consequence in another store is kept. The remedy,
+recorded as a follow-up and not done here: a `PRAGMA wal_checkpoint` on
+the session log before `acknowledge()` saves, so the log is at least as
+durable as the acknowledgement.
+
 Why: FULL costs an fsync per appended batch, the dominant per-entry write
 cost of the session store — measured on a development container at ~9 ms per
 small commit against ~0.1 ms for NORMAL (Python's `sqlite3`, same pragmas;
