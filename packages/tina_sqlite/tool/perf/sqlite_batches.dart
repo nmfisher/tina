@@ -1,4 +1,6 @@
-/// FULL-durability transaction benchmark and disposable crash-test writer.
+/// Transaction benchmark and disposable crash-test writer, at the
+/// durability level tina's stores use: FULL (the default) or, with the
+/// optional fourth argument `normal`, NORMAL — the session store's level.
 library;
 
 import 'dart:convert';
@@ -8,10 +10,12 @@ import 'package:tina_sqlite/tina_sqlite.dart';
 
 void main(List<String> args) {
   final mode = args[0];
+  final normal = args.length > 3 && args[3] == 'normal';
   final db = openTinaDatabase(
     args[1],
     schemaVersion: 1,
     migrate: createEntryLogTable,
+    synchronous: normal ? TinaSynchronous.normal : TinaSynchronous.full,
   );
   final log = TinaEntryLog.attach(db);
   if (mode == 'before' || mode == 'after') {

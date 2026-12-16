@@ -1,7 +1,9 @@
 # Session persistence and startup
 
-Session persistence uses WAL with `synchronous=FULL` explicitly set on every
-connection. File-backed stores refuse to open if SQLite does not enter WAL
+Session persistence uses WAL. The session store's own connection sets
+`synchronous=NORMAL` (since 2026-12-15, "Durability level" below); every other
+tina store keeps `synchronous=FULL`, the library default, set explicitly on
+every connection. File-backed stores refuse to open if SQLite does not enter WAL
 mode. In-memory test stores use SQLite's `memory` journal mode.
 
 An append returns after its transaction commits. A failed transaction rolls
@@ -11,6 +13,47 @@ cannot skip the missing entries and continue as if they were saved.
 
 The database schema, entry JSON and session-local sequence numbers are
 unchanged. Existing stores need no migration.
+
+## Durability level
+
+`openTinaDatabase` takes a `synchronous` level ([`TinaSynchronous`] in
+`packages/tina_sqlite/lib/src/database.dart`), FULL by default, set on every
+connection (it is not a persistent file setting). The matrix:
+
+| Store | Connection | Level | Why |
+| --- | --- | --- | --- |
+| Session/persistence (`SessionStore.open`) | `log_registry` | **NORMAL** | Append-only log; a lost tail is one replayed turn (below) |
+| Channel store (`sqlite_channel_store.dart`) | messages, deliveries | FULL (default) | a checkpoint or a delivered message is something the user was told happened |
+| Memory store (`sqlite_memory_store.dart`) | | FULL (default) | same |
+| Command approvals, path grants, classification | files, not SQLite | — | atomic temp + fsync + rename |
+
+The contract under WAL, both levels: the database is consistent after any
+crash — a reader sees committed transactions whole, never a half-written one.
+What differs is what a crash can lose:
+
+- **FULL** — a successful write has synced its WAL: what the process saw as
+  committed is on the disk. A power loss moments later loses nothing.
+- **NORMAL** — a successful write is committed as the OS has it. Any
+  **process** crash (`kill -9` included) loses nothing: the pages are the
+  OS's, not the process's. A **power loss** or OS crash may lose the
+  transactions committed since the last WAL sync. For this insert-only log
+  that is a suffix of whole entries, never a hole: `checkGaps` passes, the
+  earlier entries stay readable, and a resume replays the unfinished turn
+  from its recorded input — the shape a mid-turn crash already leaves. The
+  difference from FULL is the width of the window (entries committed since
+  the last sync — seconds, not microseconds), not the shape of the damage.
+
+Why: FULL costs an fsync per appended batch, the dominant per-entry write
+cost of the session store — measured on a development container at ~9 ms per
+small commit against ~0.1 ms for NORMAL (Python's `sqlite3`, same pragmas;
+`tina_sqlite/tool/perf/sqlite_batches.dart bench` prints both). Tests:
+`packages/tina_sqlite/test/database_test.dart` pins the default and the
+override per connection (memory included; the level is the connection's, not
+the file's); `packages/plugins/tina_persistence/test/store_durability_test.dart`
+pins the session store's connection at NORMAL, another opener of the same
+file at FULL, and append + close + reopen reading every entry back in order
+with no gaps. The recovery harness (`tool/sqlite_recovery_test.py`) kills a
+writer around COMMIT at both levels and verifies atomic recovery.
 
 ## Ownership
 
@@ -97,11 +140,13 @@ warm; this is not a cold-disk benchmark. Run comparisons without other builds
 or writers competing for the same storage.
 
 Recovery checks compile a disposable writer once, kill its process group
-before COMMIT and after the append acknowledgement, then verify atomic recovery
+before COMMIT and after the append acknowledgement — at FULL (every store's
+default) and at NORMAL (the session store's) — then verify atomic recovery
 and `integrity_check`. Two concurrent writer processes also verify attribution
 and sequence order. These tests cover process crashes, not an OS crash or power
-loss. FULL retains SQLite's sync contract and its dependence on the filesystem
-and hardware; this change does not enable macOS `fullfsync`.
+loss, which is the one case where NORMAL differs from FULL (above). FULL
+retains SQLite's sync contract and its dependence on the filesystem and
+hardware; nothing here enables macOS `fullfsync`.
 
 The implementation remains synchronous. An isolate would require ordered,
 awaitable acknowledgements and explicit failure/drain handling within the
@@ -135,7 +180,9 @@ do not isolate fsync time.
 The focused transaction probe alternated 100 samples of each mode on one FULL
 WAL connection. Four individual commits took 19.28 ms median; the equivalent
 two commits took 8.68 ms. Worst samples still varied substantially (52.35 and
-61.01 ms). No durability setting was relaxed to obtain these results.
+61.01 ms). No durability setting was relaxed to obtain these results — they
+predate the session store's NORMAL level and are FULL's numbers; the batching
+they measured is unchanged by it.
 
 Validation: 421 tests across the supported engine, storage, provider and related
 plugin suites passed, as did architecture checks, the crash/concurrent-writer
