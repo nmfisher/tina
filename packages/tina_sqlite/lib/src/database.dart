@@ -32,9 +32,13 @@ import 'package:sqlite3/sqlite3.dart';
 ///
 /// * [full] — a successful write acknowledges the FULL commit, including
 ///   its WAL sync: what the process saw as committed is on the disk, and a
-///   power loss moments later loses nothing. Costs an fsync per commit
-///   (on a development container, ~9 ms per small commit against ~0.1 ms
-///   for NORMAL — the session store commits once per appended batch).
+///   power loss moments later loses nothing. Costs an fsync per commit —
+///   the price, and the protection, are the disk's and the OS's: ~9 ms per
+///   small commit against ~0.1 ms for NORMAL on a Linux container or a
+///   slow external drive, 0.05 ms on a Mac's internal APFS volume, where
+///   `fsync` never flushed the drive cache anyway (the session store
+///   commits once per appended batch; docs/persistence-durability.md has
+///   the measurements).
 /// * [normal] — a successful write acknowledges the commit as the OS has
 ///   it. Any **process** crash (`kill -9` included) loses nothing: the
 ///   pages are the OS's, not the process's. A **power loss** or OS crash

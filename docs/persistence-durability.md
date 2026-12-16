@@ -62,9 +62,18 @@ the session log before `acknowledge()` saves, so the log is at least as
 durable as the acknowledgement.
 
 Why: FULL costs an fsync per appended batch, the dominant per-entry write
-cost of the session store — measured on a development container at ~9 ms per
-small commit against ~0.1 ms for NORMAL (Python's `sqlite3`, same pragmas;
-`tina_sqlite/tool/perf/sqlite_batches.dart bench` prints both). Tests:
+cost of the session store — but both the cost and the protection it buys are
+properties of the disk and the OS, not of SQLite. Per small commit, FULL
+measured ~9 ms against ~0.1 ms for NORMAL on a Linux development container
+(Python's `sqlite3`, same pragmas; `tina_sqlite/tool/perf/sqlite_batches.dart
+bench` measures one level per run, chosen by its fourth argument). On a Mac's
+internal APFS volume FULL cost 0.054 ms: macOS honours `fsync` without
+`F_FULLFSYNC`, which SQLite does not request, so the drive cache was never
+flushed — FULL was already weak against power loss there, and nearly free. On
+an external T7, FULL cost 8.16 ms against NORMAL's 0.008 ms. The ~9 ms figure
+is Linux-container and slow-external reality, not a constant: weigh NORMAL
+against FULL on the target hardware, and check what its `fsync` actually
+guarantees. Tests:
 `packages/tina_sqlite/test/database_test.dart` pins the default and the
 override per connection (memory included; the level is the connection's, not
 the file's); `packages/plugins/tina_persistence/test/store_durability_test.dart`
