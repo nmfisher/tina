@@ -351,4 +351,24 @@ void main() {
     expect(goalExitCodes[done.result!.reason], 70);
     expect(goals.goal!.verdict, GoalVerdict.inProgress);
   });
+
+  test('a turn that starts no judge is the run\'s cancellation, never a stale '
+      'judgment', () async {
+    // Run 1 ends with a judge that failed; its judgment stays in the field.
+    final stale = await runScripted('stale', verdict: 'not a verdict');
+    expect(stale.result!.reason, 'goal/judge-failed');
+    // Run 2: the goal is cleared while the turn is in flight, so the
+    // completed turn starts no judge. The previous run's failed judgment
+    // must not be read as this turn's (review N1).
+    final request = run('cleared-mid-turn');
+    await _until(() => provider.calls.length == 3);
+    host.session.loop
+        .stateWriter('tina/goals')(const GoalChangedEntry(text: ''));
+    provider.answer('work for nothing');
+    final done = await request.completed.timeout(const Duration(seconds: 3));
+    expect(done.state, SessionRequestState.cancelled);
+    expect(done.result!.stopReason, StopReason.cancelled);
+    expect(done.result!.reason, isNull);
+    expect(provider.calls, hasLength(3), reason: 'no judge was called');
+  });
 }

@@ -409,6 +409,10 @@ final class GoalsPlugin extends AgentPlugin {
               !cancel.cancelled &&
               (maxTurns == null || turn < maxTurns);
           turn++) {
+        // No judge is in flight until this turn completes and the log
+        // says so; a judgment left over from an earlier turn or run must
+        // not be read as this turn's.
+        _pendingJudgment = null;
         final outcome = await send(turn == 0
             ? text
             : 'Continue working toward the current goal. Last assessment: ${goal?.evidence ?? "not yet achieved"}');
