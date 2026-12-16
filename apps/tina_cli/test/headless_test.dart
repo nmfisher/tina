@@ -274,6 +274,15 @@ enabled = ["tina/persistence", "tina/session-controls", "tina/goals"]
         await runCli([...args, '--goal', '@${directory.path}/missing.txt']),
         64,
       );
+      // A goal that starts with @ is written with the @ doubled (review S2).
+      expect(
+        await runCli([...args, '--goal', "@@alice's PR: fix the flaky test"]),
+        0,
+      );
+      expect(
+        (requests.last['messages'] as List).last['content'],
+        "@alice's PR: fix the flaky test",
+      );
 
       // Validate stdin after reading it, before opening a session or contacting
       // the provider. The literal '-' must never become the objective.

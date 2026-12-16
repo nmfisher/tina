@@ -322,8 +322,12 @@ before compaction or `/clear`. Each panel keeps its own history and draft.
 `--model provider/model` selects a model at startup; `--models [provider]` lists
 models. `--goal "objective"` runs headlessly until the goals plugin judges it
 achieved; `--goal -` reads the objective from stdin and `--goal @FILE` from a
-file (a harness need not hold a pipe open). The goal is also the first
-instruction. These can use `--continue` or `--resume ID`. The exit code names
+file (a harness need not hold a pipe open; a relative `@FILE` resolves against
+the process's working directory, not `--cwd`). A goal that itself starts with
+`@` is written with the `@` doubled: `--goal "@@alice's PR: fix the flaky
+test"` runs the goal `@alice's PR: fix the flaky test`. The goal is also the
+first instruction. These can use `--continue` or `--resume ID`. The exit code
+names
 how the run ended: 0 achieved, 70 not verified or turn bound reached, 75 nothing
 judged (judge or provider unavailable; retry), 69 a turn failed, 65 invalid
 input at the operation boundary, 130 cancelled; a usage error is 64.
