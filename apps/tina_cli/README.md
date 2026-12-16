@@ -335,6 +335,15 @@ after trimming whitespace, wherever they are read from. A goal that fails that
 check is reported as one line on stderr — and on stdout for a headless run —
 with a pointer to `--help` rather than the whole help text.
 
+A headless command run also writes its end to `<store>.status` (by default
+`<cwd>/.tina/sessions.db.status`), atomically, as it exits: `session`,
+`exit_code`, `state`, `stop_reason`, `reason`, `detail`, `turns` and `at`. The
+next run removes the previous status before it starts, so a harness can wait
+for the file instead of polling the process. `--on-exit COMMAND` runs
+`COMMAND` through `/bin/sh` at the same moment with `TINA_EXIT_CODE`,
+`TINA_SESSION`, `TINA_REASON` and `TINA_STATUS` (the status file's path) in its
+environment; tina waits at most 5 s for it and sends its output to stderr.
+
 Each turn's final reply goes to stdout and failures go to stderr. Achieved goals
 return zero; incomplete goals and provider failures return nonzero. Ctrl-C
 cancels the run. Headless approval requests are denied rather than waiting for

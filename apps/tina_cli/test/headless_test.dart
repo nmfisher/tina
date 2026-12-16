@@ -5,6 +5,7 @@ import 'package:test/test.dart';
 import 'package:tina/tina.dart';
 import 'package:tina/session.dart';
 import 'package:tina/tui.dart';
+import 'package:tina/src/run_status.dart';
 import 'package:tina_persistence/tina_persistence.dart';
 import 'package:tina_goals/tina_goals.dart';
 
@@ -366,6 +367,11 @@ enabled = ["tina/goals"]
         await request.response.close();
       });
       final args = ['--config', config.path, '--cwd', directory.path];
+      // The run's end is on disk, not only in the exit code: <store>.status.
+      final status = File(runStatusPath(
+          storePath: null, workingDirectory: directory.path));
+      Map<String, Object?> readStatus() =>
+          jsonDecode(status.readAsStringSync()) as Map<String, Object?>;
       expect(
         await runCli([
           ...args,
@@ -378,9 +384,18 @@ enabled = ["tina/goals"]
       );
       expect(turns, 2);
       expect(judgments, 2);
+      expect(readStatus()['exit_code'], 0);
+      expect(readStatus()['state'], 'completed');
+      expect(readStatus()['stop_reason'], 'complete');
+      expect(readStatus()['reason'], isNull);
+      expect(readStatus()['detail'], '');
+      expect(readStatus()['turns'], 2);
+      expect(readStatus()['session'], isNotEmpty);
       turns = 0;
       judgments = 0;
-      // Bound reached while the judge still reported progress: 70.
+      // Bound reached while the judge still reported progress: 70. The
+      // hook sees the same end in its environment.
+      final hook = File('${directory.path}/on-exit.txt');
       expect(
         await runCli([
           ...args,
@@ -388,11 +403,23 @@ enabled = ["tina/goals"]
           'Finish the work',
           '--max-goal-turns',
           '1',
+          '--on-exit',
+          'printf "%s %s %s" "\$TINA_EXIT_CODE" "\$TINA_REASON" "\$TINA_SESSION" > "${hook.path}"',
         ]),
         70,
       );
       expect(turns, 1);
       expect(judgments, 1);
+      expect(readStatus()['exit_code'], 70);
+      expect(readStatus()['state'], 'failed');
+      expect(readStatus()['stop_reason'], 'error');
+      expect(readStatus()['reason'], 'goal/max-turns');
+      expect(readStatus()['detail'], contains('turn bound (1)'));
+      expect(readStatus()['turns'], 1);
+      expect(
+        hook.readAsStringSync(),
+        '70 goal/max-turns ${readStatus()['session']}',
+      );
       invalidJudge = true;
       turns = 0;
       judgments = 0;
@@ -400,11 +427,16 @@ enabled = ["tina/goals"]
       expect(await runCli([...args, '--goal', 'Finish the work']), 75);
       expect(turns, 1);
       expect(judgments, 1);
+      expect(readStatus()['exit_code'], 75);
+      expect(readStatus()['reason'], 'goal/judge-failed');
+      // A usage error starts no run: the previous status stays as it was.
       expect(
         await runCli([...args, '--goal', 'Work', '--max-goal-turns', '0']),
         64,
       );
       expect(await runCli([...args, '--max-goal-turns', '2']), 64);
+      expect(await runCli([...args, '--on-exit', 'true']), 64);
+      expect(readStatus()['exit_code'], 75);
       config.writeAsStringSync(
         config.readAsStringSync().replaceFirst(
           'enabled = ["tina/goals"]',

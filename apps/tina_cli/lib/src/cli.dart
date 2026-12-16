@@ -16,6 +16,7 @@ import 'package:tina_tui/tina_tui.dart';
 import 'package:tina/tui.dart';
 import 'shell_completion.dart';
 import 'restart.dart';
+import 'run_status.dart';
 import 'session_selection.dart';
 import 'tui_remote.dart';
 
@@ -88,6 +89,10 @@ Future<int> runCli(
     }
     schema.validate(parsed);
     selected = schema.sessionCommand(parsed);
+    if (parsed.contains(onExitOption) && selected == null) {
+      throw const FormatException(
+          '--on-exit requires a session command such as --goal');
+    }
   } on FormatException catch (e) {
     // One line, not the whole help: the reason a harness acts on and a
     // pointer for a human. A headless invocation gets it on stdout too,
@@ -424,6 +429,11 @@ Future<int> runCli(
     }
 
     if (command != null) {
+      // The run's end goes to <store>.status and to --on-exit; a previous
+      // run's status must never be read as this one's.
+      final statusPath = runStatusPath(
+          storePath: storePath, workingDirectory: workingDirectory);
+      clearRunStatus(statusPath);
       final connection = assembly.host.connect();
       try {
         final id = connection.requestWindow.id('cli');
@@ -456,7 +466,7 @@ Future<int> runCli(
           drainOutput();
           final notice = result.result?.notice;
           if (notice != null) stderr.writeln('tina: $notice');
-          return switch (result.state) {
+          final code = switch (result.state) {
             SessionRequestState.completed => 0,
             SessionRequestState.cancelled => 130,
             // The session refused the operation (plugin off, session busy).
@@ -465,6 +475,23 @@ Future<int> runCli(
             // sysexits where one fits); unnamed failures stay 1.
             _ => selected.command.exitCodes[result.result?.reason] ?? 1,
           };
+          // Written after the last output line, before the process exits:
+          // a harness that sees the file has the whole run behind it.
+          await finishRun(
+            statusPath: statusPath,
+            status: RunStatus(
+              session: assembly.host.session.id,
+              exitCode: code,
+              state: result.state.name,
+              stopReason: result.result?.stopReason?.name,
+              reason: result.result?.reason,
+              detail: result.result?.detail ?? '',
+              turns: turnsIn(assembly.host.session.loop.log),
+            ),
+            onExit: parsed[onExitOption],
+            workingDirectory: workingDirectory,
+          );
+          return code;
         } finally {
           release();
           await interruption.cancel();

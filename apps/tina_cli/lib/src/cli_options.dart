@@ -78,6 +78,15 @@ const dryRunOption = CliOption(
   description: 'Preview --import-sessions without writing.',
   value: CliValue.none,
 );
+const onExitOption = CliOption(
+  'on-exit',
+  description:
+      'Run COMMAND through /bin/sh when a headless command run exits, with '
+      'TINA_EXIT_CODE, TINA_SESSION, TINA_REASON and TINA_STATUS in its '
+      'environment. Waited on for at most 5 s; its output goes to stderr. '
+      'Requires a session command such as --goal.',
+  valueName: 'COMMAND',
+);
 const yoloOption = CliOption(
   'yolo',
   description:
@@ -136,6 +145,7 @@ CliSchema applicationCliSchema({
       backendOption,
       importSessionsOption,
       dryRunOption,
+      onExitOption,
       yoloOption,
       pipesOption,
       engineOption,
