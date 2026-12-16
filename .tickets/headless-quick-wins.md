@@ -232,3 +232,37 @@ rotating status history; the image-side half of 9 and 10 (a real init and
 `bubblewrap` in the harness image — no code). The remote TUI decodes
 `SessionResult.reason` through the pipes codec but shows nothing for it
 yet.
+
+## Review round — PR #122 (Nick): two must-fix, two should-fix, five nits
+
+One commit per finding, on top of the per-item commits; nothing pushed.
+Verify-first: M1 and M2 were confirmed from the code before the edit and
+M1 by a negative control; S1 and S2 were re-derived from the code before
+editing (both as described).
+
+| Finding | Commit | Fix | Test |
+| --- | --- | --- | --- |
+| **M1** `--on-exit` held the process open | `d3c936d9` | `runOnExitHook` starts the hook with pipes and streams its stdout/stderr bytes to stderr while it waits; at the limit it cancels the subscriptions and returns. The tracked child's exit port still holds the VM, so `bin/tina.dart` now flushes the stdio sinks and calls `exit(code)` instead of setting `exitCode` and letting the loop drain. | The review's bar: a real CLI process with `--on-exit 'printf …; sleep 8'`; exit measured from the status file's mtime (written the moment the hook starts) must be under 6 s (limit 5 s + 1 s); the hook's early output on stderr, none on stdout. Negative control with only `bin/tina.dart` reverted: 8 154 ms. |
+| **M2** usage line on `--pipes` stdout | `1fd6b8fc` | The stdout copy of a usage error goes only to a session-command invocation, never when `--pipes` is among the words (stdout is the JSON protocol); stderr always has it. | Real process `--pipes --backend nope`: exit 64, stdout empty, the line on stderr. |
+| **S1** status and hook skipped the failure paths | `5e3829b3` | The command block catches around the run: an exception writes the status with exit 66 (what the outer handler returns), `reason: internal-error`, the error as a bounded `detail`, runs the hook, then rethrows unchanged. | `plugin_cli_test`: a fake command's argument too large for the host to admit — `submitOperation` throws after submission — exits 66 with a status reading `66 / failed / internal-error` and a hook capture of `66 internal-error`. |
+| **S2** `@…` captured goals starting with `@` | `245da75e` | `goalSource`: `-` stdin, `@@…` a literal leading `@` (exactly one removed), `@FILE` a file, else text; the parse-time check applies the text rule to the doubled form; `prepare` re-validates every source. Help and README state the rule and that a relative `@FILE` resolves against the process CWD, not `--cwd`. | New `tina_goals/test/cli_test.dart` (the four sources, the single-`@` removal, the parse-time rule); `headless_test` runs `--goal "@@alice's PR: fix the flaky test"` and sees the unescaped text as the first message. |
+| **N1** stale `_pendingJudgment` | `a572b631` | `_pendingJudgment = null` before each `send`, so a turn that completes without starting a judge awaits nothing stale. | `operations_test`: run 1 ends in a failed judge; in run 2 the goal is cleared mid-turn, no judge is called, the run ends `cancelled` with no reason. Negative control without the reset: `failed`. |
+| **N2–N4** | `8fe69ece` | N2: `writeRunStatus` says why a fixed `<path>.tmp` is safe (the store's lock rules out a second run on one store). N3: `GoalRunResult.turns` and `RunStatus.turns` each name the other and why they differ. N4: `headlessInvocation` documents the long-spelling rule. | — |
+
+**Decisions in the round.**
+- M1: an explicit `exit(code)` in `bin/tina.dart` for every run, not a
+  conditional exit inside `cli.dart` when a hook lingers. `runCli` is also
+  called in process by the test suites, and a conditional `exit` there
+  would kill the runner; the main-level exit is the standard CLI shape,
+  and nothing after `runCli` returns relies on the loop draining (the
+  remote engine's stop is awaited inside session shutdown). Output is
+  flushed first — `exit()` does not wait for the sinks.
+- S1: exit-64 paths (a usage error, a failed `prepare`) start no run, so
+  they write no status — the previous one is left — and run no hook; the
+  64 is the signal. Stated in `--on-exit`'s help and the README.
+
+**Verification after the round.** `headless_test` 7/7 (whole file, two
+new real-process cases); `run_status_test` 8/8; `plugin_cli_test` with the
+failure-path case; `cli_schema_test` unchanged; `tina_goals` 26/26
+(`cli_test` new, `operations_test` 15/15); analyze clean in `tina_cli`
+(+ native legs) and `tina_goals`.
