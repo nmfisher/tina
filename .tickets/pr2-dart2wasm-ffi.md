@@ -482,6 +482,54 @@ anything else, the import-set check fails the build, and
 pointers; constant-address writes undetected by the structural checks;
 coordinated placement out of scope.
 
+## Review round 3 (Nick) — request changes: two blocking, four should-fix, nits
+
+**This branch's history was rewritten, as the brief expected.**
+`git rebase --onto origin/main c947e044` dropped #119's ten commits (it
+squash-merged as `3dc95f1d`); the twelve #118 commits were replayed onto
+`7da301aa` (v0.10.32) with new hashes. One conflict, the `ci.yml` comment
+block (`host_fixture` vs `host_rust`), resolved as main's file with this
+PR's fixture move. `.tickets/pr117-followup.md` is out of the PR's diff: it
+arrived with #119's squash and no commit of this branch ever touched it, so
+the rebase makes it main's, where it stays as #119's record (say if you
+want it deleted outright). Nothing pushed; the CI half of the test bar is
+the push's.
+
+| Finding | Commit | What changed | Test |
+| --- | --- | --- | --- |
+| **B1** workflow invalid, fixture never ran | `885572e7` | The `fixture` job's job-level `env` read `${{ env.DART_SDK_VERSION }}` (not allowed there); it now repeats the workflow-level expression. | actionlint 1.7.12, downloaded and checksum-verified: clean on `dart-embedder.yml`, `ci.yml`, `release.yml` — before the fix, exactly the two errors at `dart-embedder.yml:219-220`. The run on CI is the push's. |
+| **B2** rebase onto main | (the rebase) | Above. | — |
+| **S1** publish replaces `dart-embedder-3.14.0` | `d1157327` | A recipe tag. `build_dart_embedder.sh --tag` (default the SDK tag; refuses another SDK); `dart-embedder.yml` has a `release_tag` input (default `3.14.0-ffi1`) and a `BUNDLE_TAG` env for every *name*, `DART_SDK_VERSION` staying what setup-dart installs; `release.yml` pins `DART_EMBEDDER_TAG: 3.14.0-ffi1`; dry-run script default and the two READMEs. | The script's refusal path (`--tag 3.14.1`, `--tag ffi1` → exit 2 naming the SDK); actionlint clean. |
+| **S2** half-written pragma pair crashes | `e40307a5` | `getWasmImportPragma` requires both pragmas for the pair: an `ArgumentError` naming the one present, the one missing, the procedure and its file. | `host/testdata/c_fixture/dart/tool/pragma_pair_test.sh` (new, in the fixture job): only `wasm:import-module` → named; only `wasm:import-name` → named; both → compiles. Against the pre-fix bundle snapshot the same script fails ("only_module.dart compiled"). |
+| **S3** allocator checks are asserts | `e40307a5` | Both are `StateError`s with the cause, like `_convertBuiltinFieldValue`. | Cannot be unit-tested in product semantics; the checks are hard errors in every build, product snapshot included. |
+| **S4** PR description | [comment](https://github.com/nmfisher/tina/pull/118#issuecomment-7773281150) | Posted as a comment (the brief allowed a comment or a body edit): the five patch files, the allocator change, the memory provider and `check_address_space`, the fixture move, the recipe tag, the history. | — |
+| **Nits** | `7ca198be` | `check_link` names what the merge cannot carry: a memory under another name, a function named `memory`, a global/table export. `check_address_space`'s early return says why it cannot fire for a dart2wasm program. Upstreaming note in the toolchain README. | Three cases in `componentize_test.rs`; 34/34. The standalone CLI includes the same `mod.rs`; the 12 packaging cases and the sibling case still pass through it. |
+
+**S1 — the choice.** A distinct tag, not a sha256 pin: a pin cannot name a
+bundle that exists only after the merge's own publish (it would need a
+second PR), and the tag carries the meaning — `3.14.0-ffi1` is "the
+3.14.0 SDK's dart2wasm with the FFI/WasmI32 patch". The unpatched
+`dart-embedder-3.14.0` assets stay as they were, and an older tina release
+rebuilt from its own tag keeps its own pin and gets what it shipped with.
+The suffix is bumped deliberately with the patch (the READMEs say so).
+
+**The patch.** Regenerated from the SDK checkout (tag 3.14.0 + patch + the
+S2/S3 edits): only the `util.dart` and `code_generator.dart` hunks differ
+from the previous patch, and it applies cleanly to the pristine tag files
+(`git apply --check` after reverting them). The product snapshot was
+rebuilt incrementally (`ninja dart2wasm_product.snapshot`, seven steps) and
+the whole fixture job run against it, in the job's order: 12 packaging
+failure cases PASS, pragma pair PASS, sibling case PASS, native `dart test`
+3/3, pass condition — native AOT and Wasm agree on the 8 values, the
+`WasmI32` constructor case included — componentizer 34/34, standalone CLI
+6/6.
+
+**Upstreaming.** No dart-lang/sdk issue covers these fixes; the nearest are
+#53570 (import pragma parsing) and #64255 (shared-memory imports), both
+closed — the toolchain README says **open one** and links both.
+
+**Remainders.** As above, plus: the upstream issue to open.
+
 ## Reproduce
 
 ```sh
@@ -495,6 +543,7 @@ export DART2WASM_SNAPSHOT=<bundle>/dart2wasm/dart2wasm_product.snapshot
 export PLATFORM_DILL=<bundle>/dart2wasm/dart2wasm_standalone_platform.dill
 # the `fixture` job's steps, in order:
 host/testdata/c_fixture/dart/tool/link_failure_cases.sh   # 12 failure cases
+host/testdata/c_fixture/dart/tool/pragma_pair_test.sh     # the half-written import pair
 host/testdata/c_fixture/dart/tool/sibling_order_test.sh
 (cd host/testdata/c_fixture/dart && dart pub get --enforce-lockfile && dart test -r expanded)
 host/testdata/c_fixture/dart/tool/wasm_test.sh            # the pass condition
@@ -530,10 +579,12 @@ silently.
   strict build), `build_wasm.sh` (`--enable-experimental-ffi`,
   `DART2WASM_SNAPSHOT`/`PLATFORM_DILL`, builds the C module first),
   `wasm_test.sh` (both backends compared), `link_failure_cases.sh`
-  (twelve, on the asset-id module name), `sibling_order_test.sh`.
-- `host/tests/componentize_test.rs` (31), `host/crates/tina_componentize/
+  (twelve, on the asset-id module name), `pragma_pair_test.sh` (the
+  half-written import pair, refused by name), `sibling_order_test.sh`.
+- `host/tests/componentize_test.rs` (34), `host/crates/tina_componentize/
   tests/cli.rs` (6) — the link checks, the memory provider, the address
-  space, the CLI's failure behavior over stale artifacts.
+  space, the merge's three refusals, the CLI's failure behavior over
+  stale artifacts.
 - `.github/workflows/dart-embedder.yml` — the `fixture` job (the whole
   pipeline), the trigger paths, `publish` gated on it;
   `.github/workflows/ci.yml` — `host_rust` (the host crate's Rust tests);
