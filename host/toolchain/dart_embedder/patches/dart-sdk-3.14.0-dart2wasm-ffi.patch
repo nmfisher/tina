@@ -1,8 +1,8 @@
 diff --git a/pkg/dart2wasm/lib/code_generator.dart b/pkg/dart2wasm/lib/code_generator.dart
-index 9ae8581d..185e2d34 100644
+index 9ae8581d..1a187d0f 100644
 --- a/pkg/dart2wasm/lib/code_generator.dart
 +++ b/pkg/dart2wasm/lib/code_generator.dart
-@@ -4726,6 +4726,38 @@ class ConstructorAllocatorCodeGenerator extends ConstructorCodeGeneratorBase {
+@@ -4726,6 +4726,53 @@ class ConstructorAllocatorCodeGenerator extends ConstructorCodeGeneratorBase {
        constructorInfo.initializerParameters,
      );
  
@@ -30,9 +30,24 @@ index 9ae8581d..185e2d34 100644
 +      }
 +      // The initializer's outputs are the body arguments followed by the
 +      // class's field values. An unboxed class has no body arguments and
-+      // exactly one field, its value.
-+      assert(bodyCallArgTypes.isEmpty);
-+      assert(fieldTypes.length == 1);
++      // exactly one field, its value. Hard errors, not asserts: the shipped
++      // compiler is the product snapshot, with asserts stripped, so a
++      // future unboxed class of another shape would otherwise compile to
++      // wrong code silently (PR #118 review round 3, S3).
++      if (bodyCallArgTypes.isNotEmpty) {
++        throw StateError(
++          "unsupported unboxed-class constructor: $member's initializer "
++          "yields ${bodyCallArgTypes.length} body argument(s); an unboxed "
++          "class has an empty constructor body",
++        );
++      }
++      if (fieldTypes.length != 1) {
++        throw StateError(
++          "unsupported unboxed-class constructor: ${member.enclosingClass} "
++          "has ${fieldTypes.length} fields; an unboxed class has exactly "
++          "one, its value",
++        );
++      }
 +      _convertBuiltinFieldValue(b, fieldTypes.single.type.unpacked, builtin);
 +      b.end();
 +      return;
@@ -41,7 +56,7 @@ index 9ae8581d..185e2d34 100644
      final bodyCallArgsReversed = <w.Local>[];
      if (bodyCallArgTypes.isEmpty) {
        // Common situation: Initializers don't capture constructor parameters,
-@@ -4798,6 +4830,28 @@ class ConstructorAllocatorCodeGenerator extends ConstructorCodeGeneratorBase {
+@@ -4798,6 +4845,28 @@ class ConstructorAllocatorCodeGenerator extends ConstructorCodeGeneratorBase {
      b.local_get(receiverVar);
      b.end();
    }
@@ -70,7 +85,7 @@ index 9ae8581d..185e2d34 100644
  }
  
  class ConstructorBodyCodeGenerator extends ConstructorCodeGeneratorBase {
-@@ -4885,7 +4939,11 @@ class ConstructorBodyCodeGenerator extends ConstructorCodeGeneratorBase {
+@@ -4885,7 +4954,11 @@ class ConstructorBodyCodeGenerator extends ConstructorCodeGeneratorBase {
      );
  
      // Populate type parameters and normal parameters from fields if we emitted
@@ -83,7 +98,7 @@ index 9ae8581d..185e2d34 100644
      final classInfo = translator.classInfo[member.enclosingClass]!;
      for (final typeParam in member.enclosingClass.typeParameters) {
        if (!typeLocals.containsKey(typeParam)) {
-@@ -4893,7 +4951,7 @@ class ConstructorBodyCodeGenerator extends ConstructorCodeGeneratorBase {
+@@ -4893,7 +4966,7 @@ class ConstructorBodyCodeGenerator extends ConstructorCodeGeneratorBase {
          final typeType =
              translator.classInfo[translator.typeClass]!.nonNullableType;
          final local = addLocal(typeType);
@@ -92,7 +107,7 @@ index 9ae8581d..185e2d34 100644
          b.struct_get(classInfo.struct, fieldIndex);
          b.local_set(local);
          typeLocals[typeParam] = local;
-@@ -4904,7 +4962,7 @@ class ConstructorBodyCodeGenerator extends ConstructorCodeGeneratorBase {
+@@ -4904,7 +4977,7 @@ class ConstructorBodyCodeGenerator extends ConstructorCodeGeneratorBase {
          final fieldIndex = translator.fieldIndex[field]!;
          final wasmType = translator.translateTypeOfField(field);
          w.Local local = addLocal(wasmType);
@@ -191,10 +206,10 @@ index 08e2a789..44031c15 100644
      if (boxClass != null) {
        // We represent `this` as an unboxed type.
 diff --git a/pkg/dart2wasm/lib/util.dart b/pkg/dart2wasm/lib/util.dart
-index 74fe214f..e63ffc5a 100644
+index 74fe214f..6ed19450 100644
 --- a/pkg/dart2wasm/lib/util.dart
 +++ b/pkg/dart2wasm/lib/util.dart
-@@ -67,10 +67,24 @@ T? getPragma<T>(
+@@ -67,10 +67,37 @@ T? getPragma<T>(
  }
  
  bool hasWasmImportPragma(CoreTypes coreTypes, Member member) {
@@ -215,6 +230,19 @@ index 74fe214f..e63ffc5a 100644
 +  if (module != null && name != null) {
 +    assert(!member.isInstanceMember);
 +    return ImportName(module, name);
++  }
++  if (module != null || name != null) {
++    // Half of the pair: the import's name cannot be spelled. Say so here,
++    // where the pragmas are read, rather than return null and crash where
++    // the import is declared.
++    final present = module != null ? 'wasm:import-module' : 'wasm:import-name';
++    final missing = module != null ? 'wasm:import-name' : 'wasm:import-module';
++    final where = member.location?.file;
++    throw ArgumentError(
++      "Wasm import '$member'${where == null ? '' : ' ($where)'} has the "
++      "pragma '$present' but not '$missing': the pair form needs both, or "
++      "use the one-string form pragma('wasm:import', '<module>.<name>').",
++    );
 +  }
 +
    String? importName = getPragma(coreTypes, member, "wasm:import");

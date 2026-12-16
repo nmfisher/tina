@@ -295,6 +295,12 @@ jobs:
       - name: The packaging failure cases (through the CLI)
         run: host/testdata/c_fixture/dart/tool/link_failure_cases.sh
 
+      # The compile side of the same boundary: a Wasm import pragma pair
+      # that is half-written is refused by name at compile time, never
+      # compiled into a nameless import (review round 3, S2).
+      - name: The half-written import pragma is refused by name
+        run: host/testdata/c_fixture/dart/tool/pragma_pair_test.sh
+
       - name: The reverse-ordered sibling case
         run: host/testdata/c_fixture/dart/tool/sibling_order_test.sh
 

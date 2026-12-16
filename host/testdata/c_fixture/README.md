@@ -214,6 +214,23 @@ and the stackless fixture, passed in REVERSE dependency order, package
 and execute correctly (the same values as the native reference: `6 /
 divisor() = 3.0`, and the constructor case).
 
+## The import pragma pair
+
+```sh
+host/testdata/c_fixture/dart/tool/pragma_pair_test.sh
+```
+
+The compile side of the same boundary. dart2wasm spells a Wasm import
+either as the one-string `wasm:import` `'<module>.<name>'` or as the pair
+`wasm:import-module` / `wasm:import-name` — the form the FFI transform
+emits for `@Native`, whose module name (the asset id) contains dots. A
+member carrying only one of the pair used to read as an import with no
+name and crash the compiler later on a null; the patched dart2wasm now
+refuses it by name. Three compiles with the patched snapshot, the flag set
+`build_wasm.sh` uses: only `wasm:import-module` fails naming
+`wasm:import-name` as missing and the procedure; only `wasm:import-name`
+is the mirror image; both compile (review round 3, S2).
+
 ## The address space
 
 The program's pointers — dart:ffi `Pointer<T>` values, i32 addresses —
