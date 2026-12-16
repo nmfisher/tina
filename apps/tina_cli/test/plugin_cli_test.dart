@@ -62,11 +62,17 @@ enabled = ["acme/report"]
               return CliSessionCommand(
                 option: option,
                 operation: 'report',
-                prepare: (_) async {
-                  if (value == 'invalid')
+                prepare: (readStdin, {readFile}) async {
+                  // `@FILE` sources are the CLI's to read: the command asks.
+                  var text = value;
+                  if (text.startsWith('@')) {
+                    text = await readFile!(text.substring(1));
+                  }
+                  if (text == 'invalid') {
                     throw const FormatException('bad report');
-                  events.add('prepare:$value');
-                  return {'value': value};
+                  }
+                  events.add('prepare:$text');
+                  return {'value': text};
                 },
               );
             },
@@ -98,6 +104,29 @@ enabled = ["acme/report"]
       expect(closes, 1);
       expect(File('${dir.path}/.tina/sessions.db').existsSync(), false);
 
+      // `@FILE`: read by the CLI before the session, checked by the command;
+      // an unreadable file is a usage error and builds nothing.
+      File('${dir.path}/report.txt').writeAsStringSync('from-file');
+      expect(
+        await runCli(
+          [...args, '--report=@${dir.path}/report.txt'],
+          registerPlugins: register,
+          locateTerminalDevice: () =>
+              throw StateError('headless has no terminal'),
+        ),
+        0,
+      );
+      expect(events.sublist(2), ['prepare:from-file', 'run:from-file']);
+      expect(
+        await runCli(
+          [...args, '--report=@${dir.path}/missing.txt'],
+          registerPlugins: register,
+        ),
+        64,
+      );
+      expect(events.last, 'run:from-file');
+      expect(builds, 2);
+
       config.writeAsStringSync(
         config.readAsStringSync().replaceFirst('["acme/report"]', '[]'),
       );
@@ -105,9 +134,10 @@ enabled = ["acme/report"]
         await runCli([...args, '--report=summary'], registerPlugins: register),
         78,
       );
-      expect(builds, 1);
-      expect(closes, 1);
-      expect(events.where((e) => e.startsWith('run:')), ['run:summary']);
+      expect(builds, 2);
+      expect(closes, 2);
+      expect(events.where((e) => e.startsWith('run:')),
+          ['run:summary', 'run:from-file']);
     },
   );
 }

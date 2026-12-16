@@ -21,6 +21,18 @@ import 'tui_remote.dart';
 
 String get cliHelp => applicationCliSchema().help;
 
+/// A session command's `@FILE` source, read whole before the session
+/// exists. Unreadable is a usage error carrying the OS's reason, so the
+/// command that asked never has to touch the process.
+Future<String> _readTextFile(String path) async {
+  try {
+    return await File(path).readAsString();
+  } on FileSystemException catch (e) {
+    throw FormatException(
+        'cannot read $path (${e.osError?.message ?? e.message})');
+  }
+}
+
 Future<int> runCli(
   List<String> args, {
   String version = '0.0.0',
@@ -77,8 +89,15 @@ Future<int> runCli(
     schema.validate(parsed);
     selected = schema.sessionCommand(parsed);
   } on FormatException catch (e) {
-    stderr.writeln('tina: ${e.message}');
-    stderr.writeln(schema.help);
+    // One line, not the whole help: the reason a harness acts on and a
+    // pointer for a human. A headless invocation gets it on stdout too,
+    // the stream a harness is more likely to keep.
+    final line = 'tina: ${e.message} (see --help)';
+    stderr.writeln(line);
+    if (pipesOption.spellings.any(args.contains) ||
+        schema.headlessInvocation(args)) {
+      stdout.writeln(line);
+    }
     return 64;
   }
   final configPath = parsed[configOption];
@@ -259,11 +278,17 @@ Future<int> runCli(
     try {
       operationArguments =
           await command?.prepare.call(
-            readStdin ?? () => stdin.transform(systemEncoding.decoder).join(),
+            readStdin ??
+                () => stdin.transform(systemEncoding.decoder).join(),
+            readFile: _readTextFile,
           ) ??
           const {};
     } on FormatException catch (e) {
-      stderr.writeln('tina: ${e.message}');
+      // The input's problem, not the command line's: no --help hint, but
+      // the same two streams for a headless run.
+      final line = 'tina: ${e.message}';
+      stderr.writeln(line);
+      if (headless) stdout.writeln(line);
       return 64;
     }
     final path = configPath ?? defaultConfigPath();

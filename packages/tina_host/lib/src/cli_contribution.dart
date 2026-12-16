@@ -61,9 +61,14 @@ final class CliSessionCommand {
   final bool readsStdin;
   final String operation;
 
-  /// Runs before session construction. Throws FormatException for bad input.
+  /// Runs before session construction, with the CLI's text sources:
+  /// [readStdin] reads standard input whole, [readFile] a file whole (a
+  /// `@FILE` value, say). The CLI owns the process and reports an
+  /// unreadable file as a usage error; the command only asks. Throws
+  /// FormatException for bad input.
   final Future<Map<String, Object?>> Function(
-      Future<String> Function() readStdin) prepare;
+      Future<String> Function() readStdin,
+      {Future<String> Function(String path)? readFile}) prepare;
 
   /// Exit codes for a failed result, keyed by [SessionResult.reason]: the
   /// operation names why it failed, the command says what that is worth.

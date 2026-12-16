@@ -257,6 +257,22 @@ enabled = ["tina/persistence", "tina/session-controls", "tina/goals"]
         'piped goal\n',
       );
 
+      // `--goal @FILE` is sugar over `-`: the same text, no pipe to hold.
+      // An unreadable file and a file that is not a goal are usage errors.
+      final goalFile = File('${directory.path}/goal.txt')
+        ..writeAsStringSync('file goal\n');
+      expect(await runCli([...args, '--goal', '@${goalFile.path}']), 0);
+      expect(
+        (requests.last['messages'] as List).last['content'],
+        'file goal\n',
+      );
+      goalFile.writeAsStringSync('x' * (goalMaxTextLength + 1));
+      expect(await runCli([...args, '--goal', '@${goalFile.path}']), 64);
+      expect(
+        await runCli([...args, '--goal', '@${directory.path}/missing.txt']),
+        64,
+      );
+
       // Validate stdin after reading it, before opening a session or contacting
       // the provider. The literal '-' must never become the objective.
       // The process above covers the real stdin adapter; invalid inputs use the
@@ -400,4 +416,41 @@ enabled = ["tina/goals"]
       expect(turns + judgments, requestsBefore);
     },
   );
+
+  test('a goal that fails validation is one line on both streams, no help dump',
+      () async {
+    final directory =
+        Directory.systemTemp.createTempSync('tina-headless-usage-');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    var root = Directory.current;
+    while (!File('${root.path}/bin/tina.dart').existsSync()) {
+      if (root.parent.path == root.path) {
+        throw StateError('Cannot locate the CLI application');
+      }
+      root = root.parent;
+    }
+    final child = await Process.start(Platform.resolvedExecutable, [
+      'run',
+      'bin/tina.dart',
+      '--cwd',
+      directory.path,
+      '--goal',
+      'x' * (goalMaxTextLength + 1),
+    ], workingDirectory: root.path);
+    addTearDown(() => child.kill(ProcessSignal.sigkill));
+    final output = child.stdout.transform(utf8.decoder).join();
+    final errors = child.stderr.transform(utf8.decoder).join();
+    expect(
+      await child.exitCode.timeout(const Duration(minutes: 5)),
+      64,
+      reason: await errors,
+    );
+    // The reason, once, on the stream a harness keeps as well as the one a
+    // human watches — and not the whole help after it.
+    const line =
+        'tina: --goal must be 1–$goalMaxTextLength characters (see --help)';
+    expect((await output).trim(), line);
+    expect(await errors, contains(line));
+    expect(await errors, isNot(contains('usage: tina')));
+  }, timeout: const Timeout(Duration(minutes: 6)));
 }

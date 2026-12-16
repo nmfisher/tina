@@ -321,13 +321,19 @@ before compaction or `/clear`. Each panel keeps its own history and draft.
 
 `--model provider/model` selects a model at startup; `--models [provider]` lists
 models. `--goal "objective"` runs headlessly until the goals plugin judges it
-achieved; `--goal -` reads the objective from stdin. The goal is also the first
-instruction. These can use `--continue` or `--resume ID`.
+achieved; `--goal -` reads the objective from stdin and `--goal @FILE` from a
+file (a harness need not hold a pipe open). The goal is also the first
+instruction. These can use `--continue` or `--resume ID`. The exit code names
+how the run ended: 0 achieved, 70 not verified or turn bound reached, 75 nothing
+judged (judge or provider unavailable; retry), 69 a turn failed, 65 invalid
+input at the operation boundary, 130 cancelled; a usage error is 64.
 
 `--max-goal-turns N` sets an explicit positive turn bound. Without that bound the
 plugin continues while judgments report more work is needed; uncertain/failed
 judgments stop the run. `tina/goals` must be enabled. Goals accept 1–500 characters
-after trimming whitespace, including when read from stdin.
+after trimming whitespace, wherever they are read from. A goal that fails that
+check is reported as one line on stderr — and on stdout for a headless run —
+with a pointer to `--help` rather than the whole help text.
 
 Each turn's final reply goes to stdout and failures go to stderr. Achieved goals
 return zero; incomplete goals and provider failures return nonzero. Ctrl-C
