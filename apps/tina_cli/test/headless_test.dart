@@ -8,6 +8,7 @@ import 'package:tina/tui.dart';
 import 'package:tina/src/run_status.dart';
 import 'package:tina_persistence/tina_persistence.dart';
 import 'package:tina_goals/tina_goals.dart';
+import 'package:tina_tools/tina_tools.dart';
 
 void main() {
   test(
@@ -484,5 +485,111 @@ enabled = ["tina/goals"]
     expect((await output).trim(), line);
     expect(await errors, contains(line));
     expect(await errors, isNot(contains('usage: tina')));
+  }, timeout: const Timeout(Duration(minutes: 6)));
+
+  test('without a sandbox backend the one-time warning reaches stderr once',
+      () async {
+    final directory =
+        Directory.systemTemp.createTempSync('tina-headless-sandbox-');
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() async {
+      server.close(force: true);
+      directory.deleteSync(recursive: true);
+    });
+    // The production probe decides which branch this host exercises: no
+    // backend (a container without bwrap) or a real one (CI installs it).
+    final probe = OsSandboxRunner(
+        inner: const IoProcessRunner(),
+        plan: SandboxPlan(workspaceRoot: directory.path));
+    final passThrough = probe.backend == SandboxBackend.passThrough;
+    final config = File('${directory.path}/config')
+      ..writeAsStringSync('''
+[default]
+provider = "local"
+model = "goal"
+[providers.local]
+base_url = "http://127.0.0.1:${server.port}/v1"
+api_key = "fixture"
+models = ["goal"]
+[plugins]
+enabled = ["tina/goals"]
+''');
+    var toolCalls = 0;
+    server.listen((request) async {
+      final body = jsonDecode(await utf8.decoder.bind(request).join()) as Map;
+      final judging = (body['tools'] as List?)?.isNotEmpty != true;
+      final call = !judging && toolCalls++ == 0;
+      request.response.headers.contentType = ContentType('text', 'event-stream',
+          charset: 'utf-8');
+      final delta = judging
+          ? {'content': 'VERDICT: yes — the command ran'}
+          : call
+              ? {
+                  'tool_calls': [
+                    {
+                      'index': 0,
+                      'id': 'run-1',
+                      'type': 'function',
+                      'function': {
+                        'name': 'bash',
+                        'arguments': jsonEncode({'command': 'echo hi'}),
+                      },
+                    },
+                  ],
+                }
+              : {'content': 'ran it'};
+      request.response.write(
+        'data: ${jsonEncode({
+          'choices': [
+            {
+              'index': 0,
+              'delta': delta,
+              'finish_reason': call ? 'tool_calls' : 'stop',
+            },
+          ],
+        })}\n\n',
+      );
+      request.response.write('data: [DONE]\n\n');
+      await request.response.close();
+    });
+    var root = Directory.current;
+    while (!File('${root.path}/bin/tina.dart').existsSync()) {
+      if (root.parent.path == root.path) {
+        throw StateError('Cannot locate the CLI application');
+      }
+      root = root.parent;
+    }
+    final child = await Process.start(Platform.resolvedExecutable, [
+      'run',
+      'bin/tina.dart',
+      '--config',
+      config.path,
+      '--cwd',
+      directory.path,
+      '--yolo',
+      '--goal',
+      'run a command',
+    ], workingDirectory: root.path);
+    addTearDown(() => child.kill(ProcessSignal.sigkill));
+    final output = child.stdout.transform(utf8.decoder).join();
+    final errors = child.stderr.transform(utf8.decoder).join();
+    expect(
+      await child.exitCode.timeout(const Duration(minutes: 5)),
+      0,
+      reason: await errors,
+    );
+    expect(await output, contains('ran it'));
+    final text = await errors;
+    if (passThrough) {
+      // Once per run, as a session notice on stderr — for the harness —
+      // not only inside the first command's captured output, for the model.
+      expect('tina: OS sandbox unavailable ('.allMatches(text), hasLength(1));
+      expect(
+        text,
+        contains('tina: OS sandbox unavailable (${probe.passThroughReason})'),
+      );
+    } else {
+      expect(text, isNot(contains('OS sandbox unavailable')));
+    }
   }, timeout: const Timeout(Duration(minutes: 6)));
 }

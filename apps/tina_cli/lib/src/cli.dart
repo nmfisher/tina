@@ -435,7 +435,24 @@ Future<int> runCli(
           storePath: storePath, workingDirectory: workingDirectory);
       clearRunStatus(statusPath);
       final connection = assembly.host.connect();
+      // Session notices — the sandbox's one-time warning, a skipped plugin —
+      // are how the app tells a user something; a headless run has no
+      // transcript, so they go to stderr as they arrive.
+      final notices = switch (assembly.terminal) {
+        SessionTerminal(:final notices) => notices,
+        _ => null,
+      };
+      var noticeSeq = -1;
+      void drainNotices() {
+        for (final entry in notices?.retained ?? const <SessionNotice>[]) {
+          if (entry.seq <= noticeSeq) continue;
+          noticeSeq = entry.seq;
+          stderr.writeln('tina: ${entry.text}');
+        }
+      }
+
       try {
+        drainNotices();
         final id = connection.requestWindow.id('cli');
         final request = connection.submitOperation(
           selected!.owner,
@@ -445,6 +462,7 @@ Future<int> runCli(
         );
         var afterSeq = -1;
         void drainOutput() {
+          drainNotices();
           final page = connection.output(id, afterSeq: afterSeq);
           if (page.missed)
             stderr.writeln('tina: some operation output expired');

@@ -473,6 +473,27 @@ void main() {
     });
 
     test(
+        'the pass-through prompt is a standing clause; the reason stays in '
+        'the warning', () {
+      String described(UnavailableBehaviour behaviour) => OsSandboxRunner(
+            inner: ScriptedRunner(),
+            plan: const SandboxPlan(workspaceRoot: '/w'),
+            backend: SandboxBackend.passThrough,
+            unavailableReason: 'bwrap not found on PATH',
+            unavailableBehaviour: behaviour,
+          ).describeEnvironment();
+      // The model reads this on every prompt and echoes it in results; the
+      // once-per-runner warning (above) is where the reason belongs.
+      final allow = described(UnavailableBehaviour.allow);
+      expect(allow,
+          'OS sandbox: unavailable; approved commands run unconfined. '
+          'The permission gate still applies.');
+      final refuse = described(UnavailableBehaviour.refuse);
+      expect(refuse,
+          'OS sandbox: unavailable; commands are refused at this layer.');
+    });
+
+    test(
         'no backend + refuse: the command is refused, nothing runs, and '
         'the refusal is a CommandRefused (the gate\'s shape), not a '
         'completed failure', () async {

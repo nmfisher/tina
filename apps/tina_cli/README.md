@@ -344,6 +344,16 @@ for the file instead of polling the process. `--on-exit COMMAND` runs
 `TINA_SESSION`, `TINA_REASON` and `TINA_STATUS` (the status file's path) in its
 environment; tina waits at most 5 s for it and sends its output to stderr.
 
+Session notices — how the app tells the user something — are printed to stderr,
+prefixed `tina:`, as they arrive during a headless command run. The one that
+matters most: when no OS sandbox backend is available (bwrap or sandbox-exec
+missing), the first command runs unconfined (or is refused, per the setting) and
+the one-time warning, `OS sandbox unavailable (<reason>): commands run
+unsandboxed`, is such a notice — once per run, not per command. The model's
+prompt carries only a short standing clause (`OS sandbox: unavailable; approved
+commands run unconfined`), so it does not echo the paragraph in every result;
+the reason lives in the warning, for you.
+
 Each turn's final reply goes to stdout and failures go to stderr. Achieved goals
 return zero; incomplete goals and provider failures return nonzero. Ctrl-C
 cancels the run. Headless approval requests are denied rather than waiting for
