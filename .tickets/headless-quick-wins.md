@@ -1,0 +1,234 @@
+---
+id: headless-quick-wins
+status: closed
+deps: []
+links: [harness-complaints-triage]
+created: 2026-12-16T00:00:00Z
+type: chore
+priority: 2
+assignee: Nick Fisher
+tags: [headless, goals, cli, exit-codes, status-file, sandbox, harness]
+---
+
+# Quick wins from the harness triage: items 5, 6, 4, 10
+
+Source: `.tickets/harness-complaints-triage.md` (on `asb/session-normal`),
+"Quick wins, ship first". Branch `asb/headless-quick-wins`, cut from
+`origin/main` `7da301aa` (v0.10.32), one commit per item, in the triage's
+order (4 records the codes 5 defines). Nothing pushed.
+
+| Commit | Item | Files |
+| --- | --- | --- |
+| `b2891ae3` | 5 — exit code 1 ambiguous | tina_goals, tina_host, cli/pipes |
+| `8f257d57` | 6 — 500-char limit silent | cli, cli_schema, tina_host contract, tina_goals cli |
+| `18de24c0` | 4 — stop observable only by polling | `run_status.dart` (new), cli, cli_options |
+| `20a2f4cc` | 10 — bwrap warning spam | tina_tools, cli |
+
+## What a harness sees now
+
+| Before | After |
+| --- | --- |
+| Every failed goal run exits 1 with "Goal was not achieved or completion could not be verified" | `0` achieved · `70` not verified or turn bound reached · `75` nothing judged (judge/provider failed; retry) · `69` a turn died mid-work · `65` invalid input at the operation boundary · `130` cancelled · `64`/`78` as before. The sentence on stderr names which, and carries the judge's words only when a verdict was reached. |
+| A too-long `--goal` prints its reason to stderr and then the whole help text; stdout is empty | One line, `tina: --goal must be 1–500 characters (see --help)`, on stderr and — for a headless invocation — on stdout. A file/stdin that is not a goal is one line on both, without the `--help` pointer. |
+| The goal text must fit in an argument or come over a pipe | `--goal @FILE` (sugar over `--goal - < FILE`). |
+| The run's end is the exit code and nothing else | `<store>.status` (default `<cwd>/.tina/sessions.db.status`), written atomically as the run exits: `session, exit_code, state, stop_reason, reason, detail, turns, at`; removed when the next run starts. `--on-exit COMMAND` runs `/bin/sh -c COMMAND` with `TINA_EXIT_CODE, TINA_SESSION, TINA_REASON, TINA_STATUS`. |
+| With no bwrap: the model reads a paragraph every prompt and echoes it; the user never gets a warning | One session notice per run — transcript in the TUI, stderr in headless (`tina: OS sandbox unavailable (bwrap not found on PATH): commands run unsandboxed. The permission gate still applies.`). The prompt keeps a clause: `OS sandbox: unavailable; approved commands run unconfined. The permission gate still applies.` |
+
+## 5 — the goal run names how it ended
+
+**Change.** `GoalsPlugin.runToGoal` returns `GoalRunResult{outcome, turns,
+detail}` with `GoalRunOutcome {achieved, notAchieved, maxTurns,
+judgeFailed, turnFailed, cancelled}` instead of a `bool`; the judge's
+assessment is typed (`_Judgment {verdict, unchanged, failed, superseded}`)
+so "nothing was judged" is distinct from "judged: no". The operation maps
+the outcome onto `SessionResult` with a **typed reason key** and the
+command prices each key (`goalExitCodes`); `cli.dart` stays plugin-agnostic:
+`command.exitCodes[result.reason] ?? 1`.
+
+- `tina_host`: `SessionResult.reason` (optional, machine-facing; `detail`
+  stays the sentence). Carried through the 16 KB receipt bound and the
+  pipes receipt — the key is emitted only when set, so every other receipt
+  is byte-identical. `CliSessionCommand.exitCodes` is the command's price
+  list.
+- Invalid arguments at the operation boundary are a typed result
+  (`goal/invalid` → 65), not an `ArgumentError` that reached the caller as
+  its type name alone.
+- Found on the way: `judgeGoal` read providers that emit both text deltas
+  and the complete message **twice**, so the evidence doubled
+  (`work remainsVERDICT: no — work remains`) — invisible until the result
+  text started carrying the evidence. Deltas and the complete message are
+  kept apart; the complete message wins.
+
+**Decisions.**
+- A typed `SessionResult.reason` over a keyed `detail` string: the triage
+  offered both; a string prefix inside a human sentence is a hidden
+  protocol. Cost: three one-line codec sites. Benefit: any operation can
+  name its endings; any command can price them.
+- The bound reached while the judge still reported progress is `70`, the
+  same bucket as an unclear verdict — both are "a genuine verdict after
+  the work" — with its own key (`goal/max-turns`) so the status file can
+  tell them apart.
+- A turn that ends `cancelled` by the session (new input mid-turn, a
+  plugin's `requestStop`), a goal replaced under the run, or the plugin
+  closing mid-run all end as `cancelled` (130) — the run was interrupted,
+  nothing is claimed about the work. Any other early end is `turnFailed`.
+- `65` applies only at the operation boundary (an API caller); the CLI's
+  own parse-time validation keeps `64` EX_USAGE, which is the right BSD
+  code for a bad command line.
+
+**Tests.** `operations_test` pins each outcome → reason → code: unclear 70
+with the judge's words, unparsable and thrown judge 75 (nothing recorded),
+dead turn 69 with no judge call, bound 70; `reason == null` for achieved and
+cancelled; invalid input typed. `goals_test` pins a delta+complete answer
+read once. `headless_test`'s three pinned `1`s become 70/69/75;
+`cli_sandbox_test`'s denied-command `1` becomes 70. `tina_host`'s receipt
+bound keeps the reason; pipes protocol and connection carry the key.
+
+## 6 — one line, both streams, `--goal @FILE`
+
+**Change.** A parse or validation failure is one line,
+`tina: <reason> (see --help)`, on stderr and — when the raw words ask for
+a headless run — on stdout too. `CliSchema.headlessInvocation` decides
+that on the argument words (a flag of a plugin that supplies a session
+command, or `--pipes`), because the value may be exactly what is wrong and
+`sessionCommand` cannot select it. A `prepare` failure (stdin or a file
+that is not a goal) is one line on both streams without the pointer.
+
+`CliSessionCommand.prepare` takes an optional `readFile` next to
+`readStdin`: the CLI owns the process, reads the file before the session
+exists and turns an unreadable one into a usage error with the OS's reason;
+the command only asks. `--goal @FILE` uses it; the parse-time validator
+leaves `-` and `@…` to `prepare`, which names the source in the message
+(`--goal @goal.txt must be 1–500 characters`). Help, README and
+ARCHITECTURE say so.
+
+**Decisions.**
+- `@FILE` is the CLI's to read, not the plugin's: `tina_goals.dart`
+  exports its `cli.dart` into whatever compiles the package, and the
+  plugins that build for wasm keep `dart:io` behind conditional imports.
+  An optional named parameter on the existing function type kept every
+  other command and test fake source-compatible.
+- The `--help` pointer is for command-line errors only. For an input that
+  is not a goal, help is not the remedy.
+- The triage's caveat held: the reason *was* printed (stderr) before the
+  help dump. The fix is the shape, not the check.
+
+**Tests.** `cli_schema_test` pins `headlessInvocation` on valid, invalid
+and `--flag=value` words and its refusals; `plugin_cli_test`'s fake command
+reads an `@FILE` through `readFile` (0) and an unreadable one is 64 with
+nothing built; `headless_test` runs `--goal @FILE` end to end (same text as
+stdin; a too-long file and a missing file are 64) and a subprocess whose
+stdout is exactly the one line and whose stderr carries it without
+`usage: tina`.
+
+## 4 — `<store>.status` and `--on-exit`
+
+**Change.** `apps/tina_cli/lib/src/run_status.dart`. At the headless
+command's exit point — after the last output line, before the process
+exits — the run's end is written atomically (same-directory temp, renamed
+onto the target) to `<store>.status`; the next command run removes the
+previous status before it submits. `--on-exit COMMAND` runs the hook at the
+same moment with `TINA_EXIT_CODE`, `TINA_SESSION`, `TINA_REASON`
+([RunStatus.why]: the typed reason, else the stop reason, else the state)
+and `TINA_STATUS` (the file's path, for everything else). Neither may
+change the exit code; both report failures on stderr and are otherwise
+swallowed.
+
+**Decisions.**
+- Delete-on-start rather than rotate: the status is a one-shot signal for
+  the run a harness just launched; a harness wanting history has the
+  session log. A usage error starts no run and leaves the previous file —
+  the `64` is the signal then (pinned).
+- `turns` is the number of `TurnEndedEntry` records in the session log at
+  exit: the run's own for a fresh session, earlier ones included under
+  `--continue`/`--resume`. The operation's own count does not cross the
+  result boundary; the log does, and the field is documented as the log's.
+- The status is written on the normal exit paths only. A crash before the
+  exit point writes nothing; the exit code is the signal then.
+- `--on-exit` is awaited for **at most 5 s** — not fully detached (a hook
+  that fires a notification finishes in milliseconds and ordering is worth
+  having), never longer (a stuck hook cannot hold the exit). A cancelled
+  timer, not `Future.timeout`, whose timer would otherwise outlive a quick
+  hook and delay the exit by the whole limit. The hook's output goes to
+  stderr so stdout stays the run's own. `/bin/sh -c`, the shell the bash
+  tool uses. Session commands only: `--pipes` keeps its own shutdown
+  protocol.
+
+**Tests.** `run_status_test` (new): path, whole-file write and replacement
+with no temp left behind, `why` precedence, clearing, the hook's
+environment, that a failing hook is not fatal, the bounded wait, that a
+quick hook returns at once, and status-then-hook ordering with
+`TINA_STATUS` readable. `headless_test` reads the status after 0/70/75
+runs (fields and `turns`), checks the hook's capture, that a usage error
+leaves the previous status, and that `--on-exit` without `--goal` is 64.
+
+## 10 — the sandbox warning reaches the user once
+
+**Triage correction.** `_warnOnce()` is not dead code: it runs at the
+first pass-through run (`OsSandboxRunner.run`) and is tested there. What
+was missing was a listener: `ToolsPlugin` passed no `onWarn`, so the
+notice only ever reached the model, inside that first command's captured
+stderr — never the user.
+
+**Change.** `ToolsPlugin` wires `onWarn` to the mode policy's terminal,
+the channel its other user-facing notes use (`mode: auto`, classifier
+verdicts): one transcript line per run. The pass-through prompt becomes a
+standing clause without the reason (the reason lives in the warning, for
+the user). The headless command path prints session notices to stderr as
+they arrive, so the warning — and a skipped plugin's note — reaches a
+harness that has no transcript; notices never go to stdout.
+
+**Decisions.**
+- The reason is dropped from the prompt on purpose: the model read it every
+  turn and echoed it (the spam); the warning carries it once.
+- Notices to stderr in headless is the smallest sliver of item 3 that makes
+  this warning observable; it is not the event file.
+- Pass-through behaviour and `UnavailableBehaviour` are untouched; the
+  `--no-sandbox`, bwrap and sandbox-exec descriptions are untouched.
+
+**Tests.** `os_sandbox_runner_test` pins both clauses;
+`headless_test` runs a goal whose model calls `bash` once under the
+production probe's verdict for the host: with no backend (this container)
+stderr carries the warning exactly once, with one (CI) none.
+
+## Verification
+
+Analyze clean in every touched package (`tina_host`, `tina_goals`,
+`tina_tools`, `tina_cli` + `analyze_native_legs`).
+
+| Suite | Result |
+| --- | --- |
+| tina_host | 108/108 |
+| tina_goals | 24/24 |
+| tina_tools | 317 passed, 13 skipped (as before) |
+| tina_cli `headless_test.dart` | 5/5 |
+| tina_cli `pipes_protocol_test` + `pipes_connection_test` | 16/16 |
+| tina_cli `run_status_test` | 8/8 |
+| tina_cli `cli_schema_test` + `plugin_cli_test` | 7 passed, 1 skipped (as before) |
+| tina_cli `cli_sandbox_test` | 3/3 |
+| tina_cli, whole package, `dart test -j 4` | 576 passed, 5 skipped, 4 failed → 1 real (`cli_sandbox_test`'s pinned `1`, folded into item 5), 3 environment: `process_launcher_test` and `headless_test`'s SIGINT case pass alone (load), `restart_terminal_test`'s `compiled-smoke` needs notcurses ("status does not identify notcurses" here; CI excludes the tag unless full) |
+
+### Environment notes (this container, Dart 3.14.0)
+
+- `headless_test`'s in-process persistence case failed twice on this
+  container with `Failed to load dynamic library
+  /tmp/dart_native_assets_*/lib/libsqlite3.so` — the test process's
+  native-asset directory lacked the library once the subprocess case had
+  run. Both times a second `dart test` process was running in the same
+  package concurrently (the hook cache and asset directories are shared
+  per package); in the six solo whole-file runs — on this branch and on
+  the base commit — it never did, and a watch of `/tmp/dart_native_assets_*`
+  during a solo run shows the directory intact throughout. The failing
+  call is the store open at session assembly, before any code this branch
+  changes runs. Not touched here; noted so the next person does not chase
+  it through the headless code.
+- The first `dart test` in a fresh worktree compiles SQLite from the
+  vendored amalgamation while the first subprocess case compiles it again:
+  ~20 s before the first assertion.
+## Not in this PR
+
+Items 1, 2, 3, 7, 8, 9, 11 and 12 of the triage; `--on-exit` for `--pipes`;
+rotating status history; the image-side half of 9 and 10 (a real init and
+`bubblewrap` in the harness image — no code). The remote TUI decodes
+`SessionResult.reason` through the pipes codec but shows nothing for it
+yet.
