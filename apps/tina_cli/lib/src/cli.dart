@@ -454,6 +454,7 @@ Future<int> runCli(
         }
       }
 
+      var finished = false;
       try {
         drainNotices();
         final id = connection.requestWindow.id('cli');
@@ -512,11 +513,38 @@ Future<int> runCli(
             onExit: parsed[onExitOption],
             workingDirectory: workingDirectory,
           );
+          finished = true;
           return code;
         } finally {
           release();
           await interruption.cancel();
         }
+      } catch (error) {
+        // The run ended without a result — a throw after the previous
+        // status was cleared and, perhaps, after the run was submitted.
+        // That end is still an end: it goes to the status file with the
+        // code the caller's handler returns (66, below) and to the hook,
+        // and the error itself propagates unchanged.
+        if (!finished) {
+          final detail = '$error';
+          await finishRun(
+            statusPath: statusPath,
+            status: RunStatus(
+              session: assembly.host.session.id,
+              exitCode: 66,
+              state: 'failed',
+              stopReason: 'error',
+              reason: 'internal-error',
+              detail: detail.length > 2048
+                  ? '${detail.substring(0, 2047)}…'
+                  : detail,
+              turns: turnsIn(assembly.host.session.loop.log),
+            ),
+            onExit: parsed[onExitOption],
+            workingDirectory: workingDirectory,
+          );
+        }
+        rethrow;
       } finally {
         connection.close();
         await assembly.shutdown();

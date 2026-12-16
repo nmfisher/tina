@@ -84,7 +84,9 @@ const onExitOption = CliOption(
       'Run COMMAND through /bin/sh when a headless command run exits, with '
       'TINA_EXIT_CODE, TINA_SESSION, TINA_REASON and TINA_STATUS in its '
       'environment. Waited on for at most 5 s; its output goes to stderr. '
-      'Requires a session command such as --goal.',
+      'Requires a session command such as --goal. Runs for every submitted '
+      'run, including one that dies on an error; a usage error or a failed '
+      'prepare starts no run and runs no hook.',
   valueName: 'COMMAND',
 );
 const yoloOption = CliOption(

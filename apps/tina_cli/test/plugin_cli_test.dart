@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:test/test.dart';
 import 'package:tina/tina.dart';
@@ -68,6 +69,10 @@ enabled = ["acme/report"]
                   if (text.startsWith('@')) {
                     text = await readFile!(text.substring(1));
                   }
+                  // Too large for the request record to admit: the run is
+                  // submitted and refused by the host's own bound, which is
+                  // the throw the CLI's failure path must still record.
+                  if (text == 'too-big') text = 'x' * 1100000;
                   if (text == 'invalid') {
                     throw const FormatException('bad report');
                   }
@@ -127,6 +132,31 @@ enabled = ["acme/report"]
       expect(events.last, 'run:from-file');
       expect(builds, 2);
 
+      // A run that dies after it was submitted still leaves its end on disk
+      // and still tells the hook: the host refuses the oversized argument
+      // with a throw, after the previous status was cleared. The caller
+      // sees the throw exactly as before (66); the status names it.
+      final status = File('${dir.path}/.tina/sessions.db.status');
+      final hook = File('${dir.path}/on-exit.txt');
+      expect(
+        await runCli(
+          [
+            ...args,
+            '--report=too-big',
+            '--on-exit',
+            'printf "%s %s" "\$TINA_EXIT_CODE" "\$TINA_REASON" > "${hook.path}"',
+          ],
+          registerPlugins: register,
+        ),
+        66,
+      );
+      final recorded = jsonDecode(status.readAsStringSync()) as Map;
+      expect(recorded['exit_code'], 66);
+      expect(recorded['state'], 'failed');
+      expect(recorded['reason'], 'internal-error');
+      expect(recorded['detail'], contains('Request input exceeds'));
+      expect(hook.readAsStringSync(), '66 internal-error');
+
       config.writeAsStringSync(
         config.readAsStringSync().replaceFirst('["acme/report"]', '[]'),
       );
@@ -134,8 +164,8 @@ enabled = ["acme/report"]
         await runCli([...args, '--report=summary'], registerPlugins: register),
         78,
       );
-      expect(builds, 2);
-      expect(closes, 2);
+      expect(builds, 3);
+      expect(closes, 3);
       expect(events.where((e) => e.startsWith('run:')),
           ['run:summary', 'run:from-file']);
     },

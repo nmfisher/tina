@@ -345,7 +345,10 @@ for the file instead of polling the process. `--on-exit COMMAND` runs
 environment; tina waits at most 5 s for it and sends its output to stderr as it
 arrives. A hook still running then is left to finish on its own and does not
 delay the exit: the process exits explicitly rather than waiting for the event
-loop.
+loop. The hook runs for every submitted run, including one that dies on an
+error — the status then reads `internal-error` with exit code 66. A usage error
+(64) starts no run: no status is written, no hook runs, and the previous status
+is left as it was.
 
 Session notices — how the app tells the user something — are printed to stderr,
 prefixed `tina:`, as they arrive during a headless command run. The one that
