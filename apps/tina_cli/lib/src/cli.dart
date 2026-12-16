@@ -434,8 +434,11 @@ Future<int> runCli(
           return switch (result.state) {
             SessionRequestState.completed => 0,
             SessionRequestState.cancelled => 130,
+            // The session refused the operation (plugin off, session busy).
             SessionRequestState.rejected => 78,
-            _ => 1,
+            // A failure names its reason and the command prices it (BSD
+            // sysexits where one fits); unnamed failures stay 1.
+            _ => selected.command.exitCodes[result.result?.reason] ?? 1,
           };
         } finally {
           release();

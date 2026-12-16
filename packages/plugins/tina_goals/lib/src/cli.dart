@@ -1,9 +1,12 @@
 import 'package:tina_host/tina_host.dart';
 import 'goals.dart';
+import 'operations.dart' show goalExitCodes;
 
 const goalOption = CliOption('goal',
     description:
-        'Run without the TUI until the goal judge reports success; - reads stdin.',
+        'Run without the TUI until the goal judge reports success; - reads stdin. '
+        'Exit 70 = goal not verified or turn bound reached, 75 = judge '
+        'unavailable (retry), 69 = a turn failed, 130 = cancelled.',
     valueName: 'TEXT|-',
     validate: _validateGoal);
 const maxGoalTurnsOption = CliOption('max-goal-turns',
@@ -40,6 +43,7 @@ final goalsCli = PluginCli(
       option: goalOption,
       readsStdin: readsStdin,
       operation: 'run',
+      exitCodes: goalExitCodes,
       prepare: (readStdin) async {
         if (readsStdin) text = await readStdin();
         _validateGoal(text!);

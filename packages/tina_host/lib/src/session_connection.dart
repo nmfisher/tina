@@ -57,9 +57,16 @@ final class SessionStatus {
 /// Result of submitted input; feature command output uses its existing notice
 /// channel. No loop, provider or mutable transcript crosses this boundary.
 final class SessionResult {
-  const SessionResult({this.stopReason, this.detail = ''});
+  const SessionResult({this.stopReason, this.detail = '', this.reason});
   final StopReason? stopReason;
   final String detail;
+
+  /// A stable key naming *why* a non-complete result ended that way, owned
+  /// by the operation that set it (`goal/judge-failed`, …). Machine-facing:
+  /// a CLI maps it to an exit code, a status file records it; [detail] is
+  /// the sentence a user reads. Null for complete and cancelled results,
+  /// and whenever the stop reason already says all there is to say.
+  final String? reason;
   String? get notice =>
       detail.isNotEmpty && stopReason != StopReason.complete ? detail : null;
 }

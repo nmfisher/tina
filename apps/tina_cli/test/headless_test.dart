@@ -202,13 +202,14 @@ enabled = ["tina/persistence", "tina/session-controls", "tina/goals"]
       expect(credentials.last, 'Bearer another-fixture');
       tools = true;
       verdict = 'VERDICT: unclear — requested write was denied';
+      // A genuine verdict that did not verify the goal: 70, not a bare 1.
       expect(
         await runCli([
           ...args,
           '--goal',
           'write a file',
         ]).timeout(const Duration(seconds: 10)),
-        1,
+        70,
       );
       expect(File('${directory.path}/should-not-exist').existsSync(), false);
       final messages = requests.last['messages'] as List;
@@ -273,7 +274,8 @@ enabled = ["tina/persistence", "tina/session-controls", "tina/goals"]
         expect(requests, hasLength(count));
       }
       fail = true;
-      expect(await runCli([...args, '--goal', 'fail']), 1);
+      // The provider died mid-work: 69 EX_UNAVAILABLE, nothing was judged.
+      expect(await runCli([...args, '--goal', 'fail']), 69);
       expect(await runCli([...args, '--goal', '   ']), 64);
       expect(await runCli([...args, '--models', 'local']), 0);
       final store = SessionStore.open(defaultSessionStorePath(directory.path));
@@ -362,6 +364,7 @@ enabled = ["tina/goals"]
       expect(judgments, 2);
       turns = 0;
       judgments = 0;
+      // Bound reached while the judge still reported progress: 70.
       expect(
         await runCli([
           ...args,
@@ -370,14 +373,15 @@ enabled = ["tina/goals"]
           '--max-goal-turns',
           '1',
         ]),
-        1,
+        70,
       );
       expect(turns, 1);
       expect(judgments, 1);
       invalidJudge = true;
       turns = 0;
       judgments = 0;
-      expect(await runCli([...args, '--goal', 'Finish the work']), 1);
+      // Nothing was judged: 75 EX_TEMPFAIL, worth a retry.
+      expect(await runCli([...args, '--goal', 'Finish the work']), 75);
       expect(turns, 1);
       expect(judgments, 1);
       expect(

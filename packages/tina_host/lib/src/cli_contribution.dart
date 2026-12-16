@@ -55,6 +55,7 @@ final class CliSessionCommand {
     required this.operation,
     required this.prepare,
     this.readsStdin = false,
+    this.exitCodes = const {},
   });
   final CliOption option;
   final bool readsStdin;
@@ -63,4 +64,10 @@ final class CliSessionCommand {
   /// Runs before session construction. Throws FormatException for bad input.
   final Future<Map<String, Object?>> Function(
       Future<String> Function() readStdin) prepare;
+
+  /// Exit codes for a failed result, keyed by [SessionResult.reason]: the
+  /// operation names why it failed, the command says what that is worth.
+  /// A reason not named here, and a failure with no reason, exit 1.
+  /// Completed, cancelled and rejected requests keep the CLI's own codes.
+  final Map<String, int> exitCodes;
 }

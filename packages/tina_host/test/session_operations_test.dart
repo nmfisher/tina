@@ -416,6 +416,24 @@ void main() {
     release.complete();
     expect((await turn).stopReason, StopReason.complete);
   });
+
+  test('a bounded receipt keeps the reason when it trims the detail', () async {
+    final host = start((plugin, arguments, context) async => SessionResult(
+        stopReason: StopReason.error,
+        reason: 'test/why',
+        detail: 'x' * 20000));
+    final client = host.connect();
+    addTearDown(client.close);
+    final done = await client
+        .submitOperation('test/worker', 'run',
+            id: client.requestWindow.id('why'))
+        .completed;
+    expect(done.state, SessionRequestState.failed);
+    expect(done.resultTruncated, isTrue);
+    expect(done.result!.detail, hasLength(16384));
+    expect(done.result!.reason, 'test/why',
+        reason: 'the key is the part a caller keys on; only the prose is bounded');
+  });
 }
 
 /// A plugin whose command holds between-turns loop work open, shaped like

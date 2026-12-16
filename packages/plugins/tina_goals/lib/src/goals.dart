@@ -155,7 +155,11 @@ Future<({GoalVerdict verdict, String evidence})?> judgeGoal({
 }) async {
   if (cancel.cancelled) return null;
   StreamIterator<StreamEvent>? iterator;
-  final buf = StringBuffer();
+  // Deltas are the live form of the answer, the complete message the
+  // answer itself; kept apart so a provider that emits both does not
+  // double the text — a doubled VERDICT line doubled its evidence, which
+  // the run's result now shows the user.
+  final deltas = StringBuffer(), complete = StringBuffer();
   try {
     iterator = StreamIterator(provider.send(
       system: goalJudgeSystemPrompt,
@@ -175,10 +179,10 @@ Future<({GoalVerdict verdict, String evidence})?> judgeGoal({
       final event = iterator.current;
       switch (event) {
         case TextDelta(:final text):
-          buf.write(text);
+          deltas.write(text);
         case MessageComplete(content: final blocks):
           for (final b in blocks) {
-            if (b is TextBlock) buf.write(b.text);
+            if (b is TextBlock) complete.write(b.text);
           }
         case StreamError():
           return null;
@@ -193,7 +197,8 @@ Future<({GoalVerdict verdict, String evidence})?> judgeGoal({
     unawaited(iterator?.cancel().catchError((Object _) {}));
   }
   if (cancel.cancelled) return null;
-  return parseGoalVerdict(buf.toString());
+  return parseGoalVerdict(
+      complete.isEmpty ? deltas.toString() : complete.toString());
 }
 
 /// Renders the model-facing section. Returns '' for no goal — a section
@@ -226,6 +231,51 @@ String goalSection(SessionGoal? goal) {
   buffer.writeln('</current-goal>');
   return buffer.toString();
 }
+
+/// How a headless goal run ([GoalsPlugin.runToGoal]) ended — one value per
+/// thing a caller must tell apart. The operation carries it on the result
+/// as a `SessionResult.reason` key and the CLI gives each its exit code,
+/// so "not achieved", "nothing was judged" and "a turn died" are never
+/// the same number.
+enum GoalRunOutcome {
+  /// The judge ruled the goal achieved.
+  achieved,
+
+  /// The judge ruled it not verified (an unclear verdict): a genuine
+  /// verdict after the work, its evidence in the result's detail.
+  notAchieved,
+
+  /// The turn bound was reached while the judge still reported progress.
+  maxTurns,
+
+  /// The judge call failed or its answer was not a verdict line: nothing
+  /// was judged. Worth a retry; says nothing about the work.
+  judgeFailed,
+
+  /// A turn ended on the error stop reason (provider error, the tool
+  /// breaker, tools changed mid-turn) before the judge could run.
+  turnFailed,
+
+  /// Cancelled, stopped by the session, or the goal was replaced or the
+  /// plugin closed under the run.
+  cancelled,
+}
+
+/// The end of one goal run: the [outcome], how many turns were sent, and
+/// the sentence a user reads for it — empty for [GoalRunOutcome.achieved]
+/// and [GoalRunOutcome.cancelled].
+final class GoalRunResult {
+  const GoalRunResult(this.outcome, {required this.turns, this.detail = ''});
+  final GoalRunOutcome outcome;
+  final int turns;
+  final String detail;
+}
+
+/// How one judge assessment ended. Only [verdict] and [unchanged] mean the
+/// goal was judged; [failed] (the call failed or the answer was not a
+/// verdict line) and [superseded] (the run was cancelled, the goal
+/// replaced or the plugin closed while the check was in flight) do not.
+enum _Judgment { verdict, unchanged, failed, superseded }
 
 /// The plugin: owns the section, the command and the judge; mounts
 /// itself onto the loop; keeps [goal] current from the log.
@@ -265,8 +315,8 @@ final class GoalsPlugin extends AgentPlugin {
   bool _closed = false;
   CancelToken? _judgeCancel;
   CancelToken? _runCancel;
-  Future<bool>? _pendingJudgment;
-  final _judgments = <Future<bool>>{};
+  Future<_Judgment>? _pendingJudgment;
+  final _judgments = <Future<_Judgment>>{};
 
   @override
   List<ToolSchema> get tools => const [];
@@ -325,8 +375,13 @@ final class GoalsPlugin extends AgentPlugin {
   }
 
   /// Headless orchestration belongs to the goal owner, including its bound.
-  /// A missing bound means continue while the judge reports progress is needed.
-  Future<bool> runToGoal(
+  /// A missing bound means continue while the judge reports progress is
+  /// needed. The result names which of the ways a run can end this one
+  /// was ([GoalRunOutcome]); a cancelled turn (`StopReason.cancelled`, the
+  /// session stopping the run) is the run's cancellation, any other early
+  /// end is the turn's failure, and the judge is only consulted after a
+  /// complete turn.
+  Future<GoalRunResult> runToGoal(
       {required String text,
       required Future<Outcome> Function(String) send,
       required CancelToken cancel,
@@ -338,7 +393,10 @@ final class GoalsPlugin extends AgentPlugin {
         text.trim().length > goalMaxTextLength ||
         (maxTurns != null && maxTurns < 1))
       throw ArgumentError('invalid goal or turn bound');
-    if (cancel.cancelled) return false;
+    var turns = 0;
+    GoalRunResult cancelled() =>
+        GoalRunResult(GoalRunOutcome.cancelled, turns: turns);
+    if (cancel.cancelled) return cancelled();
     _runCancel = cancel;
     unawaited(cancel.whenCancelled.then((_) {
       if (identical(_runCancel, cancel)) _judgeCancel?.cancel('goal cancelled');
@@ -354,16 +412,56 @@ final class GoalsPlugin extends AgentPlugin {
         final outcome = await send(turn == 0
             ? text
             : 'Continue working toward the current goal. Last assessment: ${goal?.evidence ?? "not yet achieved"}');
-        if (cancel.cancelled) return false;
+        if (cancel.cancelled) return cancelled();
+        turns++;
         onTurn?.call(outcome);
-        if (outcome.stopReason != StopReason.complete) return false;
-        if (await _pendingJudgment != true) return false;
-        if (_closed || cancel.cancelled || goal?.text != text.trim())
-          return false;
-        if (goal?.verdict == GoalVerdict.achieved) return true;
-        if (goal?.verdict != GoalVerdict.inProgress) return false;
+        if (outcome.stopReason != StopReason.complete) {
+          if (outcome.stopReason == StopReason.cancelled) return cancelled();
+          return GoalRunResult(GoalRunOutcome.turnFailed,
+              turns: turns,
+              detail: outcome.detail.isEmpty
+                  ? 'A turn ended with stop reason ${outcome.stopReason.name}; '
+                      'the goal was not judged.'
+                  : 'A turn ended with stop reason ${outcome.stopReason.name} '
+                      '(${outcome.detail}); the goal was not judged.');
+        }
+        // The judge runs off the turn's completion (mountOn), so it is in
+        // flight by the time send returns; none in flight means the goal
+        // was cleared or replaced under the run.
+        final judgment = await (_pendingJudgment ??
+            Future<_Judgment>.value(_Judgment.superseded));
+        if (judgment == _Judgment.failed) {
+          return GoalRunResult(GoalRunOutcome.judgeFailed,
+              turns: turns,
+              detail: 'The goal judge failed or gave no verdict, so nothing '
+                  'was judged. Retry once the provider is available.');
+        }
+        if (judgment == _Judgment.superseded ||
+            _closed ||
+            cancel.cancelled ||
+            goal?.text != text.trim()) {
+          return cancelled();
+        }
+        final verdict = goal?.verdict, evidence = goal?.evidence ?? '';
+        if (verdict == GoalVerdict.achieved) {
+          return GoalRunResult(GoalRunOutcome.achieved, turns: turns);
+        }
+        if (verdict != GoalVerdict.inProgress) {
+          return GoalRunResult(GoalRunOutcome.notAchieved,
+              turns: turns,
+              detail: 'Judge verdict: '
+                  '${verdict == GoalVerdict.uncertain ? 'unclear' : 'none'}'
+                  '${evidence.isEmpty ? '' : ' — $evidence'}. '
+                  'The goal was not verified.');
+        }
       }
-      return false;
+      if (_closed || cancel.cancelled) return cancelled();
+      final evidence = goal?.evidence ?? '';
+      return GoalRunResult(GoalRunOutcome.maxTurns,
+          turns: turns,
+          detail: 'The turn bound ($maxTurns) was reached while the judge '
+              'still reported progress'
+              '${evidence.isEmpty ? '' : ': $evidence'}.');
     } finally {
       _runCancel = null;
       _judgeCancel?.cancel('goal run finished');
@@ -381,14 +479,14 @@ final class GoalsPlugin extends AgentPlugin {
     _pendingJudgment = _judgeOnce(_loop!, goal!);
   }
 
-  Future<bool> _judgeOnce(AgentLoop loop, SessionGoal current) {
+  Future<_Judgment> _judgeOnce(AgentLoop loop, SessionGoal current) {
     final pending = _assess(loop, current);
     _judgments.add(pending);
     unawaited(pending.then((_) => _judgments.remove(pending)));
     return pending;
   }
 
-  Future<bool> _assess(AgentLoop loop, SessionGoal current) async {
+  Future<_Judgment> _assess(AgentLoop loop, SessionGoal current) async {
     _judgeCancel?.cancel('judgment replaced');
     final cancel = _judgeCancel = CancelToken();
     final run = _runCancel;
@@ -403,19 +501,23 @@ final class GoalsPlugin extends AgentPlugin {
         digest: GoalJudgeDigest.build(view.messages),
         cancel: cancel,
       );
-      if (_closed ||
-          cancel.cancelled ||
-          run?.cancelled == true ||
-          parsed == null) return false;
-      if (goal == null || goal!.text != current.text) return false;
+      // Cancellation and replacement are checked before the answer: a null
+      // answer under cancellation is the cancellation, not a judge failure.
+      if (_closed || cancel.cancelled || run?.cancelled == true) {
+        return _Judgment.superseded;
+      }
+      if (parsed == null) return _Judgment.failed;
+      if (goal == null || goal!.text != current.text) {
+        return _Judgment.superseded;
+      }
       if (goal!.verdict == parsed.verdict &&
           goal!.evidence == parsed.evidence) {
-        return true;
+        return _Judgment.unchanged;
       }
       _record(loop, current.text, parsed.verdict, parsed.evidence);
-      return true;
+      return _Judgment.verdict;
     } catch (_) {
-      return false;
+      return _Judgment.failed;
     } finally {
       cancel.cancel('judgment finished');
     }

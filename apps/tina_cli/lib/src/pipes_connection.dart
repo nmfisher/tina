@@ -588,13 +588,15 @@ final class PipesRequest implements SessionRequest {
       _ => state == SessionRequestState.completed ? StopReason.complete : null,
     };
     final detail = event['detail'] as String? ?? '';
+    final reason = event['reason'] as String?;
     _snapshot = SessionRequestSnapshot(
         SessionRequestWindow(_connection._epoch, 0).id(id), state,
         inputId: event['inputId'] as String?,
         workId: event['workId'] as String?,
-        result: stopReason == null && detail.isEmpty
+        result: stopReason == null && detail.isEmpty && reason == null
             ? null
-            : SessionResult(stopReason: stopReason, detail: detail),
+            : SessionResult(
+                stopReason: stopReason, detail: detail, reason: reason),
         resultTruncated: event['resultTruncated'] as bool? ?? false);
     if (_snapshot.terminal) {
       _done.complete(_snapshot);

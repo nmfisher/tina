@@ -30,6 +30,12 @@ final class _Provider extends LlmProvider {
     unawaited(calls.last.close());
   }
 
+  /// Ends the current turn the way a dead provider does: one error event.
+  void fail() {
+    calls.last.add(const StreamError('provider down', statusCode: 503));
+    unawaited(calls.last.close());
+  }
+
   @override
   void close() {
     closed = true;
@@ -90,7 +96,11 @@ void main() {
     provider.answer('second reply');
     await _until(() => provider.calls.length == 4);
     provider.answer('VERDICT: yes — finished');
-    expect((await request.completed).state, SessionRequestState.completed);
+    final done = await request.completed;
+    expect(done.state, SessionRequestState.completed);
+    expect(done.result!.stopReason, StopReason.complete);
+    expect(done.result!.reason, isNull);
+    expect(done.result!.detail, '');
     expect(goals.goal!.verdict, GoalVerdict.achieved);
     expect(observer.status.busy, isFalse);
     expect(observer.output(request.snapshot.id).entries.map((e) => e.text),
@@ -115,9 +125,10 @@ void main() {
         } else {
           expect(client.cancel([request.snapshot.workId!]), isTrue);
         }
-        expect(
-            (await request.completed.timeout(const Duration(seconds: 3))).state,
-            SessionRequestState.cancelled);
+        final stopped =
+            await request.completed.timeout(const Duration(seconds: 3));
+        expect(stopped.state, SessionRequestState.cancelled);
+        expect(stopped.result?.reason, isNull);
         expect(provider.cancelled, contains(currentCall));
         expect(provider.calls.length, currentCall + 1);
         expect(goals.goal!.verdict, GoalVerdict.none);
@@ -172,7 +183,12 @@ void main() {
       final request = client.submitOperation('tina/goals', 'run',
           arguments: args,
           id: client.requestWindow.id('invalid-${args.hashCode}'));
-      expect((await request.completed).state, SessionRequestState.failed);
+      final done = await request.completed;
+      expect(done.state, SessionRequestState.failed);
+      // Typed, not thrown: a caller can tell a bad goal from a crash.
+      expect(done.result!.reason, 'goal/invalid');
+      expect(done.result!.detail, 'Invalid goal or turn bound.');
+      expect(goalExitCodes[done.result!.reason], 65);
     }
     expect(provider.calls, isEmpty);
   });
@@ -240,5 +256,99 @@ void main() {
     expect(provider.closed, isTrue);
     expect(goals.goal!.verdict, GoalVerdict.none);
     release.complete();
+  });
+
+  /// One run against the scripted provider: [turn] is the model's reply,
+  /// [verdict] the judge's. Completes only for runs that end after one turn.
+  Future<SessionRequestSnapshot> runScripted(String key,
+      {String turn = 'work', String? verdict}) async {
+    final request = run(key);
+    await _until(() => provider.calls.length == 1);
+    provider.answer(turn);
+    if (verdict != null) {
+      await _until(() => provider.calls.length == 2);
+      provider.answer(verdict);
+    }
+    return await request.completed.timeout(const Duration(seconds: 3));
+  }
+
+  test('an unclear verdict is a genuine not-achieved, in the judge\'s words',
+      () async {
+    final done = await runScripted('unclear',
+        verdict: 'VERDICT: unclear — the digest shows no test run');
+    expect(done.state, SessionRequestState.failed);
+    expect(done.result!.stopReason, StopReason.error);
+    expect(done.result!.reason, 'goal/not-achieved');
+    expect(done.result!.detail,
+        allOf(contains('unclear'), contains('no test run')));
+    expect(goalExitCodes[done.result!.reason], 70);
+    expect(goals.goal!.verdict, GoalVerdict.uncertain);
+  });
+
+  test('an unparsable verdict is judge-failed, never "not achieved"',
+      () async {
+    final done =
+        await runScripted('unparsable', verdict: 'sure, looks fine to me');
+    expect(done.state, SessionRequestState.failed);
+    expect(done.result!.reason, 'goal/judge-failed');
+    expect(done.result!.detail, contains('nothing was judged'));
+    expect(done.result!.detail, isNot(contains('not verified')));
+    expect(goalExitCodes[done.result!.reason], 75);
+    expect(goals.goal!.verdict, GoalVerdict.none);
+  });
+
+  test('a judge call that throws is judge-failed too', () async {
+    await host.shutdown();
+    goals = GoalsPlugin(judge: (
+        {required provider,
+        required goalText,
+        required digest,
+        required cancel}) async => throw StateError('quota exceeded'));
+    provider = _Provider();
+    host = Host.start(HostConfig(
+        workingDirectory: '.',
+        providerFactory: (_) => provider,
+        plugins: [goals],
+        operationsFor: (_) => goalsOperations));
+    client.close();
+    client = host.connect();
+    final done = await runScripted('thrown');
+    expect(done.result!.reason, 'goal/judge-failed');
+    expect(goalExitCodes[done.result!.reason], 75);
+  });
+
+  test('a turn that dies mid-work is turn-failed and is never judged',
+      () async {
+    final request = run('dead-turn');
+    await _until(() => provider.calls.length == 1);
+    provider.fail();
+    final done = await request.completed.timeout(const Duration(seconds: 3));
+    expect(done.state, SessionRequestState.failed);
+    expect(done.result!.reason, 'goal/turn-failed');
+    expect(done.result!.detail,
+        allOf(contains('stop reason error'), contains('not judged')));
+    expect(goalExitCodes[done.result!.reason], 69);
+    expect(provider.calls, hasLength(1));
+    expect(goals.goal!.verdict, GoalVerdict.none);
+  });
+
+  test('the turn bound reached while in progress is max-turns, not a verdict',
+      () async {
+    final request = client.submitOperation('tina/goals', 'run',
+        arguments: {'text': 'finish', 'max_turns': 2},
+        id: client.requestWindow.id('bound'));
+    for (var turn = 0; turn < 2; turn++) {
+      await _until(() => provider.calls.length == 2 * turn + 1);
+      provider.answer('work $turn');
+      await _until(() => provider.calls.length == 2 * turn + 2);
+      provider.answer('VERDICT: no — step $turn done');
+    }
+    final done = await request.completed.timeout(const Duration(seconds: 3));
+    expect(done.state, SessionRequestState.failed);
+    expect(done.result!.reason, 'goal/max-turns');
+    expect(done.result!.detail,
+        allOf(contains('turn bound (2)'), contains('step 1 done')));
+    expect(goalExitCodes[done.result!.reason], 70);
+    expect(goals.goal!.verdict, GoalVerdict.inProgress);
   });
 }

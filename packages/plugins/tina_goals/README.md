@@ -12,5 +12,9 @@ the session; it does not need to know the concrete goals plugin type.
 as the initial instruction, run a turn, wait for
 the post-turn judge, and continue only when its verdict is `inProgress`. An
 optional positive `maxTurns` belongs to this plugin; the engine has no implicit
-limit. Achieved goals succeed. Failed/uncertain judgments, failed turns,
-shutdown, changed goals and exhausted explicit bounds return false.
+limit. Achieved goals succeed. Every other ending is named by the
+`GoalRunOutcome` the run returns; the operation carries it on the result as a
+`reason` key and `--goal` prices each key in `goalExitCodes`: 70 for a verdict
+that did not verify the goal or a bound reached while it was still in
+progress, 75 when nothing was judged (judge or provider failed), 69 when a
+turn died mid-work, 65 for invalid input, 130 for cancellation.
