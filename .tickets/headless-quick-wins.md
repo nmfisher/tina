@@ -268,3 +268,20 @@ new real-process cases); `run_status_test` 8/8; `plugin_cli_test` with the
 failure-path case; `cli_schema_test` unchanged; `tina_goals` 26/26
 (`cli_test` new, `operations_test` 15/15); analyze clean in `tina_cli`
 (+ native legs) and `tina_goals`.
+
+## Follow-ups after approval (PR #122, Nick): two small, two smaller
+
+Three commits on top of the review round; nothing pushed.
+
+| Item | Commit | What changed | Test |
+| --- | --- | --- | --- |
+| **1.** a hook's last lines could be lost | `d2126b6d` | `runOnExitHook` stopped reading the moment `process.exitCode` completed; Dart can report the exit before the pipes have drained. After the exit it now waits for BOTH output streams to finish, bounded by what remains of the 5 s limit, then cancels. The wait is on `onDone` completers, not `asFuture`: a stream that finished before the exit is already complete, and `asFuture` on it never completes — a standalone probe hung silently on exactly that. The sink is a parameter so a test can capture the hook's bytes (default `stderr.add`, as before). | `run_status_test`: 200 000 lines written as fast as the pipe takes them are captured whole (last line `200000`); a hook that exits at once but leaves a child holding its stderr for half a second — the child's `late` line is read, and the function waited for it; the same shape with a 20 s child and a 400 ms limit returns at the limit with only `done`. 11/11. |
+| **2.** a hook that outlives tina's reading can die by SIGPIPE | `10d74ea7` | **Choice: documented, not re-plumbed.** Once tina stops reading (the limit, or its own exit) the hook's stdout/stderr have no reader and its next write raises SIGPIPE; "left to finish on its own" holds for a hook that has stopped printing. The README and `--on-exit`'s help say so and give the shape — `cmd >/dev/null 2>&1 &` — rather than pointing the hook's output at a log file, which would add a path, a cap and a cleanup rule for a case the hook's author controls. | — |
+| **Nits** | `c08b5216` | `internalExitCode` (66) replaces the two literals that had to agree — the status the failure path records and the outer handler's return — and the three startup-failure sites that share the meaning. `finished` is set BEFORE `finishRun`, so a `finishRun` that threw is not run a second time by the catch. | `plugin_cli_test` (the failure path still 66 / `internal-error`), `run_status_test`, `cli_schema_test`: 18 passed, 1 skipped as before. |
+
+**Verification.** `headless_test` 7/7 (whole file), `run_status_test`
+11/11, analyze clean. A note on the probe: a standalone reproduction of
+the old tail (read until `exitCode`, then cancel) received all 40 MB of a
+fast hook before the exit was reported on this container — the race did
+not reproduce here; the fix follows the finding, and the new in-flight
+test pins the drain path deterministically.
