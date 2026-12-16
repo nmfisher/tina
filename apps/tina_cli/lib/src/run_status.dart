@@ -145,18 +145,22 @@ Future<void> finishRun({
 /// environment — `TINA_EXIT_CODE`, `TINA_SESSION`, `TINA_REASON`
 /// ([RunStatus.why]) and `TINA_STATUS` (the status file's path, for
 /// everything else). Awaited for at most [limit]; whatever it printed by
-/// then is already on stderr (its output streams there as it arrives, so
-/// stdout stays the run's own). A hook still running after [limit] is
-/// left to finish on its own: this function returns, and having stopped
-/// listening, nothing here waits for it. Its exit is still tracked by the
-/// VM, though — `bin/tina.dart` exits explicitly so a lingering hook
-/// cannot hold the process open through the event loop.
+/// then is already on stderr ([output], for a test that captures it): its
+/// output streams there as it arrives, so stdout stays the run's own.
+/// When the hook exits within the limit, its last lines are still read
+/// to the end — Dart can report the exit before the pipes have drained —
+/// within what remains of the limit. A hook still running after [limit]
+/// is left to finish on its own: this function returns, and having
+/// stopped listening, nothing here waits for it. Its exit is still
+/// tracked by the VM, though — `bin/tina.dart` exits explicitly so a
+/// lingering hook cannot hold the process open through the event loop.
 Future<void> runOnExitHook(
   String command, {
   required RunStatus status,
   required String statusPath,
   required String workingDirectory,
   Duration limit = const Duration(seconds: 5),
+  void Function(List<int> bytes)? output,
 }) async {
   final Process process;
   try {
@@ -174,8 +178,13 @@ Future<void> runOnExitHook(
     return;
   }
   // Bytes straight through: the hook owns its encoding.
-  final out = process.stdout.listen(stderr.add, onError: (Object _) {});
-  final err = process.stderr.listen(stderr.add, onError: (Object _) {});
+  final sink = output ?? stderr.add;
+  final outDone = Completer<void>(), errDone = Completer<void>();
+  final out = process.stdout.listen(sink,
+      onError: (Object _) {}, onDone: outDone.complete);
+  final err = process.stderr.listen(sink,
+      onError: (Object _) {}, onDone: errDone.complete);
+  final clock = Stopwatch()..start();
   final exited = Completer<int?>();
   final timer = Timer(limit, () {
     if (!exited.isCompleted) exited.complete(null);
@@ -186,6 +195,18 @@ Future<void> runOnExitHook(
     if (!exited.isCompleted) exited.complete(-1);
   }));
   final code = await exited.future;
+  if (code != null) {
+    // The hook exited: its output is complete in the pipe, but not
+    // necessarily delivered yet. Wait for both streams to finish, within
+    // what remains of the limit, so a quick hook's last lines are not
+    // lost with the cancel (review follow-up 1). A stream that finished
+    // before the exit is already complete — `asFuture` would hang on it.
+    final remaining = limit - clock.elapsed;
+    if (remaining > Duration.zero) {
+      await Future.wait([outDone.future, errDone.future])
+          .timeout(remaining, onTimeout: () => const <void>[]);
+    }
+  }
   timer.cancel();
   await out.cancel();
   await err.cancel();

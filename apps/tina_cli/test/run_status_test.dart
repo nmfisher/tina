@@ -115,6 +115,55 @@ void main() {
     expect(watch.elapsed, lessThan(const Duration(seconds: 10)));
   });
 
+  test("a quick hook's last lines are read to the end after its exit", () async {
+    // 200 000 lines as fast as the pipe takes them, then exit: the exit
+    // can be reported before the pipes have drained, and what was still
+    // in flight used to be dropped with the cancel.
+    final bytes = <int>[];
+    await runOnExitHook('seq 1 200000',
+        status: _bound,
+        statusPath: '${directory.path}/run.status',
+        workingDirectory: directory.path,
+        output: bytes.addAll);
+    final lines = const LineSplitter().convert(utf8.decode(bytes));
+    expect(lines, hasLength(200000));
+    expect(lines.last, '200000');
+  });
+
+  test('output still in flight after the hook exits is read, within the limit',
+      () async {
+    final bytes = <int>[];
+    final watch = Stopwatch()..start();
+    // The hook exits at once; a child it left behind writes to its
+    // stderr half a second later, keeping the pipe open until then.
+    await runOnExitHook('(sleep 0.5; echo late >&2) & echo done',
+        status: _bound,
+        statusPath: '${directory.path}/run.status',
+        workingDirectory: directory.path,
+        output: bytes.addAll);
+    final text = utf8.decode(bytes);
+    expect(text, contains('done\n'));
+    expect(text, contains('late\n'),
+        reason: 'read to the end of the pipe, not to the exit');
+    expect(watch.elapsed, greaterThanOrEqualTo(const Duration(milliseconds: 400)));
+  });
+
+  test('that drain is bounded by what remains of the limit', () async {
+    final bytes = <int>[];
+    final watch = Stopwatch()..start();
+    // The child holds stderr for far longer than the limit: the drain
+    // stops at the limit, and the hook's side is left to its own devices.
+    await runOnExitHook('(sleep 20; echo late >&2) & echo done',
+        status: _bound,
+        statusPath: '${directory.path}/run.status',
+        workingDirectory: directory.path,
+        limit: const Duration(milliseconds: 400),
+        output: bytes.addAll);
+    expect(utf8.decode(bytes), 'done\n');
+    expect(watch.elapsed, lessThan(const Duration(seconds: 3)),
+        reason: 'the exit is never held open by the hook');
+  });
+
   test('finishing writes the status and runs the hook, in that order',
       () async {
     final path = '${directory.path}/run.status';
