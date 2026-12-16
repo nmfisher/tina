@@ -66,13 +66,20 @@
 # dlopens it in an isolated child, so nothing of it links into tina-wasm-host.
 #
 # Usage:
-#   host/toolchain/build_dart_embedder.sh [--sdk-version 3.14.0]
+#   host/toolchain/build_dart_embedder.sh [--sdk-version 3.14.0] [--tag 3.14.0-ffi1]
 #       [--target linux-x64|macos-arm64] [--output-dir DIR] [--sdk-root DIR]
 #       [--dart-sdk DIR] [--depot-tools DIR] [--jobs N] [--skip-sync]
 #       [--skip-build] [--skip-smoke] [--with-compiler]
-# Env (flags win): DART_SDK_VERSION, TINA_EMBEDDER_TARGET, OUTPUT_DIR,
-#   DART_SDK_SOURCE_ROOT, DART_SDK_DIR, DEPOT_TOOLS_DIR, JOBS,
+# Env (flags win): DART_SDK_VERSION, TINA_EMBEDDER_TAG, TINA_EMBEDDER_TARGET,
+#   OUTPUT_DIR, DART_SDK_SOURCE_ROOT, DART_SDK_DIR, DEPOT_TOOLS_DIR, JOBS,
 #   TINA_EMBEDDER_CACHE (default ~/.cache/tina/dart-embedder).
+#
+# --tag names the RECIPE, and with it the bundle, the add-on and the release
+# they publish to (dart-embedder-<tag>). Default: the SDK tag. When the recipe
+# changes for the same SDK - the dart2wasm FFI patch is why 3.14.0-ffi1 exists
+# - the tag takes a suffix, so a publish never replaces the assets an older
+# tina release built against (release.yml pins DART_EMBEDDER_TAG); it must be
+# the SDK tag or the SDK tag plus "-<something>", and it moves with the SDK.
 #
 # --sdk-root is a gclient root (a .gclient beside an sdk/ checkout); it is
 # created on first use and reused, so a second build only pays the ninja
@@ -91,6 +98,7 @@ EMBEDDER="$TOOLCHAIN/dart_embedder"
 CACHE="${TINA_EMBEDDER_CACHE:-$HOME/.cache/tina/dart-embedder}"
 
 SDK_VERSION="${DART_SDK_VERSION:-3.14.0}"
+TAG="${TINA_EMBEDDER_TAG:-}"
 TARGET="${TINA_EMBEDDER_TARGET:-}"
 OUTPUT_DIR="${OUTPUT_DIR:-$ROOT/build/dart-embedder}"
 SDK_ROOT="${DART_SDK_SOURCE_ROOT:-$CACHE/dart-$SDK_VERSION}"
@@ -104,6 +112,7 @@ WITH_COMPILER=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --sdk-version) SDK_VERSION="$2"; shift 2 ;;
+    --tag) TAG="$2"; shift 2 ;;
     --target) TARGET="$2"; shift 2 ;;
     --output-dir) OUTPUT_DIR="$2"; shift 2 ;;
     --sdk-root) SDK_ROOT="$2"; shift 2 ;;
@@ -125,6 +134,14 @@ case "$SDK_VERSION" in
   3.14.*) ;;
   *) echo "refusing: this recipe is validated against Dart 3.14.x only (got $SDK_VERSION);" \
         "re-check the gn targets in runtime/bin/BUILD.gn and runtime/engine/BUILD.gn first" >&2
+     exit 2 ;;
+esac
+# The tag names the recipe (see the header): the SDK tag, or the SDK tag plus
+# a suffix when the recipe differs for the same SDK - never another SDK.
+TAG="${TAG:-$SDK_VERSION}"
+case "$TAG" in
+  "$SDK_VERSION" | "$SDK_VERSION"-*) ;;
+  *) echo "--tag must be $SDK_VERSION or $SDK_VERSION-<suffix> (got '$TAG'): the bundle is built from $SDK_VERSION" >&2
      exit 2 ;;
 esac
 case "$OUTPUT_DIR" in /*) ;; *) OUTPUT_DIR="$ROOT/$OUTPUT_DIR" ;; esac
@@ -167,7 +184,7 @@ command -v python3 >/dev/null 2>&1 || { echo "python3 is required (gclient, gn.p
 command -v git >/dev/null 2>&1 || { echo "git is required" >&2; exit 1; }
 command -v ar >/dev/null 2>&1 || { echo "ar is required" >&2; exit 1; }
 
-TAG="$SDK_VERSION"                                  # bundle tag = the Dart SDK tag
+TAG="${TAG:-$SDK_VERSION}"                     # the recipe's tag (header): SDK tag, or SDK tag + suffix
 BUNDLE_NAME="libtina_dart_compiler-deps-$TAG-$TARGET"
 BUNDLE="$OUTPUT_DIR/$BUNDLE_NAME"
 

@@ -32,13 +32,20 @@
 # case runner with an empty HOME. Then the componentizer's Rust tests.
 #
 # Durability is the RELEASE, not a workflow artifact: the publish job attaches
-#   libtina_dart_compiler-deps-<dart-sdk-tag>-<target>.tar.gz (+ .sha256)
-#   libtina_dart_compiler-<dart-sdk-tag>-<target>.so|.dylib.gz (+ .sha256)
-# to the `dart-embedder-<dart-sdk-tag>` release (re-running replaces assets of
-# the same name), so consumers pin
+#   libtina_dart_compiler-deps-<tag>-<target>.tar.gz (+ .sha256)
+#   libtina_dart_compiler-<tag>-<target>.so|.dylib.gz (+ .sha256)
+# to the `dart-embedder-<tag>` release (re-running replaces assets of the same
+# name), so consumers pin
 #   https://github.com/<owner>/<repo>/releases/download/dart-embedder-<tag>/
 #     libtina_dart_compiler-deps-<tag>-<target>.tar.gz
-# and verify against the sidecar. make_latest=false: tina's /update resolves
+# and verify against the sidecar. <tag> names the RECIPE, not only the SDK:
+# the SDK tag, plus a suffix when the recipe differs for the same SDK. This
+# recipe builds the SDK's dart2wasm with the FFI/WasmI32 patch, so it
+# publishes as 3.14.0-ffi1 and never replaces the unpatched
+# dart-embedder-3.14.0 assets that older tina releases built against;
+# release.yml pins the tag it consumes (DART_EMBEDDER_TAG) and is bumped
+# deliberately. Bump the suffix whenever the patch or the recipe changes.
+# make_latest=false: tina's /update resolves
 # the repository's latest release, and a deps bundle must never shadow it.
 # The upload-artifact step is only the hand-off between the build, fixture
 # and publish jobs (7 days, not the durable copy). The fixture job is the
@@ -107,8 +114,12 @@ on:
         description: 'Dart SDK tag to build (MAJOR.MINOR.PATCH, e.g. 3.14.0)'
         required: false
         default: '3.14.0'
+      release_tag:
+        description: 'Recipe tag: the SDK tag plus a suffix (e.g. 3.14.0-ffi1). Names the bundles and the dart-embedder-<tag> release'
+        required: false
+        default: '3.14.0-ffi1'
       publish:
-        description: 'Attach the bundles to the dart-embedder-<sdk_version> release'
+        description: 'Attach the bundles to the dart-embedder-<release_tag> release'
         type: boolean
         default: true
 
@@ -121,7 +132,12 @@ permissions:
   contents: read
 
 env:
+  # The SDK the bundle is built from (setup-dart, the SDK checkout).
   DART_SDK_VERSION: ${{ github.event.inputs.sdk_version || '3.14.0' }}
+  # The recipe's tag (see the header): names the bundles, the add-on and the
+  # release. Must be the SDK tag or the SDK tag plus a suffix; the recipe
+  # script refuses anything else.
+  BUNDLE_TAG: ${{ github.event.inputs.release_tag || '3.14.0-ffi1' }}
 
 jobs:
   build:
@@ -175,6 +191,7 @@ jobs:
           echo "official SDK: $dart_sdk ($(cat "$dart_sdk/version"))"
           host/toolchain/build_dart_embedder.sh \
             --sdk-version "$DART_SDK_VERSION" \
+            --tag "$BUNDLE_TAG" \
             --target "${{ matrix.target }}" \
             --dart-sdk "$dart_sdk" \
             --sdk-root "$RUNNER_TEMP/dart-embedder" \
@@ -183,7 +200,7 @@ jobs:
 
       - name: Show the bundle and the add-on
         run: |
-          bundle="build/dart-embedder/libtina_dart_compiler-deps-$DART_SDK_VERSION-${{ matrix.target }}"
+          bundle="build/dart-embedder/libtina_dart_compiler-deps-$BUNDLE_TAG-${{ matrix.target }}"
           cat "$bundle/MANIFEST.txt"
           find "$bundle" -type f -exec ls -lh {} \;
           ls -lh build/dart-embedder/libtina_dart_compiler-*
@@ -193,12 +210,12 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: libtina_dart_compiler-deps-${{ env.DART_SDK_VERSION }}-${{ matrix.target }}
+          name: libtina_dart_compiler-deps-${{ env.BUNDLE_TAG }}-${{ matrix.target }}
           path: |
-            build/dart-embedder/libtina_dart_compiler-deps-${{ env.DART_SDK_VERSION }}-${{ matrix.target }}.tar.gz
-            build/dart-embedder/libtina_dart_compiler-deps-${{ env.DART_SDK_VERSION }}-${{ matrix.target }}.tar.gz.sha256
-            build/dart-embedder/libtina_dart_compiler-${{ env.DART_SDK_VERSION }}-${{ matrix.target }}.${{ matrix.ext }}.gz
-            build/dart-embedder/libtina_dart_compiler-${{ env.DART_SDK_VERSION }}-${{ matrix.target }}.${{ matrix.ext }}.gz.sha256
+            build/dart-embedder/libtina_dart_compiler-deps-${{ env.BUNDLE_TAG }}-${{ matrix.target }}.tar.gz
+            build/dart-embedder/libtina_dart_compiler-deps-${{ env.BUNDLE_TAG }}-${{ matrix.target }}.tar.gz.sha256
+            build/dart-embedder/libtina_dart_compiler-${{ env.BUNDLE_TAG }}-${{ matrix.target }}.${{ matrix.ext }}.gz
+            build/dart-embedder/libtina_dart_compiler-${{ env.BUNDLE_TAG }}-${{ matrix.target }}.${{ matrix.ext }}.gz.sha256
           if-no-files-found: error
           retention-days: 7
 
@@ -216,11 +233,11 @@ jobs:
     env:
       # The bundle's dart2wasm (patched) and its matching platform dill,
       # for every script that runs dart2wasm. A job-level env cannot read
-      # the `env` context, so these repeat the workflow-level definition
-      # instead of naming DART_SDK_VERSION (review round 3, B1: with `env`
-      # here the file was invalid and this job never ran).
-      DART2WASM_SNAPSHOT: ${{ github.workspace }}/bundle-artifact/libtina_dart_compiler-deps-${{ github.event.inputs.sdk_version || '3.14.0' }}-linux-x64/dart2wasm/dart2wasm_product.snapshot
-      PLATFORM_DILL: ${{ github.workspace }}/bundle-artifact/libtina_dart_compiler-deps-${{ github.event.inputs.sdk_version || '3.14.0' }}-linux-x64/dart2wasm_standalone_platform.dill
+      # the `env` context, so these repeat the workflow-level definitions
+      # instead of naming BUNDLE_TAG (review round 3, B1: with `env` here
+      # the file was invalid and this job never ran).
+      DART2WASM_SNAPSHOT: ${{ github.workspace }}/bundle-artifact/libtina_dart_compiler-deps-${{ github.event.inputs.release_tag || '3.14.0-ffi1' }}-linux-x64/dart2wasm/dart2wasm_product.snapshot
+      PLATFORM_DILL: ${{ github.workspace }}/bundle-artifact/libtina_dart_compiler-deps-${{ github.event.inputs.release_tag || '3.14.0-ffi1' }}-linux-x64/dart2wasm_standalone_platform.dill
       WASM_CC: clang
     steps:
       - name: Checkout
@@ -254,15 +271,15 @@ jobs:
       - name: Download the bundle this run built (linux-x64)
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: libtina_dart_compiler-deps-${{ env.DART_SDK_VERSION }}-linux-x64
+          name: libtina_dart_compiler-deps-${{ env.BUNDLE_TAG }}-linux-x64
           path: bundle-artifact
 
       - name: Verify the sidecar and unpack the patched dart2wasm
         run: |
           cd bundle-artifact
           sha256sum -c *.sha256
-          tar xzf libtina_dart_compiler-deps-${{ env.DART_SDK_VERSION }}-linux-x64.tar.gz
-          ls -l libtina_dart_compiler-deps-${{ env.DART_SDK_VERSION }}-linux-x64/dart2wasm/
+          tar xzf libtina_dart_compiler-deps-$BUNDLE_TAG-linux-x64.tar.gz
+          ls -l libtina_dart_compiler-deps-$BUNDLE_TAG-linux-x64/dart2wasm/
 
       - name: Build the packaging tool and the case runner
         run: |
@@ -299,7 +316,7 @@ jobs:
       - name: The standalone packaging crate's tests
         run: cargo test --manifest-path host/crates/tina_componentize/Cargo.toml
   publish:
-    name: publish (release dart-embedder-${{ github.event.inputs.sdk_version || '3.14.0' }})
+    name: publish (release dart-embedder-${{ github.event.inputs.release_tag || '3.14.0-ffi1' }})
     # The fixture job gates publishing: a bundle whose dart2wasm cannot run
     # the fixture (the very thing the patch is for) must not become the
     # release consumers download.
@@ -315,7 +332,7 @@ jobs:
       - name: Download both bundles
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          pattern: libtina_dart_compiler-deps-${{ env.DART_SDK_VERSION }}-*
+          pattern: libtina_dart_compiler-deps-${{ env.BUNDLE_TAG }}-*
           merge-multiple: true
           path: assets
 
@@ -331,8 +348,8 @@ jobs:
       - name: Attach to the dart-embedder release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
-          tag_name: dart-embedder-${{ env.DART_SDK_VERSION }}
-          name: Dart embedder deps ${{ env.DART_SDK_VERSION }}
+          tag_name: dart-embedder-${{ env.BUNDLE_TAG }}
+          name: Dart embedder deps ${{ env.BUNDLE_TAG }} (Dart SDK ${{ env.DART_SDK_VERSION }})
           body: |
             Static Dart AOT runtime archives + embedder headers +
             `dart2wasm_product.snapshot` / `dart2wasm_standalone_platform.dill`, and the

@@ -123,9 +123,11 @@ the argument-contract check) in ~3 s with `--test-threads=1`.
 Two releases carry an add-on built from this crate, from the same recipe:
 
 - `.github/workflows/dart-embedder.yml` builds the deps bundle AND the
-  add-on per target and publishes both on the `dart-embedder-<sdk-tag>`
+  add-on per target and publishes both on the `dart-embedder-<tag>`
   release — the CI/dev artifact (the recipe's own proof: the crate's tests
-  run there, on both targets).
+  run there, on both targets). The tag names the recipe, not only the SDK:
+  `3.14.0-ffi1` is the 3.14.0 SDK's dart2wasm with the FFI/WasmI32 patch,
+  published beside — never over — the unpatched `dart-embedder-3.14.0`.
 - `.github/workflows/release.yml` builds the add-on RELEASED hosts use: it
   fetches the pinned deps bundle from that release (sha256-verified), the
   SDK's clang + Debian sysroot as CIPD packages at the SDK's pins

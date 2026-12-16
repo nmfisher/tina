@@ -1,4 +1,4 @@
-# Dart AOT embedder bundle (`libtina_dart_compiler-deps-<dart-sdk-tag>-<target>`)
+# Dart AOT embedder bundle (`libtina_dart_compiler-deps-<tag>-<target>`)
 
 `../build_dart_embedder.sh` builds, from the Dart SDK source at a pinned
 tag, the static archives PR 3 links into `libtina_dart_compiler`: the Dart
@@ -10,19 +10,30 @@ bundles as release assets; normal tina CI never compiles the Dart VM.
 
 ## Where the bundles live (durability)
 
-Release assets under `dart-embedder-<dart-sdk-tag>`, never a workflow
-artifact (those expire; the workflow's 7-day upload is only the hand-off
-between its build and publish jobs):
+Release assets under `dart-embedder-<tag>`, never a workflow artifact
+(those expire; the workflow's 7-day upload is only the hand-off between its
+build and publish jobs). `<tag>` names the recipe: the Dart SDK tag, plus a
+suffix when the recipe differs for the same SDK. This recipe applies the
+dart2wasm FFI/WasmI32 patch to the 3.14.0 SDK, so its tag is `3.14.0-ffi1`
+(`--tag` to the script; the default is the SDK tag, and the script refuses
+a tag that names another SDK):
 
 ```
-https://github.com/nmfisher/tina/releases/download/dart-embedder-3.14.0/
-  libtina_dart_compiler-deps-3.14.0-linux-x64.tar.gz      + .sha256
-  libtina_dart_compiler-deps-3.14.0-macos-arm64.tar.gz    + .sha256
+https://github.com/nmfisher/tina/releases/download/dart-embedder-3.14.0-ffi1/
+  libtina_dart_compiler-deps-3.14.0-ffi1-linux-x64.tar.gz      + .sha256
+  libtina_dart_compiler-deps-3.14.0-ffi1-macos-arm64.tar.gz    + .sha256
 ```
+
+The unpatched `dart-embedder-3.14.0` release stays as it was: a publish of
+`-ffi1` cannot replace its assets, so an older tina release rebuilt from
+its own tag (its `release.yml` pins `3.14.0`) still gets the bundle it
+shipped with. Bump the suffix whenever the patch or the recipe changes;
+`release.yml`'s `DART_EMBEDDER_TAG` is bumped deliberately to match.
 
 A push to main that touches the recipe republishes (same-name assets are
-replaced); a `workflow_dispatch` publishes by default; pull requests only
-build and smoke. The release is `make_latest=false` so tina's `/update`
+replaced within the tag's release); a `workflow_dispatch` publishes by
+default (`release_tag` names the release); pull requests only build and
+smoke. The release is `make_latest=false` so tina's `/update`
 never sees it. A consumer pins the URL, downloads the tarball and verifies
 it against the sidecar (`sha256sum -c`), then the inner `SHA256SUMS`.
 Tarballs are byte-reproducible for a given tag (sorted entries, uid/gid 0,
