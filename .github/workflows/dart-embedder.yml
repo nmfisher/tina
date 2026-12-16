@@ -215,9 +215,12 @@ jobs:
     timeout-minutes: 45
     env:
       # The bundle's dart2wasm (patched) and its matching platform dill,
-      # for every script that runs dart2wasm.
-      DART2WASM_SNAPSHOT: ${{ github.workspace }}/bundle-artifact/libtina_dart_compiler-deps-${{ env.DART_SDK_VERSION }}-linux-x64/dart2wasm/dart2wasm_product.snapshot
-      PLATFORM_DILL: ${{ github.workspace }}/bundle-artifact/libtina_dart_compiler-deps-${{ env.DART_SDK_VERSION }}-linux-x64/dart2wasm_standalone_platform.dill
+      # for every script that runs dart2wasm. A job-level env cannot read
+      # the `env` context, so these repeat the workflow-level definition
+      # instead of naming DART_SDK_VERSION (review round 3, B1: with `env`
+      # here the file was invalid and this job never ran).
+      DART2WASM_SNAPSHOT: ${{ github.workspace }}/bundle-artifact/libtina_dart_compiler-deps-${{ github.event.inputs.sdk_version || '3.14.0' }}-linux-x64/dart2wasm/dart2wasm_product.snapshot
+      PLATFORM_DILL: ${{ github.workspace }}/bundle-artifact/libtina_dart_compiler-deps-${{ github.event.inputs.sdk_version || '3.14.0' }}-linux-x64/dart2wasm_standalone_platform.dill
       WASM_CC: clang
     steps:
       - name: Checkout
