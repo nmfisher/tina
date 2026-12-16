@@ -12,7 +12,9 @@ tags: [headless, goals, cli, exit-codes, status-file, sandbox, harness]
 
 # Quick wins from the harness triage: items 5, 6, 4, 10
 
-Source: `.tickets/harness-complaints-triage.md` (on `asb/session-normal`),
+Source: `.tickets/harness-complaints-triage.md` (on this branch — moved
+here from `asb/session-normal` at the PR #121 review, where it did not
+belong),
 "Quick wins, ship first". Branch `asb/headless-quick-wins`, cut from
 `origin/main` `7da301aa` (v0.10.32), one commit per item, in the triage's
 order (4 records the codes 5 defines). Nothing pushed.
