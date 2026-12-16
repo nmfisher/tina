@@ -65,7 +65,9 @@
 # compiles hello.dart --standalone with the bundled
 # dart2wasm_standalone_platform.dill, also through the archive (a real
 # frontend workload: a --mode=product runtime passes --help and segfaults on
-# it; and the SDK's web/JS dill fails exactly this compile).
+# it; and the SDK's web/JS dill fails exactly this compile). The tarball itself
+# is then checked, in the build job, against the layout the fixture job's
+# paths are derived from (BUNDLE_DART2WASM_SNAPSHOT / BUNDLE_PLATFORM_DILL).
 name: dart-embedder
 
 on:
@@ -138,6 +140,17 @@ env:
   # release. Must be the SDK tag or the SDK tag plus a suffix; the recipe
   # script refuses anything else.
   BUNDLE_TAG: ${{ github.event.inputs.release_tag || '3.14.0-ffi1' }}
+  # Where the bundle keeps its dart2wasm (assemble_bundle.sh's layout — the
+  # contract tina_dart_compiler's include_bytes! and release.yml's wasm
+  # runner build rely on). ONE definition for the whole workflow: the build
+  # job checks every tarball against these before uploading it, and the
+  # fixture job turns them into the absolute paths its scripts take as
+  # DART2WASM_SNAPSHOT and PLATFORM_DILL. Spelled out a second time in the
+  # fixture job's env, PLATFORM_DILL once named the bundle's root: the first
+  # fixture run (49821120951, main) failed on two bundles that were fine,
+  # two jobs after the builds that could have said so.
+  BUNDLE_DART2WASM_SNAPSHOT: dart2wasm/dart2wasm_product.snapshot
+  BUNDLE_PLATFORM_DILL: dart2wasm/dart2wasm_standalone_platform.dill
 
 jobs:
   build:
@@ -198,6 +211,19 @@ jobs:
             --output-dir build/dart-embedder \
             --with-compiler
 
+      # On the tarball about to be uploaded, against the paths the fixture
+      # job will derive from it (BUNDLE_DART2WASM_SNAPSHOT / BUNDLE_PLATFORM_DILL)
+      # — so a bundle without either file at either path fails HERE, in the
+      # build job, not two jobs later in the fixture (run 49821120951). The
+      # recipe runs the same check with its own defaults; this one adds the
+      # workflow's expectation, which the recipe cannot see.
+      - name: Check the bundle's layout against the paths the fixture expects
+        run: |
+          host/toolchain/dart_embedder/check_bundle_layout.sh \
+            "build/dart-embedder/libtina_dart_compiler-deps-$BUNDLE_TAG-${{ matrix.target }}.tar.gz" \
+            "libtina_dart_compiler-deps-$BUNDLE_TAG-${{ matrix.target }}" \
+            "$BUNDLE_DART2WASM_SNAPSHOT" "$BUNDLE_PLATFORM_DILL"
+
       - name: Show the bundle and the add-on
         run: |
           bundle="build/dart-embedder/libtina_dart_compiler-deps-$BUNDLE_TAG-${{ matrix.target }}"
@@ -231,13 +257,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      # The bundle's dart2wasm (patched) and its matching platform dill,
-      # for every script that runs dart2wasm. A job-level env cannot read
-      # the `env` context, so these repeat the workflow-level definitions
-      # instead of naming BUNDLE_TAG (review round 3, B1: with `env` here
-      # the file was invalid and this job never ran).
-      DART2WASM_SNAPSHOT: ${{ github.workspace }}/bundle-artifact/libtina_dart_compiler-deps-${{ github.event.inputs.release_tag || '3.14.0-ffi1' }}-linux-x64/dart2wasm/dart2wasm_product.snapshot
-      PLATFORM_DILL: ${{ github.workspace }}/bundle-artifact/libtina_dart_compiler-deps-${{ github.event.inputs.release_tag || '3.14.0-ffi1' }}-linux-x64/dart2wasm_standalone_platform.dill
       WASM_CC: clang
     steps:
       - name: Checkout
@@ -280,6 +299,20 @@ jobs:
           sha256sum -c *.sha256
           tar xzf libtina_dart_compiler-deps-$BUNDLE_TAG-linux-x64.tar.gz
           ls -l libtina_dart_compiler-deps-$BUNDLE_TAG-linux-x64/dart2wasm/
+
+      # The bundle's dart2wasm (patched) and its matching platform dill, for
+      # every script that runs dart2wasm (build_wasm.sh and its siblings take
+      # them as DART2WASM_SNAPSHOT / PLATFORM_DILL): the workflow's one
+      # definition of the layout (BUNDLE_DART2WASM_SNAPSHOT / BUNDLE_PLATFORM_DILL),
+      # made absolute now that the bundle is unpacked. A job-level env
+      # cannot read the `env` context (review round 3, B1), and these used to
+      # be spelled out there — see the workflow-level comment.
+      - name: Point the fixture at the bundle's dart2wasm (DART2WASM_SNAPSHOT, PLATFORM_DILL)
+        run: |
+          bundle="$GITHUB_WORKSPACE/bundle-artifact/libtina_dart_compiler-deps-$BUNDLE_TAG-linux-x64"
+          echo "DART2WASM_SNAPSHOT=$bundle/$BUNDLE_DART2WASM_SNAPSHOT" >> "$GITHUB_ENV"
+          echo "PLATFORM_DILL=$bundle/$BUNDLE_PLATFORM_DILL" >> "$GITHUB_ENV"
+          ls -l "$bundle/$BUNDLE_DART2WASM_SNAPSHOT" "$bundle/$BUNDLE_PLATFORM_DILL"
 
       - name: Build the packaging tool and the case runner
         run: |

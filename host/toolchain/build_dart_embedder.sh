@@ -463,6 +463,11 @@ rm -f "$BUNDLE_NAME.tar.gz" "$BUNDLE_NAME.tar.gz.sha256"
 # can only discover after the whole SDK build).
 SDK_EPOCH="$(git -C "$SDK" log -1 --format=%ct)"
 python3 "$EMBEDDER/deterministic_tar.py" "$BUNDLE_NAME.tar.gz" "$SDK_EPOCH" "$BUNDLE_NAME"
+# The layout its consumers rely on, on the tarball itself — before the
+# sidecar exists and before the workflow hands it on: both dart2wasm files
+# (the fixture job's DART2WASM_SNAPSHOT / PLATFORM_DILL, tina_dart_compiler's
+# include_bytes!), the archives, MANIFEST.txt, SHA256SUMS.
+"$EMBEDDER/check_bundle_layout.sh" "$OUTPUT_DIR/$BUNDLE_NAME.tar.gz" "$BUNDLE_NAME"
 if command -v sha256sum >/dev/null 2>&1; then
   sha256sum "$BUNDLE_NAME.tar.gz" > "$BUNDLE_NAME.tar.gz.sha256"
 else
