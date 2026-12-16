@@ -211,6 +211,40 @@ void main() {
     }
   });
 
+  // The session/persistence store opts into NORMAL (the per-store
+  // override); everything else keeps the FULL default pinned above.
+  test('a store may opt into NORMAL; it too is set on every connection', () {
+    for (final file in [path('normal.db'), ':memory:']) {
+      Database open() => openTinaDatabase(file,
+          schemaVersion: 1,
+          migrate: (_) {},
+          synchronous: TinaSynchronous.normal);
+      final first = open();
+      expect(first.select('PRAGMA synchronous').single['synchronous'], 1,
+          reason: '1 is NORMAL');
+      expect(first.select('PRAGMA journal_mode').single['journal_mode'],
+          file == ':memory:' ? 'memory' : 'wal',
+          reason: 'NORMAL is a durability level under WAL, not another journal mode');
+      // Resetting the pragma on a live connection cannot leak into the next one.
+      first.execute('PRAGMA synchronous=FULL');
+      final second = open();
+      expect(second.select('PRAGMA synchronous').single['synchronous'], 1);
+      second.close();
+      first.close();
+      final reopened = open();
+      expect(reopened.select('PRAGMA synchronous').single['synchronous'], 1);
+      reopened.close();
+      // The level belongs to the connection, not to the file: the same
+      // file opened with the default is FULL again.
+      if (file != ':memory:') {
+        final defaulted =
+            openTinaDatabase(file, schemaVersion: 1, migrate: (_) {});
+        expect(defaulted.select('PRAGMA synchronous').single['synchronous'], 2);
+        defaulted.close();
+      }
+    }
+  });
+
   test('refuses a temporary file that cannot enter WAL before migrating', () {
     var migrated = false;
     // An empty filename asks SQLite for a temporary on-disk database. It

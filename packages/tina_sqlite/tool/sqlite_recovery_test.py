@@ -29,10 +29,16 @@ def main():
                         str(REPO / 'tool/perf/sqlite_batches.dart'), '-o', str(root / 'writer')],
                        cwd=REPO, check=True, capture_output=True, timeout=120)
         command = [str(root / 'writer/bundle/bin/sqlite_batches')]
-        for mode in ['before', 'after']:
-            db, ready = root / f'{mode}.db', root / f'{mode}.ready'
-            with (root / f'{mode}.stderr').open('w+') as errors:
-                process = subprocess.Popen(command + [mode, str(db), str(ready)],
+        # (mode, durability level): FULL is every tina store's default;
+        # NORMAL is the session store's. Every combination must survive a
+        # SIGKILL with every acknowledged commit readable — NORMAL differs
+        # from FULL only in what a power loss (not tested here) may lose.
+        for mode, level in [('before', 'full'), ('after', 'full'),
+                            ('before', 'normal'), ('after', 'normal')]:
+            db = root / f'{mode}-{level}.db'
+            ready = root / f'{mode}-{level}.ready'
+            with (root / f'{mode}-{level}.stderr').open('w+') as errors:
+                process = subprocess.Popen(command + [mode, str(db), str(ready)] + ([level] if level != 'full' else []),
                                            cwd=REPO, stdin=subprocess.PIPE,
                                            stdout=subprocess.DEVNULL, stderr=errors,
                                            start_new_session=True)
@@ -57,7 +63,7 @@ def main():
                 assert len(payloads) == (1 if mode == 'before' else 1001)
                 if mode == 'after':
                     assert [row['seq'] for row in payloads[1:]] == list(range(1000))
-            print(f'{mode} commit: integrity and atomic recovery passed', flush=True)
+            print(f'{mode} commit, synchronous={level.upper()}: integrity and atomic recovery passed', flush=True)
 
         db = root / 'concurrent.db'
         # Initialize before the two processes race for write locks.

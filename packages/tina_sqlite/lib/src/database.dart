@@ -16,13 +16,52 @@
 /// Pragmas are set at open, before the migration, exactly as the
 /// classification store sets them: foreign keys on, a busy timeout so a
 /// second process waits instead of erroring, WAL so readers don't block
-/// the writer.
+/// the writer, and a [TinaSynchronous] level — FULL by default, so that a
+/// successful write has reached the disk when it is acknowledged; a store
+/// may opt into NORMAL where losing the last few commits to a power loss
+/// is the cheaper trade (see [TinaSynchronous]).
 library;
 
 import 'package:sqlite3/sqlite3.dart';
 
+/// How far a committed write has traveled before SQLite reports success.
+///
+/// Both levels run under WAL, so in both a database is **consistent after
+/// any crash**: a reader sees every committed transaction or none of them,
+/// and never a half-written one. They differ in what a crash can lose.
+///
+/// * [full] — a successful write acknowledges the FULL commit, including
+///   its WAL sync: what the process saw as committed is on the disk, and a
+///   power loss moments later loses nothing. Costs an fsync per commit —
+///   the price, and the protection, are the disk's and the OS's: ~9 ms per
+///   small commit against ~0.1 ms for NORMAL on a Linux container or a
+///   slow external drive, 0.05 ms on a Mac's internal APFS volume, where
+///   `fsync` never flushed the drive cache anyway (the session store
+///   commits once per appended batch; docs/persistence-durability.md has
+///   the measurements).
+/// * [normal] — a successful write acknowledges the commit as the OS has
+///   it. Any **process** crash (`kill -9` included) loses nothing: the
+///   pages are the OS's, not the process's. A **power loss** or OS crash
+///   may lose the transactions committed since the last WAL sync — under
+///   NORMAL SQLite syncs the WAL only at checkpoints, and between them the
+///   data is the OS's to write back, so the loss can span several
+///   completed turns, not only the one in flight. For an insert-only log
+///   it is a suffix of whole entries, never a hole: the file stays
+///   consistent, the earlier entries stay readable, and a resume replays
+///   from the last recorded entry.
+///
+/// Acceptable for [normal]: an append-only log whose tail is cheap to
+/// lose — the session/persistence store, where the turns since the last
+/// WAL sync are replayed from their recorded inputs, and whatever remote
+/// side effects they had may happen twice. Not acceptable: anything a user
+/// was told is saved (a grant, a consent, a setting, a channel checkpoint),
+/// which keeps [full]. The level is set on every connection — it is not a
+/// persistent file setting — so a file's durability is a property of
+/// whoever opens it, and two stores may share a file with different levels.
+enum TinaSynchronous { full, normal }
+
 /// The pragma block every tina database gets at open.
-void _setPragmas(Database db, String file) {
+void _setPragmas(Database db, String file, TinaSynchronous synchronous) {
   db.execute('PRAGMA foreign_keys=ON');
   db.execute('PRAGMA busy_timeout=5000');
   final mode = db.select('PRAGMA journal_mode=WAL').single['journal_mode'];
@@ -31,9 +70,10 @@ void _setPragmas(Database db, String file) {
   if (mode != 'wal' && !(file == ':memory:' && mode == 'memory')) {
     throw StateError('Cannot enable WAL for $file (journal_mode=$mode)');
   }
-  // A successful write acknowledges the FULL commit, including its WAL sync.
   // Set this on every connection; synchronous is not a persistent file setting.
-  db.execute('PRAGMA synchronous=FULL');
+  db.execute(synchronous == TinaSynchronous.full
+      ? 'PRAGMA synchronous=FULL'
+      : 'PRAGMA synchronous=NORMAL');
 }
 
 /// Thrown when the file on disk was written by a different (usually
@@ -71,6 +111,10 @@ typedef TinaMigration = void Function(Database db);
 /// winner's migration instead of re-running it. [afterFreshRead] lets a
 /// test run as that winning process between the stale version read and
 /// the lock — for a fresh read AND for an outdated-version read alike.
+///
+/// [synchronous] is the connection's durability level ([TinaSynchronous]);
+/// the default, [TinaSynchronous.full], is today's behavior for every
+/// store. The session/persistence store passes [TinaSynchronous.normal].
 Database openTinaDatabase(
   String file, {
   required int schemaVersion,
@@ -84,11 +128,12 @@ Database openTinaDatabase(
   Map<int, TinaMigration> migrations = const {},
   bool create = true,
   void Function()? afterFreshRead,
+  TinaSynchronous synchronous = TinaSynchronous.full,
 }) {
   final db = sqlite3.open(file,
       mode: create ? OpenMode.readWriteCreate : OpenMode.readWrite);
   try {
-    _setPragmas(db, file);
+    _setPragmas(db, file, synchronous);
     final version = db.userVersion;
     if (version == schemaVersion) return db;
     if (version > schemaVersion) {

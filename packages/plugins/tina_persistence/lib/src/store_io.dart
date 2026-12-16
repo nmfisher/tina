@@ -26,11 +26,27 @@
 /// failure poisons the link and every later call reports the original
 /// cause, so a broken store fails loudly instead of silently dropping
 /// entries.
+///
+/// Durability: this store opens its connection with
+/// `PRAGMA synchronous=NORMAL` under WAL ([SessionStore.synchronous]) —
+/// the one tina store that does. Committed entries survive any process
+/// crash (`kill -9` too: the OS holds the pages); a power loss may lose
+/// the turns committed since the last WAL sync — NORMAL syncs only at
+/// checkpoints, and between them the data is the OS's to write back —
+/// which for this insert-only log is a suffix of whole entries, never a
+/// hole, never corruption. A resume replays those turns from their
+/// recorded inputs; their remote side effects, though, may already have
+/// happened. The fsync per appended batch that FULL cost was the dominant
+/// per-entry write cost (the price is the disk's and the OS's:
+/// `TinaSynchronous`, and the matrix in docs/persistence-durability.md);
+/// every other store (grants, settings, channel checkpoints, memory)
+/// keeps FULL.
 library;
 
 import '../session_store_api.dart';
 export '../session_store_api.dart';
 import 'dart:convert';
+import 'package:meta/meta.dart' show visibleForTesting;
 import 'package:sqlite3/sqlite3.dart' show Database;
 import 'package:tina_core/tina_core.dart';
 import 'package:tina_sqlite/tina_sqlite.dart';
@@ -56,6 +72,11 @@ final class SessionStore implements SessionStoreApi {
   /// refused.
   static const schemaVersion = 2;
 
+  /// This connection's durability level: NORMAL under WAL, the one tina
+  /// store that does. The contract is `TinaSynchronous`; what it means for
+  /// this log is stated once, in the library doc above.
+  static const synchronous = TinaSynchronous.normal;
+
   /// Open (or create) the store at [path]. Never silently degrades: a
   /// file from a newer schema throws before anything is written.
   static SessionStore open(String path) {
@@ -65,6 +86,7 @@ final class SessionStore implements SessionStoreApi {
         path,
         schemaVersion: schemaVersion,
         migrate: (d) => createEntryLogTable(d, table: 'log_registry'),
+        synchronous: synchronous,
       );
     } on Object catch (e) {
       throw SessionStoreException('cannot open session store $path', e);
@@ -75,6 +97,13 @@ final class SessionStore implements SessionStoreApi {
 
   Never _fail(String doing, Object e) =>
       throw SessionStoreException('session store $file failed while $doing', e);
+
+  /// The live connection's `PRAGMA synchronous` (2 = FULL, 1 = NORMAL):
+  /// what [open] actually set. For the tests that pin the contract; no
+  /// caller needs it at runtime.
+  @visibleForTesting
+  int get synchronousPragma => _log.guard((d) =>
+      d.select('PRAGMA synchronous').single['synchronous'] as int);
 
   Map<String, Object?> _payloadOf(SessionEntry e) =>
       Map<String, Object?>.of(e.toJson());
@@ -213,7 +242,10 @@ final class SessionStore implements SessionStoreApi {
   /// session (`slice`), so interleaved writers — a parent's turn and a
   /// child's spawn running through one file — stay attributed when
   /// readers come back.
-  /// Each nonempty call is one FULL transaction, regardless of entry count.
+  /// Each nonempty call is one transaction — every entry in it commits
+  /// together, or none does — regardless of entry count; its durability
+  /// level is [synchronous] (the library doc says what a power loss may
+  /// cost).
   void append(String sessionId, List<SessionEntry> entries) {
     try {
       _log.appendAll([
