@@ -5,8 +5,10 @@
 # both as release assets, so normal tina CI never compiles the Dart VM.
 #
 # The recipe is host/toolchain/build_dart_embedder.sh (see its header for the
-# gn targets and the PRODUCT / -fPIC findings); this workflow only wires
-# runners, the official SDK the bundle's snapshot comes from, and publishing:
+# gn targets, the PRODUCT / -fPIC findings and the two checked-in SDK
+# patches: -fPIC and dart2wasm's FFI/WasmI32 fix); this workflow only wires
+# runners, the official SDK the bundle's platform dill comes from, and
+# publishing:
 #
 #   push to main touching the recipe   → both targets build and publish
 #   pull_request touching the recipe   → both targets build + smoke; nothing
@@ -14,17 +16,42 @@
 #   workflow_dispatch                  → build; publish (default) attaches the
 #                                        tarballs + .sha256 to the release
 #
+# The `fixture` job (PR 2's proof that the same `@Native` FFI declarations
+# run natively and under Wasm) consumes the bundle this run built — the
+# same artifact hand-off the publish job uses — so it always tests the
+# patched dart2wasm, never a stale release. It is the WHOLE fixture
+# pipeline, the one place it can run (the `@Native` declarations do not
+# compile on the stock dart2wasm, so ci.yml cannot host it): the packaging
+# failure cases through the public CLI (a malformed or unsafe link — a
+# missing export, a module with its own memory behind the program's
+# pointers, a stale artifact at the output paths — must fail at packaging
+# with a named cause and leave nothing), the reverse-ordered sibling case,
+# the native reference test, and the pass condition (the native AOT app
+# and the Wasm component built from the same declarations agree on the
+# recorded values). It needs no Tina config: the fixture scripts run the
+# case runner with an empty HOME. Then the componentizer's Rust tests.
+#
 # Durability is the RELEASE, not a workflow artifact: the publish job attaches
-#   libtina_dart_compiler-deps-<dart-sdk-tag>-<target>.tar.gz (+ .sha256)
-#   libtina_dart_compiler-<dart-sdk-tag>-<target>.so|.dylib.gz (+ .sha256)
-# to the `dart-embedder-<dart-sdk-tag>` release (re-running replaces assets of
-# the same name), so consumers pin
+#   libtina_dart_compiler-deps-<tag>-<target>.tar.gz (+ .sha256)
+#   libtina_dart_compiler-<tag>-<target>.so|.dylib.gz (+ .sha256)
+# to the `dart-embedder-<tag>` release (re-running replaces assets of the same
+# name), so consumers pin
 #   https://github.com/<owner>/<repo>/releases/download/dart-embedder-<tag>/
 #     libtina_dart_compiler-deps-<tag>-<target>.tar.gz
-# and verify against the sidecar. make_latest=false: tina's /update resolves
+# and verify against the sidecar. <tag> names the RECIPE, not only the SDK:
+# the SDK tag, plus a suffix when the recipe differs for the same SDK. This
+# recipe builds the SDK's dart2wasm with the FFI/WasmI32 patch, so it
+# publishes as 3.14.0-ffi1 and never replaces the unpatched
+# dart-embedder-3.14.0 assets that older tina releases built against;
+# release.yml pins the tag it consumes (DART_EMBEDDER_TAG) and is bumped
+# deliberately. Bump the suffix whenever the patch or the recipe changes.
+# make_latest=false: tina's /update resolves
 # the repository's latest release, and a deps bundle must never shadow it.
-# The upload-artifact step is only the hand-off between the build and publish
-# jobs (7 days, not the durable copy).
+# The upload-artifact step is only the hand-off between the build, fixture
+# and publish jobs (7 days, not the durable copy). The fixture job is the
+# whole Dart-calls-C-through-Wasm pipeline (see its comment); ci.yml keeps
+# only the host crate's Dart-free Rust tests (`host_rust`), because the
+# fixture needs the patched dart2wasm this workflow builds.
 #
 # Each target runs natively (no cross builds): the SDK's gn config and
 # toolchain are per-host, and macos-latest runners are Apple silicon, which
@@ -47,11 +74,39 @@ on:
     paths:
       - 'host/toolchain/build_dart_embedder.sh'
       - 'host/toolchain/dart_embedder/**'
+      - 'host/testdata/c_fixture/**'
+      - 'host/src/componentize/**'
+      - 'host/crates/tina_componentize/**'
+      # The fixture job's other halves: the case runner (and the config
+      # discovery it boots with), the compile profile the componentizer's
+      # validator mirrors, the host crate's manifest and its tests.
+      - 'host/src/runner.rs'
+      - 'host/src/policy.rs'
+      - 'host/src/bin/case_runner.rs'
+      - 'host/src/main.rs'
+      - 'host/src/compile_profile.rs'
+      - 'host/Cargo.toml'
+      - 'host/Cargo.lock'
+      - 'host/tests/componentize_test.rs'
       - '.github/workflows/dart-embedder.yml'
   pull_request:
     paths:
       - 'host/toolchain/build_dart_embedder.sh'
       - 'host/toolchain/dart_embedder/**'
+      - 'host/testdata/c_fixture/**'
+      - 'host/src/componentize/**'
+      - 'host/crates/tina_componentize/**'
+      # The fixture job's other halves: the case runner (and the config
+      # discovery it boots with), the compile profile the componentizer's
+      # validator mirrors, the host crate's manifest and its tests.
+      - 'host/src/runner.rs'
+      - 'host/src/policy.rs'
+      - 'host/src/bin/case_runner.rs'
+      - 'host/src/main.rs'
+      - 'host/src/compile_profile.rs'
+      - 'host/Cargo.toml'
+      - 'host/Cargo.lock'
+      - 'host/tests/componentize_test.rs'
       - '.github/workflows/dart-embedder.yml'
   workflow_dispatch:
     inputs:
@@ -59,12 +114,16 @@ on:
         description: 'Dart SDK tag to build (MAJOR.MINOR.PATCH, e.g. 3.14.0)'
         required: false
         default: '3.14.0'
+      release_tag:
+        description: 'Recipe tag: the SDK tag plus a suffix (e.g. 3.14.0-ffi1). Names the bundles and the dart-embedder-<tag> release'
+        required: false
+        default: '3.14.0-ffi1'
       publish:
-        description: 'Attach the bundles to the dart-embedder-<sdk_version> release'
+        description: 'Attach the bundles to the dart-embedder-<release_tag> release'
         type: boolean
         default: true
 
-# Superseded commits do not need to occupy two ~15-minute runners.
+# Superseded commits do not need to occupy the ~15-minute runners.
 concurrency:
   group: dart-embedder-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
@@ -73,7 +132,12 @@ permissions:
   contents: read
 
 env:
+  # The SDK the bundle is built from (setup-dart, the SDK checkout).
   DART_SDK_VERSION: ${{ github.event.inputs.sdk_version || '3.14.0' }}
+  # The recipe's tag (see the header): names the bundles, the add-on and the
+  # release. Must be the SDK tag or the SDK tag plus a suffix; the recipe
+  # script refuses anything else.
+  BUNDLE_TAG: ${{ github.event.inputs.release_tag || '3.14.0-ffi1' }}
 
 jobs:
   build:
@@ -127,6 +191,7 @@ jobs:
           echo "official SDK: $dart_sdk ($(cat "$dart_sdk/version"))"
           host/toolchain/build_dart_embedder.sh \
             --sdk-version "$DART_SDK_VERSION" \
+            --tag "$BUNDLE_TAG" \
             --target "${{ matrix.target }}" \
             --dart-sdk "$dart_sdk" \
             --sdk-root "$RUNNER_TEMP/dart-embedder" \
@@ -135,28 +200,133 @@ jobs:
 
       - name: Show the bundle and the add-on
         run: |
-          bundle="build/dart-embedder/libtina_dart_compiler-deps-$DART_SDK_VERSION-${{ matrix.target }}"
+          bundle="build/dart-embedder/libtina_dart_compiler-deps-$BUNDLE_TAG-${{ matrix.target }}"
           cat "$bundle/MANIFEST.txt"
           find "$bundle" -type f -exec ls -lh {} \;
           ls -lh build/dart-embedder/libtina_dart_compiler-*
           cat build/dart-embedder/libtina_dart_compiler-*.bake.env
 
-      # Hand-off to the publish job only; the release is the durable copy.
+      # Hand-off to the fixture and publish jobs; the release is the durable copy.
       - name: Upload artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: libtina_dart_compiler-deps-${{ env.DART_SDK_VERSION }}-${{ matrix.target }}
+          name: libtina_dart_compiler-deps-${{ env.BUNDLE_TAG }}-${{ matrix.target }}
           path: |
-            build/dart-embedder/libtina_dart_compiler-deps-${{ env.DART_SDK_VERSION }}-${{ matrix.target }}.tar.gz
-            build/dart-embedder/libtina_dart_compiler-deps-${{ env.DART_SDK_VERSION }}-${{ matrix.target }}.tar.gz.sha256
-            build/dart-embedder/libtina_dart_compiler-${{ env.DART_SDK_VERSION }}-${{ matrix.target }}.${{ matrix.ext }}.gz
-            build/dart-embedder/libtina_dart_compiler-${{ env.DART_SDK_VERSION }}-${{ matrix.target }}.${{ matrix.ext }}.gz.sha256
+            build/dart-embedder/libtina_dart_compiler-deps-${{ env.BUNDLE_TAG }}-${{ matrix.target }}.tar.gz
+            build/dart-embedder/libtina_dart_compiler-deps-${{ env.BUNDLE_TAG }}-${{ matrix.target }}.tar.gz.sha256
+            build/dart-embedder/libtina_dart_compiler-${{ env.BUNDLE_TAG }}-${{ matrix.target }}.${{ matrix.ext }}.gz
+            build/dart-embedder/libtina_dart_compiler-${{ env.BUNDLE_TAG }}-${{ matrix.target }}.${{ matrix.ext }}.gz.sha256
           if-no-files-found: error
           retention-days: 7
 
-  publish:
-    name: publish (release dart-embedder-${{ github.event.inputs.sdk_version || '3.14.0' }})
+  # The whole fixture pipeline (see the header): the packaging failure
+  # cases, the reverse-ordered sibling case, the native reference test,
+  # the pass condition, then the componentizer's Rust tests. The dart2wasm
+  # it runs is the one this run built from the patched SDK — the artifact
+  # hand-off, not a release — so a patch that breaks the fixture fails here
+  # before anything is published.
+  fixture:
+    name: fixture (Dart calls C through Wasm)
     needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      # The bundle's dart2wasm (patched) and its matching platform dill,
+      # for every script that runs dart2wasm. A job-level env cannot read
+      # the `env` context, so these repeat the workflow-level definitions
+      # instead of naming BUNDLE_TAG (review round 3, B1: with `env` here
+      # the file was invalid and this job never ran).
+      DART2WASM_SNAPSHOT: ${{ github.workspace }}/bundle-artifact/libtina_dart_compiler-deps-${{ github.event.inputs.release_tag || '3.14.0-ffi1' }}-linux-x64/dart2wasm/dart2wasm_product.snapshot
+      PLATFORM_DILL: ${{ github.workspace }}/bundle-artifact/libtina_dart_compiler-deps-${{ github.event.inputs.release_tag || '3.14.0-ffi1' }}-linux-x64/dart2wasm_standalone_platform.dill
+      WASM_CC: clang
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      # The official SDK at the bundle's tag runs the bundle's dart2wasm
+      # snapshot (the build checked the two runtimes' banners match), and
+      # `dart build cli` builds the native AOT reference app.
+      - name: Set up Dart ${{ env.DART_SDK_VERSION }}
+        uses: dart-lang/setup-dart@7654d458321ee25acccccfdb86cd48bd95768ff1 # v1.8.0
+        with:
+          sdk: ${{ env.DART_SDK_VERSION }}
+
+      # The packaging tool (host/src/componentize through the standalone
+      # crate) and the repo's case runner, which hosts the component's
+      # `wasmdart:tests` world (the stock wasmtime CLI cannot: the component
+      # imports `wasm:dart/trace` and uses `future.write`).
+      - name: Set up Rust (stable)
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: stable
+
+      # A Clang/LLD pair with the wasm32 backend for the C module (the
+      # fixture builds freestanding, so the compiler version does not
+      # matter: no libc call can be emitted).
+      - name: Install the wasm32 C toolchain (clang + lld)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld
+
+      - name: Download the bundle this run built (linux-x64)
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: libtina_dart_compiler-deps-${{ env.BUNDLE_TAG }}-linux-x64
+          path: bundle-artifact
+
+      - name: Verify the sidecar and unpack the patched dart2wasm
+        run: |
+          cd bundle-artifact
+          sha256sum -c *.sha256
+          tar xzf libtina_dart_compiler-deps-$BUNDLE_TAG-linux-x64.tar.gz
+          ls -l libtina_dart_compiler-deps-$BUNDLE_TAG-linux-x64/dart2wasm/
+
+      - name: Build the packaging tool and the case runner
+        run: |
+          (cd host/crates/tina_componentize && cargo build --release)
+          (cd host && cargo build -p tina-wasm-host --bin tina-case-runner)
+
+      # Every script builds the C module from current source first
+      # (build.sh: freestanding, the two allocator imports allowed, the four
+      # ABI functions exported, the import set verified), and the first one
+      # to need it compiles the Dart app with the patched dart2wasm. The
+      # failure cases come first: a packaging boundary that lets a bad link
+      # through is the one failure the pass condition could hide.
+      - name: The packaging failure cases (through the CLI)
+        run: host/testdata/c_fixture/dart/tool/link_failure_cases.sh
+
+      # The compile side of the same boundary: a Wasm import pragma pair
+      # that is half-written is refused by name at compile time, never
+      # compiled into a nameless import (review round 3, S2).
+      - name: The half-written import pragma is refused by name
+        run: host/testdata/c_fixture/dart/tool/pragma_pair_test.sh
+
+      - name: The reverse-ordered sibling case
+        run: host/testdata/c_fixture/dart/tool/sibling_order_test.sh
+
+      - name: The native reference test
+        working-directory: host/testdata/c_fixture/dart
+        run: |
+          dart pub get --enforce-lockfile
+          dart test -r expanded
+
+      # The pass condition: the native AOT app and the Wasm component from
+      # the same declarations, eight values each, plus the WasmI32
+      # constructor case the SDK patch fixes.
+      - name: The pass condition (native AOT and Wasm agree)
+        run: host/testdata/c_fixture/dart/tool/wasm_test.sh
+
+      - name: The componentizer tests
+        run: cargo test --manifest-path host/Cargo.toml --test componentize_test
+
+      - name: The standalone packaging crate's tests
+        run: cargo test --manifest-path host/crates/tina_componentize/Cargo.toml
+  publish:
+    name: publish (release dart-embedder-${{ github.event.inputs.release_tag || '3.14.0-ffi1' }})
+    # The fixture job gates publishing: a bundle whose dart2wasm cannot run
+    # the fixture (the very thing the patch is for) must not become the
+    # release consumers download.
+    needs: [build, fixture]
     # Every push to main and (by default) every dispatch publishes; pull
     # requests never do — they cannot write, and a PR's place is to prove the
     # recipe, which the build + smoke already did.
@@ -168,7 +338,7 @@ jobs:
       - name: Download both bundles
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          pattern: libtina_dart_compiler-deps-${{ env.DART_SDK_VERSION }}-*
+          pattern: libtina_dart_compiler-deps-${{ env.BUNDLE_TAG }}-*
           merge-multiple: true
           path: assets
 
@@ -184,8 +354,8 @@ jobs:
       - name: Attach to the dart-embedder release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
-          tag_name: dart-embedder-${{ env.DART_SDK_VERSION }}
-          name: Dart embedder deps ${{ env.DART_SDK_VERSION }}
+          tag_name: dart-embedder-${{ env.BUNDLE_TAG }}
+          name: Dart embedder deps ${{ env.BUNDLE_TAG }} (Dart SDK ${{ env.DART_SDK_VERSION }})
           body: |
             Static Dart AOT runtime archives + embedder headers +
             `dart2wasm_product.snapshot` / `dart2wasm_standalone_platform.dill`, and the

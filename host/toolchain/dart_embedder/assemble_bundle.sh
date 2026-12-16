@@ -260,15 +260,27 @@ for h in dart_api.h dart_native_api.h dart_tools_api.h dart_embedder_api.h dart_
   [ -f "$BUNDLE/include/$h" ] || { echo "assemble_bundle: header $h missing from runtime/include" >&2; exit 1; }
 done
 
-# --- dart2wasm from the official SDK at the same tag --------------------------
-# The STANDALONE platform dill (the caller names it): dart2wasm's --platform
-# input for --standalone, the file PR 1's compile_service::PLATFORM_DILL
-# names. The SDK's dart2wasm_platform.dill is the web/JS platform; with
-# --standalone it has no dart:io and a plugin using print() fails to compile.
+# --- dart2wasm built from this checkout --------------------------------------
+# The dart2wasm AOT snapshot comes from the patched pkg/dart2wasm sources
+# (dart_embedder/patches/dart-sdk-<tag>-dart2wasm-ffi.patch, applied by
+# build_dart_embedder.sh), built by the same checkout's gen_snapshot: FFI
+# `@Native` externals resolve their import module/name correctly for a
+# dot-containing asset id, and the WasmI32 constructor body no longer emits
+# an invalid core module. Never fall back to the official SDK's unpatched
+# snapshot.
+#
+# The STANDALONE platform dill (the caller names it) comes from the official
+# SDK at the same tag: dart2wasm's --platform input for --standalone, the
+# file PR 1's compile_service::PLATFORM_DILL names. The dill is unchanged by
+# the patch, so the official one is what this checkout would produce. The
+# SDK's dart2wasm_platform.dill is the web/JS platform; with --standalone it
+# has no dart:io and a plugin using print() fails to compile.
 mkdir -p "$BUNDLE/dart2wasm"
 [ "$(basename "$STANDALONE_DILL")" = dart2wasm_standalone_platform.dill ] ||
   { echo "assemble_bundle: expected the standalone platform dill, got $STANDALONE_DILL" >&2; exit 1; }
-cp "$DART_SDK/bin/snapshots/dart2wasm_product.snapshot" "$BUNDLE/dart2wasm/"
+[ -f "$SDK/$OUT_DIR/dart2wasm_product.snapshot" ] ||
+  { echo "assemble_bundle: no built dart2wasm_product.snapshot in $SDK/$OUT_DIR" >&2; exit 1; }
+cp "$SDK/$OUT_DIR/dart2wasm_product.snapshot" "$BUNDLE/dart2wasm/"
 cp "$DART_SDK/$STANDALONE_DILL" "$BUNDLE/dart2wasm/dart2wasm_standalone_platform.dill"
 
 # --- provenance ---------------------------------------------------------------
@@ -286,8 +298,8 @@ BUNDLE_NAME="$(basename "$BUNDLE")"
   echo "target=$TARGET"
   echo "runtime_banner=$BANNER"
   echo "gn_args=$(tr '\n' ' ' < args.gn)"
-  echo "sdk_patch=patches/dart-sdk-$SDK_TAG-fpic.patch (-fPIC instead of -fPIE in build/config/compiler/BUILD.gn)"
-  echo "ninja_targets=$RUNTIME_TARGET"
+  echo "sdk_patches=patches/dart-sdk-$SDK_TAG-fpic.patch (-fPIC instead of -fPIE in build/config/compiler/BUILD.gn), patches/dart-sdk-$SDK_TAG-dart2wasm-ffi.patch (pkg/dart2wasm: FFI import module/name, WasmI32 constructor)"
+  echo "ninja_targets=$RUNTIME_TARGET dart2wasm_product.snapshot"
   echo "archive_rule=$ARCHIVE_RULE"
   echo "dart_archive_objects=$DART_N"
   echo "third_party_archive_objects=$THIRD_N"

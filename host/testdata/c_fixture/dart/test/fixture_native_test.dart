@@ -24,7 +24,6 @@ void main() {
 
   test('the struct layout is the one the wasm backend reads', () {
     expect(sizeOf<native.FixtureRecord>(), 24);
-    expect(sizeOf<Size>(), 8); // native size_t; wasm32's is 4
 
     // Pin the field offsets through the C ABI: write each field and look
     // at the bytes in the shared buffer.

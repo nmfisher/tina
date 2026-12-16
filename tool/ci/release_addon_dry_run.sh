@@ -30,13 +30,13 @@
 # both ways. macOS is CI-only (signing/notarization).
 #
 # usage: release_addon_dry_run.sh <step> [args]   env: WORK (scratch dir),
-#        PORT (default 18080), DART_EMBEDDER_TAG (3.14.0)
+#        PORT (default 18080), DART_EMBEDDER_TAG (3.14.0-ffi1, release.yml's pin)
 set -eu
 STEP="${1:-all}"
 WORK="${WORK:-/tmp/tina-release-dry-run}"
 PORT="${PORT:-18080}"
 TAG="${TAG:-v0.0.0-dryrun}"
-EMBEDDER_TAG="${DART_EMBEDDER_TAG:-3.14.0}"
+EMBEDDER_TAG="${DART_EMBEDDER_TAG:-3.14.0-ffi1}"
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 CLANG_REV=git_revision:3493720eca95cf844a8d7e58fdd12e0e5644e7d0   # the SDK DEPS pins
 SYSROOT_REV=git_revision:fa7a5a9710540f30ff98ae48b62f2cdf72ed2acd

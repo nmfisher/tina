@@ -69,11 +69,18 @@ env:
   # The Dart embedder DEPS bundle the compiler add-on is built from, as
   # published by .github/workflows/dart-embedder.yml under the
   # dart-embedder-<tag> release (libtina_dart_compiler-deps-<tag>-<target>
-  # .tar.gz + .sha256). Pinned to the SDK the components above are built
-  # with (dart-lang/setup-dart `sdk:` below): the add-on's dart2wasm must be
-  # the same Dart as the engine's, and the deps bundle is only ever built
-  # for a stable SDK tag. Bump both together.
-  DART_EMBEDDER_TAG: 3.14.0
+  # .tar.gz + .sha256). The tag names the RECIPE: the SDK the components
+  # above are built with (dart-lang/setup-dart `sdk:` below) - the add-on's
+  # dart2wasm must be the same Dart as the engine's, and the deps bundle is
+  # only ever built for a stable SDK tag - plus a suffix when the recipe
+  # differs for that SDK. `3.14.0-ffi1` is the SDK's dart2wasm with the
+  # FFI/WasmI32 patch (PR #118): it is a distinct release, so the publish
+  # never replaced the unpatched `dart-embedder-3.14.0` assets that older
+  # tina releases built against, and rebuilding one of those releases (its
+  # own release.yml pins `3.14.0`) still gets what it shipped with. Bump
+  # the SDK part together with the SDK; bump the suffix deliberately, with
+  # the workflow's default, whenever the patch or the recipe changes.
+  DART_EMBEDDER_TAG: 3.14.0-ffi1
   # The SDK's build toolchain for the add-on build, as the SDK's DEPS pins it
   # at that tag (the dart-embedder workflow gets the same packages through
   # gclient): the Fuchsia clang for every host, the Debian sysroot on Linux

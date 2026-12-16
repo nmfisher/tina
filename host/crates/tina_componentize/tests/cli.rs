@@ -45,13 +45,25 @@ impl Scratch {
     /// paths before the CLI runs: each case is a failed rebuild to the
     /// same paths, and both files must be gone afterwards.
     fn assert_link_failure(&self, label: &str, modules: &[(&str, Vec<u8>)], expected: &str) {
-        let program = self.write(
-            "core.wasm",
-            &wat_module(
-                r#"(module
-                     (import "fixture" "fix_count" (func (param i32 i32) (result i32))))"#,
-            ),
+        self.assert_link_failure_with_program(
+            label,
+            r#"(module
+                 (import "fixture" "fix_count" (func (param i32 i32) (result i32))))"#,
+            modules,
+            expected,
         );
+    }
+
+    /// The same with an explicit [program] (WAT): for the cases that
+    /// need the program's own imports to have a shape.
+    fn assert_link_failure_with_program(
+        &self,
+        label: &str,
+        program: &str,
+        modules: &[(&str, Vec<u8>)],
+        expected: &str,
+    ) {
+        let program = self.write("core.wasm", &wat_module(program));
         let abi = self.write("abi.json", FIXTURE_ABI_JSON);
         let runtime = self.write("runtime_helpers.wasm", RUNTIME_HELPERS);
         let output = self.dir.join("app.component.wasm");
@@ -172,6 +184,33 @@ fn the_cli_fails_an_unsafe_shared_memory_layout() {
             ),
         )],
         "writes static data into the shared memory",
+    );
+}
+
+#[test]
+fn the_cli_fails_a_module_with_its_own_memory_behind_the_program_s_pointers() {
+    // dart:ffi's `ffi.memory` makes the runtime helpers' memory the one
+    // the program's pointers address; a C module with a private memory
+    // would read and write a different address space (the review's
+    // out-of-bounds trap in `fix_count`, now a packaging failure).
+    let scratch = Scratch::new("private-memory");
+    scratch.assert_link_failure_with_program(
+        "private-memory",
+        r#"(module
+             (import "ffi" "memory" (memory 0))
+             (import "libc" "memory" (memory 17))
+             (import "fixture" "fix_count" (func (param i32 i32) (result i32))))"#,
+        &[(
+            "fixture",
+            wat_module(
+                r#"(module
+                     (memory 1)
+                     (func (export "fix_count") (param i32 i32) (result i32)
+                       i32.const 0))"#,
+            ),
+        )],
+        "extra module fixture defines its own linear memory (memory 0), but the program's \
+         pointers address the shared runtime memory (it imports ffi.memory",
     );
 }
 
