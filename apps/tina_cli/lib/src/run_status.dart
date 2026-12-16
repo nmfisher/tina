@@ -138,9 +138,13 @@ Future<void> finishRun({
 /// shell the bash tool uses, git-hook style, with the run's end in its
 /// environment — `TINA_EXIT_CODE`, `TINA_SESSION`, `TINA_REASON`
 /// ([RunStatus.why]) and `TINA_STATUS` (the status file's path, for
-/// everything else). Awaited for at most [limit]; a hook still running
-/// after that is left to finish on its own and never holds the exit open.
-/// Its output goes to stderr, so stdout stays the run's own.
+/// everything else). Awaited for at most [limit]; whatever it printed by
+/// then is already on stderr (its output streams there as it arrives, so
+/// stdout stays the run's own). A hook still running after [limit] is
+/// left to finish on its own: this function returns, and having stopped
+/// listening, nothing here waits for it. Its exit is still tracked by the
+/// VM, though — `bin/tina.dart` exits explicitly so a lingering hook
+/// cannot hold the process open through the event loop.
 Future<void> runOnExitHook(
   String command, {
   required RunStatus status,
@@ -148,47 +152,43 @@ Future<void> runOnExitHook(
   required String workingDirectory,
   Duration limit = const Duration(seconds: 5),
 }) async {
-  // A timer that is cancelled when the hook finishes (Future.timeout would
-  // keep its timer alive for the whole limit, holding the exit open).
-  final settled = Completer<ProcessResult?>();
-  final timer = Timer(limit, () {
-    if (!settled.isCompleted) settled.complete(null);
-  });
+  final Process process;
   try {
-    unawaited(Process.run('/bin/sh', ['-c', command],
-            workingDirectory: workingDirectory,
-            environment: {
-              ...Platform.environment,
-              'TINA_EXIT_CODE': '${status.exitCode}',
-              'TINA_SESSION': status.session,
-              'TINA_REASON': status.why,
-              'TINA_STATUS': statusPath,
-            })
-        .then(
-          (result) {
-            if (!settled.isCompleted) settled.complete(result);
-          },
-          onError: (Object error, StackTrace stackTrace) {
-            if (!settled.isCompleted) {
-              settled.completeError(error, stackTrace);
-            }
-          },
-        ));
-    final result = await settled.future;
-    if (result == null) {
-      stderr.writeln('tina: --on-exit still running after '
-          '${limit.inSeconds} s; tina is not waiting for it');
-      return;
-    }
-    if (result.exitCode != 0) {
-      stderr.writeln('tina: --on-exit exited with ${result.exitCode}');
-    }
-    for (final output in [result.stdout, result.stderr]) {
-      if (output is String && output.isNotEmpty) stderr.write(output);
-    }
+    process = await Process.start('/bin/sh', ['-c', command],
+        workingDirectory: workingDirectory,
+        environment: {
+          ...Platform.environment,
+          'TINA_EXIT_CODE': '${status.exitCode}',
+          'TINA_SESSION': status.session,
+          'TINA_REASON': status.why,
+          'TINA_STATUS': statusPath,
+        });
   } on ProcessException catch (e) {
     stderr.writeln('tina: --on-exit could not start (${e.message})');
-  } finally {
-    timer.cancel();
+    return;
+  }
+  // Bytes straight through: the hook owns its encoding.
+  final out = process.stdout.listen(stderr.add, onError: (Object _) {});
+  final err = process.stderr.listen(stderr.add, onError: (Object _) {});
+  final exited = Completer<int?>();
+  final timer = Timer(limit, () {
+    if (!exited.isCompleted) exited.complete(null);
+  });
+  unawaited(process.exitCode.then((code) {
+    if (!exited.isCompleted) exited.complete(code);
+  }, onError: (Object _) {
+    if (!exited.isCompleted) exited.complete(-1);
+  }));
+  final code = await exited.future;
+  timer.cancel();
+  await out.cancel();
+  await err.cancel();
+  if (code == null) {
+    stderr.writeln('tina: --on-exit still running after '
+        '${limit.inSeconds} s; tina is not waiting for it');
+    return;
+  }
+  if (code != 0) {
+    stderr.writeln('tina: --on-exit exited with $code');
   }
 }

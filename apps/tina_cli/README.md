@@ -342,7 +342,10 @@ next run removes the previous status before it starts, so a harness can wait
 for the file instead of polling the process. `--on-exit COMMAND` runs
 `COMMAND` through `/bin/sh` at the same moment with `TINA_EXIT_CODE`,
 `TINA_SESSION`, `TINA_REASON` and `TINA_STATUS` (the status file's path) in its
-environment; tina waits at most 5 s for it and sends its output to stderr.
+environment; tina waits at most 5 s for it and sends its output to stderr as it
+arrives. A hook still running then is left to finish on its own and does not
+delay the exit: the process exits explicitly rather than waiting for the event
+loop.
 
 Session notices — how the app tells the user something — are printed to stderr,
 prefixed `tina:`, as they arrive during a headless command run. The one that
