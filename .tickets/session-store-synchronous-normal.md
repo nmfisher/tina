@@ -52,7 +52,7 @@ Nothing else calls the override: the channel store
 
 | Store | Medium | Connection's `synchronous` | Why |
 | --- | --- | --- | --- |
-| Session/persistence — `SessionStore.open` | SQLite, WAL | **NORMAL** (was FULL) | insert-only log; a lost tail is one replayed turn |
+| Session/persistence — `SessionStore.open` | SQLite, WAL | **NORMAL** (was FULL) | insert-only log; a power loss may drop the turns since the last WAL sync — replayed on resume, and their side effects may repeat (corrected at the PR #121 review, D1) |
 | Channel — `sqlite_channel_store.dart` | SQLite, WAL | FULL (default, unchanged) | a checkpoint or a delivered message is something the user was told happened |
 | Memory — `sqlite_memory_store.dart` | SQLite, WAL | FULL (default, unchanged) | same |
 | Command approvals, path grants, classification | files | — | atomic temp + fsync + rename under a lock |
@@ -75,20 +75,34 @@ half-written one. They differ in what a crash can lose.
 - **NORMAL** — a successful write acknowledges the commit as the OS has
   it. Any **process** crash (`kill -9` included) loses nothing: the pages
   are the OS's, not the process's. A **power loss** or OS crash may lose
-  the transactions committed since the last WAL sync. For this
-  insert-only log that is a suffix of whole entries, never a hole:
-  `checkGaps` passes, the earlier entries stay readable, and a resume
-  replays the unfinished turn from its recorded input — the shape a
-  mid-turn crash already leaves. The difference from FULL is the width of
-  the window (entries committed since the last sync — seconds, not
-  microseconds), not the shape of the damage. One honest consequence: a
-  tool call whose effect happened in the lost window is re-run on resume,
-  as it would be after a crash between the effect and its commit under
-  FULL — just with a wider window.
+  the transactions committed since the last WAL sync — under NORMAL,
+  SQLite syncs the WAL only at checkpoints, and between them the data
+  rides on the OS's dirty-page writeback (about 30 s on Linux), so the
+  loss can span several **completed** turns, not only the one in flight.
+  For this insert-only log it is still a suffix of whole entries, never a
+  hole: `checkGaps` passes, the earlier entries stay readable, and a
+  resume replays from the last recorded entry. The difference from FULL
+  is the width of the window — completed turns, not microseconds — and so
+  also what those turns did: their remote side effects (a git push, a PR
+  comment, an HTTP call, a channel post) happened while their record did
+  not, so a resumed agent may repeat them. Under FULL only an unfinished
+  turn could be lost this way. (This bullet was corrected at the PR #121
+  review, D1; it had said the loss was one replayed turn, "the shape a
+  mid-turn crash already leaves".)
 
-Acceptable for NORMAL: an append-only log whose tail is cheap to lose.
-Not acceptable: anything a user was told is saved (a grant, a consent, a
-setting, a channel checkpoint) — those keep FULL.
+One cross-store case where the damage does *not* look like a mid-turn
+crash (D2): the channel store keeps FULL, and `ChannelWatcher.acknowledge()`
+saves pending → recent there after a turn completes — after a power loss
+that acknowledgement can survive while the session log lost the turn that
+received the messages, which then appear only as "Recent channel messages".
+Follow-up recorded, not done: `PRAGMA wal_checkpoint` on the session log
+before `acknowledge()` saves.
+
+Acceptable for NORMAL: an append-only log whose tail is cheap to lose —
+where the turns since the last WAL sync are replayed and their side
+effects may happen twice. Not acceptable: anything a user was told is
+saved (a grant, a consent, a setting, a channel checkpoint) — those keep
+FULL.
 
 ## Measured
 
@@ -112,9 +126,13 @@ group around COMMIT and reads the file back:
 ```text
 before commit, synchronous=FULL: integrity and atomic recovery passed
 after commit, synchronous=FULL: integrity and atomic recovery passed
+before commit, synchronous=NORMAL: integrity and atomic recovery passed
 after commit, synchronous=NORMAL: integrity and atomic recovery passed
 concurrent writers: 2,000 entries, ordered and intact
 ```
+
+(The `before` / NORMAL case was added at the PR #121 review so every
+mode × level combination runs.)
 
 "At NORMAL: every acknowledged commit (1 001 entries) is readable after
 the SIGKILL and `integrity_check` is `ok`" — the process-crash half of
@@ -173,3 +191,54 @@ PY
 # crash recovery at both levels (builds the disposable writer):
 python3 packages/tina_sqlite/tool/sqlite_recovery_test.py --dart $(command -v dart)
 ```
+
+## Review round — PR #121 (Nick): approve once docs fixed
+
+One commit per finding; nothing pushed. **This branch's history was
+rewritten, as the review asked (scope nit):** the harness-complaints
+triage (`b28a6751`) did not belong here — it is #122's reference — and was
+cherry-picked onto `asb/headless-quick-wins` as `3b327937` (that branch's
+ticket now points at it), then dropped from here; the parity-review commit
+was replayed as `19f7a593`. The branch is now: the pragma change
+(`2efea97b`), this ticket (`204c608c`), the parity review (`19f7a593`) and
+the fixes below.
+
+| Finding | Commit | What changed |
+| --- | --- | --- |
+| **D1** lost tail understated | `06bcfc4f` | `docs/persistence-durability.md` (matrix row + NORMAL bullet), the `TinaSynchronous` doc and the session store's library doc: the window is *the turns since the last WAL sync* — several completed turns, not one — and their remote side effects may repeat. New wording below. |
+| **D2** channel-store asymmetry | `1a433f39` | A paragraph under the pragma matrix: the channel store's FULL `acknowledge()` can outlive a NORMAL session log's lost turn; the messages then show only as "Recent channel messages". The remedy — `PRAGMA wal_checkpoint` on the session log before `acknowledge()` saves — is recorded as a follow-up and **not** implemented. |
+| **D3** disk dependence | `fbe418c2` | The "Why" paragraph and the FULL bullet: cost and protection of FULL are the disk's and the OS's — Linux container ~9 ms vs ~0.1 ms; macOS internal APFS FULL 0.054 ms (`fsync` without `F_FULLFSYNC`, so the drive cache was never flushed — FULL already weak against power loss there, and nearly free); external T7 FULL 8.16 ms vs NORMAL 0.008 ms. The paragraph's "`bench` prints both" became "measures one level per run". |
+| **Nits** | `999d255c` | `sqlite_batches.dart`'s stale "same FULL connection" comment; `sqlite_recovery_test.py` runs `('before', 'normal')` so every mode × level combination is covered; `SessionStore.synchronousPragma` is `@visibleForTesting`; the durability explanation in `store_io.dart` is stated once (library doc) with the class and `append` docs pointing at it. |
+
+**The lost-tail sentence, now** (`docs/persistence-durability.md`, NORMAL
+bullet; the same substance in `TinaSynchronous` and the store's library
+doc):
+
+> A **power loss** or OS crash may lose the transactions committed since
+> the last WAL sync — under NORMAL, SQLite syncs the WAL only at
+> checkpoints, and between them the data rides on the OS's dirty-page
+> writeback (about 30 s on Linux), so the loss can span several
+> **completed** turns, not only the one in flight. For this insert-only
+> log it is still a suffix of whole entries, never a hole: `checkGaps`
+> passes, the earlier entries stay readable, and a resume replays from the
+> last recorded entry. The difference from FULL is the width of the window
+> — completed turns, not microseconds — and so also what those turns did:
+> their remote side effects (a git push, a PR comment, an HTTP call, a
+> channel post) happened while their record did not, so a resumed agent
+> may repeat them. Under FULL only an unfinished turn could be lost this
+> way.
+
+**Confirmation of the move:** `asb/session-normal` no longer contains
+`.tickets/harness-complaints-triage.md` (`git log origin/main..HEAD`:
+`999d255c`, `fbe418c2`, `1a433f39`, `06bcfc4f`, `19f7a593`, `204c608c`,
+`2efea97b`); `asb/headless-quick-wins` contains it as `3b327937`, with
+`.tickets/headless-quick-wins.md` naming it as this branch's source.
+
+**One thing to flag:** `@visibleForTesting` needed `package:meta`
+(`^1.15.0`, resolved offline to the cached 1.18.1) declared in
+`tina_persistence` — the first use of `meta` in this repository, and the
+one new dependency this review adds.
+
+**Verification:** `tina_persistence` analyze clean, 67/67;
+`tina_sqlite` analyze clean, 42/42; the recovery harness at all four
+mode × level combinations plus the concurrent writers (output above).
