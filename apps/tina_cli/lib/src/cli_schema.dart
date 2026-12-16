@@ -84,7 +84,10 @@ final class CliSchema {
   /// Whether [args] ask for a headless run: a flag of a plugin that
   /// supplies a session command, judged on the raw words so a usage error
   /// (the value may be exactly what is wrong) can still answer on the
-  /// stream a harness reads. `--pipes` is the caller's to add.
+  /// stream a harness reads. `--pipes` is the caller's to add. Long
+  /// spellings only — a word is `--flag` or `--flag=value`; no session
+  /// command declares an abbreviation today, and one that did would need
+  /// its short spelling added here.
   bool headlessInvocation(List<String> args) {
     final words = {
       for (final arg in args)

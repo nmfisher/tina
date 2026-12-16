@@ -267,6 +267,11 @@ enum GoalRunOutcome {
 final class GoalRunResult {
   const GoalRunResult(this.outcome, {required this.turns, this.detail = ''});
   final GoalRunOutcome outcome;
+
+  /// Turns this run sent. The CLI's status file records a different
+  /// number under the same name — the session log's turn count at exit
+  /// (earlier turns included under `--continue`) — because this one does
+  /// not cross the result boundary.
   final int turns;
   final String detail;
 }

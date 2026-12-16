@@ -74,7 +74,9 @@ final class RunStatus {
   final String detail;
 
   /// Turns recorded in the session log at exit: the run's own for a fresh
-  /// session, earlier ones included under `--continue`/`--resume`.
+  /// session, earlier ones included under `--continue`/`--resume`. Not the
+  /// goal operation's own count (`GoalRunResult.turns`), which stays inside
+  /// the plugin — it does not cross the result boundary; the log does.
   final int turns;
 
   /// The machine-facing name of why the run ended: the typed reason if
@@ -96,6 +98,10 @@ final class RunStatus {
 /// Writes [status] to [path] atomically — a same-directory temp file
 /// renamed onto the target — so a reader sees the previous file or the
 /// whole new one, never a half of it.
+///
+/// The temp has a fixed name, `<path>.tmp`: the session store's lock (held
+/// for the run) rules out a second run on the same store, so no other run
+/// can be writing beside the same target.
 Future<void> writeRunStatus(String path, RunStatus status) async {
   await File(path).parent.create(recursive: true);
   final tmp = File('$path.tmp');
