@@ -46,6 +46,7 @@ library;
 import '../session_store_api.dart';
 export '../session_store_api.dart';
 import 'dart:convert';
+import 'package:meta/meta.dart' show visibleForTesting;
 import 'package:sqlite3/sqlite3.dart' show Database;
 import 'package:tina_core/tina_core.dart';
 import 'package:tina_sqlite/tina_sqlite.dart';
@@ -71,10 +72,9 @@ final class SessionStore implements SessionStoreApi {
   /// refused.
   static const schemaVersion = 2;
 
-  /// This connection's durability level: NORMAL under WAL (the library
-  /// contract, `TinaSynchronous`). The session log is append-only, so a
-  /// power loss can only drop its tail; a process crash drops nothing.
-  /// Every other tina store keeps the FULL default.
+  /// This connection's durability level: NORMAL under WAL, the one tina
+  /// store that does. The contract is `TinaSynchronous`; what it means for
+  /// this log is stated once, in the library doc above.
   static const synchronous = TinaSynchronous.normal;
 
   /// Open (or create) the store at [path]. Never silently degrades: a
@@ -99,7 +99,9 @@ final class SessionStore implements SessionStoreApi {
       throw SessionStoreException('session store $file failed while $doing', e);
 
   /// The live connection's `PRAGMA synchronous` (2 = FULL, 1 = NORMAL):
-  /// what [open] actually set, for the tests that pin the contract above.
+  /// what [open] actually set. For the tests that pin the contract; no
+  /// caller needs it at runtime.
+  @visibleForTesting
   int get synchronousPragma => _log.guard((d) =>
       d.select('PRAGMA synchronous').single['synchronous'] as int);
 
@@ -241,10 +243,9 @@ final class SessionStore implements SessionStoreApi {
   /// child's spawn running through one file — stay attributed when
   /// readers come back.
   /// Each nonempty call is one transaction — every entry in it commits
-  /// together, or none does — regardless of entry count. (The commit's
-  /// durability level is [synchronous]: NORMAL, so a power loss may drop
-  /// the transactions committed since the last WAL sync — each whole,
-  /// never part of one.)
+  /// together, or none does — regardless of entry count; its durability
+  /// level is [synchronous] (the library doc says what a power loss may
+  /// cost).
   void append(String sessionId, List<SessionEntry> entries) {
     try {
       _log.appendAll([

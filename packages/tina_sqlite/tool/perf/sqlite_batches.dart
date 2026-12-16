@@ -53,7 +53,8 @@ void main(List<String> args) {
     };
     final timings = <String, List<double>>{'individual': [], 'batched': []};
     final counts = <String, int>{};
-    // Alternate order; both paths run against the same FULL connection.
+    // Alternate order; both paths run against the same connection, at
+    // whichever level the optional fourth argument selected.
     for (var sample = 0; sample < 100; sample++) {
       for (final batched in sample.isEven ? [false, true] : [true, false]) {
         final name = batched ? 'batched' : 'individual';

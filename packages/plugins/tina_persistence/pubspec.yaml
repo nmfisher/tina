@@ -13,6 +13,7 @@ dependencies:
   tina_settings:
     path: ../../libraries/tina_settings
   crypto: ^3.0.6
+  meta: ^1.15.0
   tina_core:
     path: ../../tina_core
   tina_engine_2:

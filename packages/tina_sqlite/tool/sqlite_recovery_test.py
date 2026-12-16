@@ -30,10 +30,11 @@ def main():
                        cwd=REPO, check=True, capture_output=True, timeout=120)
         command = [str(root / 'writer/bundle/bin/sqlite_batches')]
         # (mode, durability level): FULL is every tina store's default;
-        # NORMAL is the session store's. Both must survive a SIGKILL with
-        # every acknowledged commit readable — NORMAL differs from FULL
-        # only in what a power loss (not tested here) may lose.
-        for mode, level in [('before', 'full'), ('after', 'full'), ('after', 'normal')]:
+        # NORMAL is the session store's. Every combination must survive a
+        # SIGKILL with every acknowledged commit readable — NORMAL differs
+        # from FULL only in what a power loss (not tested here) may lose.
+        for mode, level in [('before', 'full'), ('after', 'full'),
+                            ('before', 'normal'), ('after', 'normal')]:
             db = root / f'{mode}-{level}.db'
             ready = root / f'{mode}-{level}.ready'
             with (root / f'{mode}-{level}.stderr').open('w+') as errors:
