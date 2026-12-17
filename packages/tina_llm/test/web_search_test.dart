@@ -75,6 +75,43 @@ void main() {
       }
     });
 
+    test('a DeepSeek route behind a proxy gets the DeepSeek entry, never '
+        'the GLM one', () async {
+      // Reported 2026-12 on v0.10.34: `HTTP 422: Failed to deserialize the
+      // JSON body into the target type: tools[22].type: unknown variant
+      // 'web_search', expected 'function'` — DeepSeek's own deserializer,
+      // sent the GLM-shaped entry because the route's base URL was not the
+      // official host. The shape follows the API the route speaks.
+      final endpoint = ReplayEndpoint(_answeredWithSearch());
+      final provider = OpenAiCompatibleProvider(
+        model: 'deepseek-flash',
+        baseUrl: 'https://deepseek-proxy.example/v1',
+        tokenFrom: () => 'test',
+        endpoint: endpoint,
+        deepSeekWebSearch: true,
+        generation: const GenerationOptions(webSearch: true, reasoningEffort: 'low'),
+      );
+      addTearDown(provider.close);
+      await _send(provider).drain<void>();
+      expect(endpoint.body!['tools'], [{'type': 'deepseek_web_search'}]);
+    });
+
+    test('a route nobody vouched for keeps the generic entry', () async {
+      final endpoint = ReplayEndpoint(_answeredWithSearch());
+      final provider = OpenAiCompatibleProvider(
+        model: 'deepseek-flash',
+        baseUrl: 'https://relay.example/v1',
+        tokenFrom: () => 'test',
+        endpoint: endpoint,
+        generation: const GenerationOptions(webSearch: true, reasoningEffort: 'low'),
+      );
+      addTearDown(provider.close);
+      await _send(provider).drain<void>();
+      expect(endpoint.body!['tools'], [
+        {'type': 'web_search', 'web_search': {'enable': true}},
+      ]);
+    });
+
     test('web search appends a non-function entry beside function tools', () {
       final body = GenerationOptions(webSearch: true).openAi(
         chatCompletionsBody(
@@ -178,6 +215,37 @@ void main() {
         expect(descriptorById(id)!.supportsWebSearch, isFalse,
             reason: '$id was not verified for web search');
       }
+    });
+
+    test('the GLM-shaped entry is verified on the chat-completions routes '
+        'only', () {
+      for (final verified in [
+        'https://open.bigmodel.cn/api/paas/v4',
+        'https://open.bigmodel.cn/api/paas/v4/',
+        'https://api.z.ai/api/paas/v4/chat/completions',
+      ]) {
+        expect(webSearchVerifiedOn(verified), isTrue, reason: verified);
+      }
+      for (final unverified in [
+        // The coding-plan gateways accept `function` tools only.
+        'https://api.z.ai/api/coding/paas/v4',
+        'https://open.bigmodel.cn/api/coding/paas/v4',
+        'https://api.deepseek.com/v1',
+        'https://api.openai.com/v1',
+        'http://open.bigmodel.cn/api/paas/v4',
+        'not a url',
+      ]) {
+        expect(webSearchVerifiedOn(unverified), isFalse, reason: unverified);
+      }
+      final glm = descriptorById('glm')!;
+      expect(glm.supportsWebSearchOn(glm.baseUrl), isTrue);
+      expect(glm.supportsWebSearchOn('https://api.z.ai/api/coding/paas/v4'),
+          isFalse);
+      expect(
+          descriptorById('deepseek')!
+              .supportsWebSearchOn('https://api.deepseek.com/v1'),
+          isFalse,
+          reason: 'DeepSeek never takes the GLM-shaped entry: explicit only');
     });
 
     test('a plain answer produces no notice and no diagnostics drift',

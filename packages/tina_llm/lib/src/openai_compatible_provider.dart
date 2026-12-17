@@ -464,6 +464,7 @@ final class OpenAiCompatibleProvider extends LlmProvider
     this.generation = const GenerationOptions(),
     OpenAiStructuredOutput? structuredOutput,
     bool? passesBackReasoning,
+    this.deepSeekWebSearch = false,
   })  : _endpoint = endpoint,
         passesBackReasoning =
             passesBackReasoning ?? isOfficialDeepSeekEndpoint(baseUrl),
@@ -475,6 +476,13 @@ final class OpenAiCompatibleProvider extends LlmProvider
   /// The descriptor's base URL, e.g. `https://api.openai.com/v1`. The
   /// chat-completions path is resolved against it per send.
   final String baseUrl;
+
+  /// The route speaks DeepSeek's API (the composition root sets this from
+  /// the provider's descriptor): server-side search is the
+  /// `deepseek_web_search` entry and the GLM-shaped `web_search` one never
+  /// rides — also behind a proxy that hides the official host. The other
+  /// DeepSeek behaviors below stay keyed on the official host.
+  final bool deepSeekWebSearch;
 
   final HttpEndpoint? _endpoint;
   final String Function() _tokenFrom;
@@ -562,8 +570,12 @@ final class OpenAiCompatibleProvider extends LlmProvider
     final HttpResponse response;
     try {
       final deepSeek = isOfficialDeepSeekEndpoint(baseUrl);
+      // Search follows the API the route speaks, not only the official
+      // host: a DeepSeek route behind a proxy with web search on gets the
+      // DeepSeek entry, never the GLM-shaped one (a 422 there).
+      final deepSeekApi = deepSeek || deepSeekWebSearch;
       final deepSeekThinking = deepSeek && generation.reasoningEffort != 'none';
-      final nativeSearch = deepSeek && _deepSeekWebSearch;
+      final nativeSearch = deepSeekApi && _deepSeekWebSearch;
       final body = chatCompletionsBody(
         model: model,
         system: output != null &&
@@ -601,7 +613,8 @@ final class OpenAiCompatibleProvider extends LlmProvider
       }
       // Last, over the body as it goes out: the schema counts as prompt.
       outputTokens = generation.outputTokensFor(body);
-      final request = generation.openAi(body, includeLegacyWebSearch: !deepSeek);
+      final request =
+          generation.openAi(body, includeLegacyWebSearch: !deepSeekApi);
       if (deepSeek && !deepSeekThinking) request.remove('reasoning_effort');
       response = await endpoint.post(
         chatCompletionsPath(baseUrl),

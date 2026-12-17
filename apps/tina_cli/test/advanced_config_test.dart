@@ -532,7 +532,26 @@ void main() {
             as OpenAiCompatibleProvider;
         addTearDown(provider.close);
         expect(provider.passesBackReasoning, supported);
-        expect(provider.generation.webSearch, !supported);
+        // Server-side search is explicit-only on every DeepSeek route: the
+        // descriptor's claim used to fire on a gateway (a non-official base
+        // URL) and put the GLM-shaped `web_search` entry on the wire — a 422
+        // (`tools[i].type: unknown variant 'web_search'`).
+        expect(provider.generation.webSearch, isFalse,
+            reason: 'no web_search setting: nothing rides, gateway or not');
+      }
+      final enabled = parseTinaConfig({
+        'default': {'provider': 'deepseek', 'model': 'deepseek-flash'},
+        'providers': {
+          'deepseek': {'web_search': true},
+        },
+      }).config;
+      for (final environment in [<String, String>{}, {'DEEPSEEK_BASE_URL': 'https://gateway.example/v1'}]) {
+        final provider = configuredProvider(enabled, 'deepseek-flash',
+            environment: environment, endpoint: CaptureEndpoint())
+            as OpenAiCompatibleProvider;
+        addTearDown(provider.close);
+        expect(provider.generation.webSearch, isTrue,
+            reason: 'an explicit setting is the user\'s call, any route');
       }
     });
 

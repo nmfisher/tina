@@ -220,6 +220,11 @@ final class ProviderSettings {
             : null,
         supportsWebSearch: protocol == ProviderWire.openAiCompatible &&
             (webSearch ?? builtin?.supportsWebSearch ?? false),
+        // The SHAPE of server-side search is the builtin API's, whatever
+        // base URL routes to it (a proxy in front of DeepSeek still speaks
+        // DeepSeek).
+        deepSeekWebSearch: protocol == ProviderWire.openAiCompatible &&
+            (builtin?.deepSeekWebSearch ?? false),
         passesBackReasoning:
             reasoningPassback ?? builtin?.reasoningPassbackOverride,
         models: {

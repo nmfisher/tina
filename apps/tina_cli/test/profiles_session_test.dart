@@ -100,11 +100,11 @@ void main() {
     final judgment =
         await app.tools.modePolicy.classifier!.classify({'command': 'ls'});
     expect(judgment.allow, isTrue);
-    // The wire model, as the configured leg sends it: the embedded
-    // factory used to receive `local/judge` whole (and sent the prefix
-    // to the server as the model's name). The diagnostics still name
-    // the configured leg.
-    expect(requested.single, 'judge');
+    // The reference whole: the embedded factory resolves the provider
+    // AND the wire model from it against the live configuration (a fake
+    // factory just records what it was handed). The diagnostics name the
+    // configured leg.
+    expect(requested.single, 'local/judge');
     expect(judgment.diagnostics['model'], 'local/judge');
 
     expect(await app.handleCommand('/profile budget'), isTrue);

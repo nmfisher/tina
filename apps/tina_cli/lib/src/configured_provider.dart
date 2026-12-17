@@ -103,7 +103,8 @@ LlmProvider configuredProvider(
         stallTimeout: stallTimeout ?? const Duration(seconds: 300),
         tokenFrom: () => token,
         structuredOutput: descriptor.structuredOutput,
-        passesBackReasoning: descriptor.passesBackReasoningFor(base)),
+        passesBackReasoning: descriptor.passesBackReasoningFor(base),
+        deepSeekWebSearch: descriptor.deepSeekWebSearch),
     ProviderWire.gemini => GeminiProvider(
         model: model,
         generation: generation,
@@ -114,8 +115,40 @@ LlmProvider configuredProvider(
   };
 }
 
+/// A model reference against a configuration. A `provider/model` reference
+/// whose prefix names a known provider moves BOTH the provider and the
+/// model; anything else — a bare name, or a slash-name whose first segment
+/// is not a provider (OpenRouter-style ids) — stays on the session's
+/// provider, with the reference as the wire model (a null provider). The
+/// first slash that names a provider splits.
+///
+/// The scheduling policy and the embedded factory resolve references the
+/// same way, so they cannot disagree. They used to: the policy stripped
+/// the prefix and handed the factory the bare model, and the factory built
+/// the provider for the session's ORIGINAL provider — so a mid-session
+/// `/model deepseek/deepseek-flash` kept the zai route and only changed the
+/// model string, which is how a switched request reached a strict gateway
+/// with a tool entry that route rejects (reported 2026-12-17).
+(String? provider, String model) resolveModelReference(
+    TinaConfig config, String reference) {
+  final slash = reference.indexOf('/');
+  if (slash > 0) {
+    final prefix = reference.substring(0, slash);
+    if (descriptorByIdFor(prefix, config.descriptors) != null) {
+      return (prefix, reference.substring(slash + 1));
+    }
+  }
+  return (null, reference);
+}
+
 /// Build providers for an embedded session using the host's HTTP transport
 /// and the configuration that the assembly already resolved.
+///
+/// The factory takes a model REFERENCE and resolves it against the live
+/// configuration on every request ([resolveModelReference]): a
+/// provider-qualified reference moves the provider as well as the model,
+/// and the rebuilt provider re-derives its generation options from the new
+/// provider's descriptor — wire, base URL, web-search shape.
 ///
 /// [currentConfig], when given, is read on every request: the assembly's
 /// effective configuration as it is NOW, not the startup file. The factory
@@ -136,12 +169,14 @@ LlmProvider Function(String model) configuredEmbeddedProvider(
   // from the configured model the same way (fitted, or the fallback).
   final gateway = environment['TINA_LLM_ENDPOINT']?.trim();
   if (gateway != null && gateway.isNotEmpty) {
-    return (model) {
+    return (reference) {
       final current = live();
+      final (switched, wire) = resolveModelReference(current, reference);
       return AnthropicProvider(
-        model: model,
+        model: wire,
         endpoint: endpointFor(gateway),
-        generation: outputGenerationFor(current, providerOf(current), model),
+        generation:
+            outputGenerationFor(current, switched ?? providerOf(current), wire),
         environment: AppIoEnvironmentPort(defaultAppIo()),
       );
     };
@@ -149,9 +184,12 @@ LlmProvider Function(String model) configuredEmbeddedProvider(
 
   // During discovery the host removes the selected provider's inline key
   // from the snapshot and passes it in TINA_LLM_TOKEN.
-  return (model) {
+  return (reference) {
     final current = live();
-    final id = providerOf(current);
+    // A provider-qualified reference moves the provider too; unqualified
+    // references stay on the session's provider.
+    final (switched, wire) = resolveModelReference(current, reference);
+    final id = switched ?? providerOf(current);
     final env = Map.of(environment);
     final token = env.remove('TINA_LLM_TOKEN');
     final owner = env['TINA_LLM_TOKEN_PROVIDER'];
@@ -163,7 +201,7 @@ LlmProvider Function(String model) configuredEmbeddedProvider(
     }
     return configuredProvider(
       current,
-      model,
+      wire,
       providerId: id,
       environment: env,
       endpointFor: endpointFor,
@@ -223,8 +261,6 @@ GenerationOptions generationFor(TinaConfig config, String id, String model,
     {String? baseUrl}) {
   final settings = config.providers[id];
   final descriptor = descriptorByIdFor(id, config.descriptors)!;
-  final officialDeepSeek = isOfficialDeepSeekEndpoint(
-      baseUrl ?? settings?.baseUrl ?? descriptor.baseUrl);
   // A provider's thinking choice is one override, not two independently
   // inherited fields. Automatic explicitly requests the provider's defaults.
   final localEffort = settings?.reasoningEffort;
@@ -275,10 +311,17 @@ GenerationOptions generationFor(TinaConfig config, String id, String model,
       thinkingBudget: descriptor.wire == ProviderWire.gemini && effort == 'none'
           ? 0
           : budget,
-      webSearch: descriptor.wire == ProviderWire.openAiCompatible &&
-          (officialDeepSeek
-              ? settings?.webSearch == true
-              : descriptor.supportsWebSearch),
+      // An explicit `web_search` setting is the user's call for their own
+      // route — on or off. Unset, the descriptor's claim holds only on the
+      // routes it was verified on (a coding-plan gateway, a proxy in front
+      // of DeepSeek, do not inherit it); official DeepSeek therefore stays
+      // explicit-only, as before.
+      webSearch: switch (settings?.webSearch) {
+        true => true,
+        false => false,
+        null => descriptor.supportsWebSearchOn(
+            baseUrl ?? settings?.baseUrl ?? descriptor.baseUrl),
+      },
       openAiOutputField: settings?.outputTokenField ??
           (id == 'openai' ? 'max_completion_tokens' : 'max_tokens'));
 }
@@ -291,23 +334,22 @@ ProviderPolicyPlugin configuredPolicy(TinaConfig initialConfig,
     final config = currentConfig?.call() ?? initialConfig;
     var selected = config.providerId ?? 'anthropic';
     var wireModel = model;
-    final slash = model.indexOf('/');
-    if (slash > 0 &&
-        descriptorByIdFor(model.substring(0, slash), config.descriptors) !=
-            null) {
-      selected = model.substring(0, slash);
-      wireModel = model.substring(slash + 1);
+    final (switched, wire) = resolveModelReference(config, model);
+    if (switched != null) {
+      selected = switched;
+      wireModel = wire;
     }
     if (override != null)
       return [
         ProviderTarget(
             id: 'injected',
-            // The WIRE model, resolved exactly as the configured path
-            // below resolves it. The embedded factory was handed the
-            // `provider/model` reference whole: it looked the catalogue
-            // up by that string — missed — and sent the prefix to the
-            // server as the model's name.
-            create: () => override(wireModel),
+            // The reference WHOLE: when it is provider-qualified it
+            // carries the provider, and the embedded factory resolves
+            // both against the live configuration
+            // (resolveModelReference — the same resolver as here).
+            // Stripping the prefix here kept a switched model on the
+            // session's original provider.
+            create: () => override(model),
             minInterval: Duration(milliseconds: config.limits.minIntervalMs),
             maxConcurrent: config.limits.maxConcurrent)
       ];
