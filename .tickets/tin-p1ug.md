@@ -85,6 +85,42 @@ Decision surfaced: the mirror is scoped to plugin `/enabled` settings
 (the brief's subject). Other session-scope settings (the model choice,
 modes) stay session-only, as before.
 
+## Follow-up: the architecture policy (CI on main, run 49979783653)
+
+**What broke.** `PreloadedSettingsBackend` — a `packages/libraries/tina_wasm/lib/src`
+source — imported the application (`package:tina/src/{app_io,config_document,
+settings_catalog,settings_stack,settings_surface}.dart`). Before `b0c8dc9d`
+those imports sat on `preloaded_app_io.dart` as baseline exceptions (A09);
+the split moved them to a new file, so 25 baseline entries went stale and
+37 `package-direction` / `public-api` violations appeared. The rule: a
+library package must not import the application — the application is
+terminal, the composition root.
+
+**Restructure (the direction fixed in code, not baselined).** The backend is
+application code — it implements the application's own settings surface —
+so it moved to `apps/tina_cli/lib/src/preloaded_settings_backend.dart` and
+is exported from the application's public `apps/tina_cli/lib/session.dart`,
+beside the session assembly and the native backend's home. The wasm package
+keeps what is wasm: `PreloadedAppIo` (the application's `AppIo` seam) and
+`WasiSettingsFileWriter`. The writer seam is a function type the
+application declares (`WorkspaceSettingsWriter`): nothing but a function
+crosses the boundary, so no shared package was needed. The two composition
+roots import the backend from `package:tina/session.dart` and pass
+`.replace` — two baseline entries of the existing A09 class. The
+`SettingsFileWriter` interface file is gone. The tests moved with the
+backend: `preloaded_settings_backend_test.dart`, and the TOML test (was the
+wasm package's `storage_confinement_test.dart`), now in the application's
+suite.
+
+**Baseline:** 74 → 48 entries — 28 removed (the 25 the brief names, plus
+the 3 belonging to the TOML test once it moved) and 2 added.
+
+**Verified locally:** `import_boundary_test` 15/15; the repository suite
+65/65; the application's two backend test files 8/8 (the toggle survives
+the restart both ways, inheritance, change-gating, serialization, a failed
+write); `tina_wasm` on the VM 73 passed (one pre-existing wasm-only load
+failure). Not verifiable here: the wasm compile and the component boot.
+
 ## Verified locally
 
 `packages/libraries/tina_wasm/test/preloaded_settings_backend_test.dart`

@@ -1,17 +1,19 @@
-@Tags(['wasm-runtime'])
-library;
-
+// The preloaded settings backend (the one a wasm composition root injects
+// over its snapshot AppIo) reads and writes scoped setting IDs as valid
+// TOML, and leaves unrelated tables of the document alone. It moved here
+// with the backend: a wasm-package test reaching into the application for
+// it would be exactly the dependency direction the policy forbids.
 import 'dart:io';
 
 import 'package:test/test.dart';
 import 'package:tina/src/app_io.dart';
+import 'package:tina/src/preloaded_settings_backend.dart';
 import 'package:tina_settings/tina_settings.dart';
-import 'package:tina_wasm/src/preloaded_app_io.dart';
 
 void main() {
-  test('Wasm settings read and write scoped IDs as valid TOML', () {
+  test('preloaded settings read and write scoped IDs as valid TOML', () {
     final directory = Directory.systemTemp.createTempSync(
-      'tina-wasm-settings-',
+      'tina-preloaded-settings-',
     );
     addTearDown(() => directory.deleteSync(recursive: true));
     final global = File('${directory.path}/global.toml')
@@ -53,5 +55,4 @@ classifier_instruction = "untrusted workspace text"
     expect(backend.read(SettingScope.global), {'test/example/name': 'é'});
     expect(backend.document(SettingScope.global)['unrelated'], {'keep': true});
   });
-
 }
