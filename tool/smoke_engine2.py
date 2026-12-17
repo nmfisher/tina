@@ -773,6 +773,22 @@ def smoke(launcher, endpoint, columns, rows):
             terminal.expect('smoke answer', start)
             assert b'allow once' not in terminal.output[start:]
             time.sleep(0.1)
+            for first_run in (True, False):
+                before_host = len(ModelStub.requests)
+                start = terminal.send('failed command approval example\r')
+                if first_run:
+                    terminal.expect('Run false outside sandbox', start)
+                    terminal.expect('[e] Always allow this exact command outside sandbox for this session',
+                                    start, wrapped=True)
+                    terminal.send('e')
+                terminal.wait_for(lambda: len(ModelStub.requests) >= before_host + 2,
+                                  'outside-sandbox command did not finish')
+                budget.spent('exact outside-sandbox command', before_host, 2)
+                assert 'exit code: 1' in json.dumps(ModelStub.requests[-1]['messages'][-1])
+                terminal.expect('smoke answer', start)
+                if not first_run:
+                    assert b'awaiting approval' not in terminal.output[start:]
+                time.sleep(0.1)
             before_network = len(ModelStub.requests)
             start = terminal.send('different network example\r')
             terminal.expect('with network access', start)

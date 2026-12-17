@@ -10,14 +10,21 @@ import 'sandbox_home.dart';
 /// An exact invocation, including interpreter arguments or the entire shell
 /// body. This never infers permission for other scripts or command prefixes.
 final class CommandExactPlan {
-  CommandExactPlan._(this.executable, this.arguments, this.identity);
+  CommandExactPlan._(
+      this.executable, this.arguments, this.identity, this.unconfined);
   final String executable, identity;
   final List<String> arguments;
+  final bool unconfined;
+
+  Set<String> get capabilities => unconfined
+      ? const {'execute', 'network', 'host'}
+      : const {'execute', 'network'};
 
   static CommandExactPlan? parse(ProcessRequest request,
       {required String workspace,
       String? searchPath,
-      String? sandboxHomeRoot}) {
+      String? sandboxHomeRoot,
+      bool unconfined = false}) {
     try {
       final executable = resolveHostExecutable(request,
           workspace: workspace, searchPath: searchPath);
@@ -40,10 +47,11 @@ final class CommandExactPlan {
                       : environment![key],
               },
             request.stdin,
+            if (unconfined) 'unconfined',
           ])))
           .toString();
-      return CommandExactPlan._(
-          executable, List.unmodifiable(request.arguments), identity);
+      return CommandExactPlan._(executable,
+          List.unmodifiable(request.arguments), identity, unconfined);
     } on FileSystemException {
       return null;
     }

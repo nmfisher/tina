@@ -276,15 +276,14 @@ final class SandboxedProcessRunner
     final outsideSandbox = control?.outsideSandboxRequested ?? false;
     final confined = inner is ConfinedProcessRunner &&
         (inner as ConfinedProcessRunner).confinesFilesystem;
+    final unconfined = outsideSandbox || !confined;
     if (plan != null) {
       request = (
         command: request.command,
         arguments: request.arguments,
         workingDirectory: request.workingDirectory,
         environment: Map<String, String>.unmodifiable(
-            outsideSandbox || !confined
-                ? plan!.outsideEnvironment
-                : plan!.childEnvironment),
+            unconfined ? plan!.outsideEnvironment : plan!.childEnvironment),
         stdin: request.stdin,
         timeout: request.timeout,
       );
@@ -389,24 +388,28 @@ final class SandboxedProcessRunner
     }
     final deletions =
         _deletionTargets(request, request.workingDirectory ?? root);
-    final prefixPlan = CommandPrefixPlan.parse(request,
+    final sandboxHomeRoot = unconfined ? null : plan?.home?.stateRoot;
+    CommandPrefixPlan? parsePrefix() => unconfined
+        ? null
+        : CommandPrefixPlan.parse(request,
+            workspace: root,
+            sandboxHomeRoot: sandboxHomeRoot,
+            searchPath: searchPath);
+    CommandExactPlan? parseExact() => CommandExactPlan.parse(request,
         workspace: root,
-        sandboxHomeRoot:
-            confined && !outsideSandbox ? plan?.home?.stateRoot : null,
-        searchPath: request.environment?['PATH'] ?? executableSearchPath);
+        unconfined: unconfined,
+        sandboxHomeRoot: sandboxHomeRoot,
+        searchPath: searchPath);
+    final prefixPlan = parsePrefix();
+    final exactPlan = parseExact();
     final rememberedCapabilities = <String>{};
-    final exactPlan = CommandExactPlan.parse(request,
-        workspace: root,
-        sandboxHomeRoot:
-            confined && !outsideSandbox ? plan?.home?.stateRoot : null,
-        searchPath: request.environment?['PATH'] ?? executableSearchPath);
+    bool coveredByRule(String capability) =>
+        approvalStore?.coversPrefixes(prefixPlan, capability) == true ||
+        approvalStore?.coversExact(exactPlan, capability) == true;
     bool remembered(String capability) {
-      if (!confined || outsideSandbox) return false;
-      final covered =
-          (approvalStore?.coversPrefixes(prefixPlan, capability) ?? false) ||
-              (approvalStore?.coversExact(exactPlan, capability) ?? false);
-      if (covered) rememberedCapabilities.add(capability);
-      return covered;
+      if (!coveredByRule(capability)) return false;
+      rememberedCapabilities.add(capability);
+      return true;
     }
 
     final requirements = <AccessRequirement>[
@@ -421,8 +424,9 @@ final class SandboxedProcessRunner
       if (network)
         AccessRequirement(AccessCapability.network, executable,
             granted: remembered('network')),
-      if (outsideSandbox || !confined)
-        AccessRequirement(AccessCapability.host, executable),
+      if (unconfined)
+        AccessRequirement(AccessCapability.host, executable,
+            granted: remembered('host')),
       for (final target in access.read)
         AccessRequirement(AccessCapability.read, target,
             workspace: inside(target), granted: _canRead(target)),
@@ -447,7 +451,7 @@ final class SandboxedProcessRunner
       if (writesRequested || workspaceAllowed())
         ProcessPermission.workspaceWrite,
       if (network) ProcessPermission.network,
-      if (outsideSandbox || !confined) ProcessPermission.unconfined,
+      if (unconfined) ProcessPermission.unconfined,
       if (!access.isEmpty) ProcessPermission.directoryAccess,
     };
     const reason =
@@ -486,29 +490,10 @@ final class SandboxedProcessRunner
         _workspaceWrites = true;
     }
     if (!accessUnchanged() ||
-        rememberedCapabilities.any((capability) =>
-            approvalStore?.coversPrefixes(prefixPlan, capability) != true &&
-            approvalStore?.coversExact(exactPlan, capability) != true) ||
-        exactPlan != null &&
-            CommandExactPlan.parse(request,
-                        workspace: root,
-                        sandboxHomeRoot: confined && !outsideSandbox
-                            ? plan?.home?.stateRoot
-                            : null,
-                        searchPath: request.environment?['PATH'] ??
-                            executableSearchPath)
-                    ?.identity !=
-                exactPlan.identity ||
-        prefixPlan != null &&
-            CommandPrefixPlan.parse(request,
-                        workspace: root,
-                        sandboxHomeRoot: confined && !outsideSandbox
-                            ? plan?.home?.stateRoot
-                            : null,
-                        searchPath: request.environment?['PATH'] ??
-                            executableSearchPath)
-                    ?.identity !=
-                prefixPlan.identity ||
+        rememberedCapabilities
+            .any((capability) => !coveredByRule(capability)) ||
+        exactPlan != null && parseExact()?.identity != exactPlan.identity ||
+        prefixPlan != null && parsePrefix()?.identity != prefixPlan.identity ||
         plan?.validDirectoryAccess(access, linux: _linux) == false) {
       return const CommandRefused('Requested paths changed during approval.');
     }

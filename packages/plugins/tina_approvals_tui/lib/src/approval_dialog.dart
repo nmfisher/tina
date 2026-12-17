@@ -375,6 +375,8 @@ class ApprovalDialog {
     final rawInput = call?.input ?? toolMap['input'];
     final input = rawInput is Map ? rawInput : const {};
     final description = ToolDescription.fromJson(ask?.details['description']);
+    final permissions = ask?.details['required_permissions'];
+    final unconfined = permissions is List && permissions.contains('unconfined');
     final scope = ask?.details['permission_scope'] ??
         ({'bash', 'exec'}.contains(name)
             ? 'command'
@@ -504,7 +506,9 @@ class ApprovalDialog {
         if (_hasPrefixes)
           'Prefix rules apply in this directory and environment; file access is checked separately.',
         if (_hasExact)
-          'Exact rules match the executable, arguments, directory and environment; file access is checked separately.',
+          unconfined
+              ? 'Remembering allows host filesystem and network access each time this exact command runs outside sandbox.'
+              : 'Exact rules match the executable, arguments, directory and environment; file access is checked separately.',
         if (!_hasPrefixes &&
             ask?.details['command_prefix_unavailable_reason'] is String)
           'Prefix approval unavailable: ${ask!.details['command_prefix_unavailable_reason']}',
@@ -556,6 +560,9 @@ class ApprovalDialog {
         if (height > 2) row('↑↓ scroll · tab back · esc cancel', chat.dim),
       ].take(height).toList();
     }
+    final exactCommand = unconfined
+        ? 'this exact command outside sandbox'
+        : 'this exact command';
     String choiceLabel(String choice) {
       if (choice.startsWith('directory ')) {
         final index = int.parse(choice.substring(10));
@@ -580,10 +587,9 @@ class ApprovalDialog {
           '[a] For this session: always allow commands starting with ${_commandPrefixes.join(', ')} …',
         'prefix workspace' =>
           '[p] For this workspace: always allow commands starting with ${_commandPrefixes.join(', ')} …',
-        'exact session' =>
-          '[e] Always allow this exact command for this session',
+        'exact session' => '[e] Always allow $exactCommand for this session',
         'exact workspace' =>
-          '[w] Always allow this exact command for this workspace',
+          '[w] Always allow $exactCommand for this workspace',
         'deny' => '[n] deny',
         'remember' =>
           _hasPrefixes ? 'Remember file or directory access…' : '[a] Remember…',

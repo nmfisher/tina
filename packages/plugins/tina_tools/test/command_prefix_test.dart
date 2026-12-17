@@ -80,6 +80,8 @@ void main() {
         stdin: stdin,
         timeout: null,
       );
+  const outside = ProcessControl(
+      outsideSandboxRequested: true, sandboxReason: 'Run QA on the host');
   CommandPrefixPlan plan(ProcessRequest value) => CommandPrefixPlan.parse(value,
       workspace: workspace.path, searchPath: '${bin.path}:/usr/bin:/bin')!;
 
@@ -151,13 +153,45 @@ void main() {
         await gate.run(command,
             control: ProcessControl(readDirectories: [extraRead.path])),
         isA<CommandRefused>());
-    expect(
-        await gate.run(command,
-            control: const ProcessControl(outsideSandboxRequested: true)),
-        isA<CommandRefused>());
+    expect(await gate.run(command, control: outside), isA<CommandRefused>());
     settings.set(
         commandEnvironmentSetting, {'BUILD_MODE': 'new'}, SettingScope.session);
     expect(await gate.run(command, control: control), isA<CommandRefused>());
+    expect(recorder.requests, hasLength(2));
+  });
+
+  test('outside-sandbox exact grants authorize only the same host invocation',
+      () async {
+    decision = ApprovalDecision.allowExactInSession;
+    final recorder = _Recorder();
+    final gate = runner(recorder);
+    final command = request('node', ['scripts/qa.cjs']);
+    expect(await gate.run(command, control: outside), isA<CommandCompleted>());
+    expect(asks.single.details['exact_command_approval'], true);
+    expect(asks.single.details['command_prefixes'], isNull);
+    expect(tools.commandApprovals.entries.single['capabilities'],
+        unorderedEquals(['execute', 'host', 'network']));
+    decision = ApprovalDecision.deny;
+    expect(await gate.run(command, control: outside), isA<CommandCompleted>());
+    expect(asks, hasLength(1));
+    expect(recorder.controls.last!.outsideSandboxAllowed, isTrue);
+    expect(recorder.controls.last!.networkAllowed, isTrue);
+
+    final otherDirectory = Directory('${workspace.path}/other')..createSync();
+    for (final changed in [
+      request('head', ['scripts/qa.cjs']),
+      request('node', ['scripts/qa.cjs', '--extra']),
+      request('node', ['scripts/qa.cjs'], cwd: otherDirectory.path),
+      request('node', ['scripts/qa.cjs'], stdin: 'changed input'),
+    ]) {
+      expect(await gate.run(changed, control: outside), isA<CommandRefused>());
+    }
+    expect(await gate.run(command), isA<CommandRefused>());
+    final extraRead = Directory('${root.path}/outside')..createSync();
+    expect(
+        await gate.run(command,
+            control: outside.copyWith(readDirectories: [extraRead.path])),
+        isA<CommandRefused>());
     expect(recorder.requests, hasLength(2));
   });
 
@@ -174,17 +208,21 @@ void main() {
     expect(asks, hasLength(2));
   });
 
-  for (final scope in [
-    ApprovalDecision.allowExactInSession,
-    ApprovalDecision.allowExactInWorkspace
+  for (final (scope, control) in [
+    (ApprovalDecision.allowExactInSession, null),
+    (ApprovalDecision.allowExactInWorkspace, null),
+    (ApprovalDecision.allowExactInSession, outside),
+    (ApprovalDecision.allowExactInWorkspace, outside),
   ]) {
-    test('exact $scope grants survive resume/storage and remain revocable',
+    final profile = control == null ? 'sandboxed' : 'outside-sandbox';
+    test('$profile exact $scope grants survive resume and remain revocable',
         () async {
       decision = scope;
       final loop = AgentLoop(provider: ScriptedProvider([]), plugins: [tools]);
       loop.mountPlugin(tools);
       final command = request('node', ['scripts/.qa-diag2.cjs']);
-      expect(await runner(_Recorder()).run(command), isA<CommandCompleted>());
+      expect(await runner(_Recorder()).run(command, control: control),
+          isA<CommandCompleted>());
       final fresh = create();
       if (scope == ApprovalDecision.allowExactInSession) {
         final restored = AgentLoop(
@@ -194,16 +232,17 @@ void main() {
         restored.mountPlugin(fresh);
         final unrelated = create();
         decision = ApprovalDecision.deny;
-        expect(await runner(_Recorder(), unrelated).run(command),
+        expect(
+            await runner(_Recorder(), unrelated).run(command, control: control),
             isA<CommandRefused>());
       }
       decision = ApprovalDecision.deny;
-      expect(await runner(_Recorder(), fresh).run(command),
+      expect(await runner(_Recorder(), fresh).run(command, control: control),
           isA<CommandCompleted>());
       fresh.commandApprovals
           .revoke(fresh.commandApprovals.entries.single['id'] as String);
-      expect(
-          await runner(_Recorder(), fresh).run(command), isA<CommandRefused>());
+      expect(await runner(_Recorder(), fresh).run(command, control: control),
+          isA<CommandRefused>());
     });
   }
 

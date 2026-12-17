@@ -209,18 +209,20 @@ void attachModePolicy(ToolsPlugin plugin) {
     final network =
         review.requiredPermissions.contains(ProcessPermission.network);
     String? prefixUnavailable;
-    CommandExactPlan? exact() => unconfined
+    CommandExactPlan? exact() => CommandExactPlan.parse(request,
+        workspace: root,
+        unconfined: unconfined,
+        sandboxHomeRoot: unconfined ? null : plugin.home?.stateRoot,
+        searchPath: request.environment?['PATH'] ?? plugin.osPlan.searchPath);
+    final exactPlan = exact();
+    final prefixes = unconfined || network
         ? null
-        : CommandExactPlan.parse(request,
+        : CommandPrefixPlan.parse(request,
+            onUnavailable: (reason) => prefixUnavailable = reason,
             workspace: root,
             sandboxHomeRoot: plugin.home?.stateRoot,
-            searchPath: request.environment?['PATH'] ?? plugin.osPlan.searchPath);
-    final exactPlan = exact();
-    final prefixes = unconfined || network ? null : CommandPrefixPlan.parse(request,
-        onUnavailable: (reason) => prefixUnavailable = reason,
-        workspace: root,
-        sandboxHomeRoot: plugin.home?.stateRoot,
-        searchPath: request.environment?['PATH'] ?? plugin.osPlan.searchPath);
+            searchPath:
+                request.environment?['PATH'] ?? plugin.osPlan.searchPath);
     final commandDescription = describeCommandRequest(request);
     final description = ToolDescription(
       title:
@@ -228,8 +230,7 @@ void attachModePolicy(ToolsPlugin plugin) {
       target: commandDescription.target,
       fields: {
         ...commandDescription.fields,
-        if (unconfined)
-          'Access': 'Host filesystem and network for this invocation',
+        if (unconfined) 'Access': 'Host filesystem and network',
         if (network && !unconfined)
           'Network': review.networkReason ?? 'Requested for this invocation',
       },

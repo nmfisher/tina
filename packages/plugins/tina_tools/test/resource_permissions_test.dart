@@ -241,6 +241,7 @@ void main() {
         plan: plugin.osPlan,
         workspaceRoot: workspace.path,
         mode: plugin.mode,
+        approvalStore: plugin.commandApprovals,
         executableSearchPath: '/usr/bin:/bin',
         commandApprover: plugin.processRunner.commandApprover);
     value.workspaceWriteGranted =
@@ -487,23 +488,28 @@ void main() {
     expect(plugin.pathGrants.grants, isEmpty);
   });
 
-  test('auto mode reviews host commands before allowing their invocation', () async {
+  test('auto mode reviews host commands before allowing their invocation',
+      () async {
     plugin.mode = PermissionMode.auto;
-    final loop = AgentLoop(
-        provider: ScriptedProvider([]),
-        plugins: [plugin.modePolicy],
-        seedLog: [const InputRecordedEntry(
-            turnId: 'human', text: 'Read the GitHub logs.', human: true)]);
+    final loop = AgentLoop(provider: ScriptedProvider([]), plugins: [
+      plugin.modePolicy
+    ], seedLog: [
+      const InputRecordedEntry(
+          turnId: 'human', text: 'Read the GitHub logs.', human: true)
+    ]);
     loop.mountPlugin(plugin.modePolicy);
     plugin.modePolicy.onInput(TurnContext(CancelToken(),
         input: const Input('Read the GitHub logs.', id: 'human'),
-        messages: [], promptSections: [], pinnedTools: []));
+        messages: [],
+        promptSections: [],
+        pinnedTools: []));
     final inner = Recorder();
     final value = runner(inner);
     const control = ProcessControl(
         outsideSandboxRequested: true,
         sandboxReason: 'Read authenticated GitHub logs');
-    final request = command('/bin/bash', ['-c', 'gh api repos/example/project']);
+    final request =
+        command('/bin/bash', ['-c', 'gh api repos/example/project']);
     expect(await value.run(request, control: control), isA<CommandCompleted>());
     expect(asks, isEmpty);
     expect(judge.requests, hasLength(1));
@@ -528,6 +534,18 @@ void main() {
     judge.answer = const PermissionJudgment(null, 'timed out');
     expect(await value.run(request, control: control), isA<CommandCompleted>());
     expect(asks, hasLength(3));
+    expect(plugin.commandApprovals.entries, isEmpty);
+    judge.answer = const PermissionJudgment.denied('Accesses a secret.');
+    decision = ApprovalDecision.allowExactInSession;
+    expect(await value.run(request, control: control), isA<CommandCompleted>());
+    expect(asks, hasLength(4));
+    expect(
+        asks.last.details['auto_approval_denial_reason'], 'Accesses a secret.');
+    expect(asks.last.details['exact_command_approval'], true);
+    decision = ApprovalDecision.deny;
+    expect(await value.run(request, control: control), isA<CommandCompleted>());
+    expect(asks, hasLength(4));
+    expect(judge.requests, hasLength(5));
     expect(plugin.pathGrants.grants, isEmpty);
   });
 

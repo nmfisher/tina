@@ -16,7 +16,10 @@ ApprovalDialog _dialog({bool persistent = true, bool confirmation = false}) =>
             }));
 
 void main() {
-  ApprovalDialog exact({bool persistent = true, bool file = false}) =>
+  ApprovalDialog exact(
+          {bool persistent = true,
+          bool file = false,
+          bool unconfined = false}) =>
       ApprovalDialog(null,
           ask: ApprovalAskContext(
               'run command', 'node scripts/qa.cjs', 'Run QA',
@@ -26,6 +29,10 @@ void main() {
                 'exact_command_approval': true,
                 'persistent_exact_command': persistent,
                 'persistent_command_approval': true,
+                if (unconfined) ...{
+                  'required_permissions': ['unconfined'],
+                  'auto_approval_denial_reason': 'Review host access.',
+                },
                 'directory_accesses': [
                   {'path': '/opt/homebrew', 'access': 'read', 'granted': true}
                 ],
@@ -71,6 +78,20 @@ void main() {
                 [ApprovalKey.toggleWriteDirectory, ApprovalKey.deny])))
             .decision,
         ApprovalDecision.deny);
+  });
+
+  test('outside-sandbox exact choices show their scope after auto review', () {
+    final shown =
+        exact(unconfined: true).rows(width: 160).map(_text).join('\n');
+    expect(shown, contains('Auto approver denied this: Review host access.'));
+    expect(
+        shown,
+        contains(
+            '[e] Always allow this exact command outside sandbox for this session'));
+    expect(
+        shown,
+        contains(
+            '[w] Always allow this exact command outside sandbox for this workspace'));
   });
 
   test('unavailable prefixes explain why in the normal approval prompt', () {

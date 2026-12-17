@@ -73,10 +73,11 @@ unavailable and suggest splitting the command. Exact-command approval remains
 available when the executable can be resolved.
 
 Prefix rules remember sandboxed execution. Exact rules can also remember
-network access for the displayed sandboxed invocation. Every command
-requesting `outside_sandbox` is reviewed again, including exact repeats.
-They never grant file reads, writes or deletion, and the first workspace-write
-approval still applies. They bind the resolved executable, working directory,
+network access and outside-sandbox execution. Choose the exact-command session
+or workspace option on an outside-sandbox prompt to remember host filesystem
+and network access for that invocation. Sandboxed and outside-sandbox rules
+match their own execution profiles. Separate file and workspace-write grants
+still apply. Command rules bind the resolved executable, working directory,
 filtered environment, stdin and shell context. Changing that context requires
 fresh approval. Private sandbox HOME/TMPDIR generations do not invalidate an
 otherwise identical context. Executables, path access and saved rules are checked
@@ -114,9 +115,9 @@ approval dialog so the user can override or refuse. Only the malformed-tool-call
 format review stays model-only — it tells the model to rewrite the call and
 never prompts.
 Auto approvals apply once and create no standing grants. Explicit human path
-grants are checked before auto review. Unconfined host execution also goes to the
-classifier in Auto mode and to the user in Approve mode. Explicit confirmation
-requests remain human-only.
+and command grants are checked before auto review. Uncovered host execution goes
+to the classifier in Auto mode and to the user in Approve mode. Explicit
+confirmation requests remain human-only.
 
 ## Commands and sandbox enforcement
 

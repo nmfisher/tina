@@ -29,7 +29,7 @@ workspace writes.
 | --- | --- | --- |
 | macOS `sandbox-exec` | Positive read rules and approved writable paths; workspace write grant checked separately; control data protected | Isolated unless approved |
 | Linux `bwrap` | Narrow runtime mounts, workspace, private scratch and approved paths; writable mounts checked separately; control data masked | Isolated unless approved |
-| Unavailable / disabled | Host execution requires human authorization; explicit read-only execution refused | No OS isolation |
+| Unavailable / disabled | Host execution uses the active approval mode and saved exact host rules; explicit read-only execution refused | No OS isolation |
 
 The runtime allowances cover installed system binaries, libraries, public
 TLS/resolver configuration and platform runtime files. They do not expose the
@@ -62,11 +62,12 @@ Remember saves only selected file/directory access, per workspace.
 invocation while retaining filesystem confinement. Saved file grants never imply
 network access. No destination filtering is implied.
 
-`outside_sandbox: true` requires a nonempty reason and approval on every
-invocation: the classifier reviews it in Auto mode; Approve mode asks the user.
-It authorizes host filesystem and network access for the subprocess
-tree. The executable and filtered host environment are frozen before approval.
-Provider tokens are not inherited. Declining starts nothing.
+`outside_sandbox: true` requires a nonempty reason. An exact host command without
+a matching grant goes to the classifier in Auto mode or the user in Approve mode.
+The user can remember the exact outside-sandbox invocation for the session or
+workspace. The approval covers host filesystem and network access for the
+subprocess tree. The executable and filtered host environment are frozen before
+approval. Provider tokens are not inherited. Declining starts nothing.
 
 `tina --no-sandbox` disables confinement for the launch and its panels/children,
 while retaining the mode's host-authorization checks. It is not persisted. The explicit

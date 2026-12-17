@@ -225,8 +225,7 @@ class CommandApprovalStore implements ToolCommandApprovals {
   }
 
   bool coversExact(CommandExactPlan? plan, String capability) {
-    if (plan == null || !{'execute', 'network'}.contains(capability))
-      return false;
+    if (plan == null || !plan.capabilities.contains(capability)) return false;
     try {
       return entries.any((entry) =>
           entry['kind'] == 'command_exact' &&
@@ -249,7 +248,7 @@ class CommandApprovalStore implements ToolCommandApprovals {
   void rememberExact(CommandExactPlan plan, Set<String> capabilities,
       CommandApprovalScope scope,
       {required String command}) {
-    final allowed = capabilities.intersection({'execute', 'network'});
+    final allowed = capabilities.intersection(plan.capabilities);
     if (allowed.isEmpty) return;
     _rememberCommandRules([
       {
@@ -263,7 +262,7 @@ class CommandApprovalStore implements ToolCommandApprovals {
         'arguments': plan.arguments,
         'context': plan.identity,
         'capabilities': allowed.toList()..sort(),
-        'command': command,
+        'command': plan.unconfined ? '$command (outside sandbox)' : command,
         'directory': canonicalSandboxPath(workspace),
       }
     ], allowed, scope);
@@ -279,7 +278,7 @@ class CommandApprovalStore implements ToolCommandApprovals {
           addition['capabilities'] = {
             ...(existing['capabilities'] as List).where(
                 addition['kind'] == 'command_exact'
-                    ? {'execute', 'network'}.contains
+                    ? {'execute', 'network', 'host'}.contains
                     : {'execute'}.contains),
             ...allowed
           }.toList()
