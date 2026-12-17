@@ -103,7 +103,8 @@ LlmProvider configuredProvider(
         stallTimeout: stallTimeout ?? const Duration(seconds: 300),
         tokenFrom: () => token,
         structuredOutput: descriptor.structuredOutput,
-        passesBackReasoning: descriptor.passesBackReasoningFor(base)),
+        passesBackReasoning: descriptor.passesBackReasoningFor(base),
+        deepSeekWebSearch: descriptor.deepSeekWebSearch),
     ProviderWire.gemini => GeminiProvider(
         model: model,
         generation: generation,
@@ -223,8 +224,6 @@ GenerationOptions generationFor(TinaConfig config, String id, String model,
     {String? baseUrl}) {
   final settings = config.providers[id];
   final descriptor = descriptorByIdFor(id, config.descriptors)!;
-  final officialDeepSeek = isOfficialDeepSeekEndpoint(
-      baseUrl ?? settings?.baseUrl ?? descriptor.baseUrl);
   // A provider's thinking choice is one override, not two independently
   // inherited fields. Automatic explicitly requests the provider's defaults.
   final localEffort = settings?.reasoningEffort;
@@ -275,10 +274,17 @@ GenerationOptions generationFor(TinaConfig config, String id, String model,
       thinkingBudget: descriptor.wire == ProviderWire.gemini && effort == 'none'
           ? 0
           : budget,
-      webSearch: descriptor.wire == ProviderWire.openAiCompatible &&
-          (officialDeepSeek
-              ? settings?.webSearch == true
-              : descriptor.supportsWebSearch),
+      // An explicit `web_search` setting is the user's call for their own
+      // route — on or off. Unset, the descriptor's claim holds only on the
+      // routes it was verified on (a coding-plan gateway, a proxy in front
+      // of DeepSeek, do not inherit it); official DeepSeek therefore stays
+      // explicit-only, as before.
+      webSearch: switch (settings?.webSearch) {
+        true => true,
+        false => false,
+        null => descriptor.supportsWebSearchOn(
+            baseUrl ?? settings?.baseUrl ?? descriptor.baseUrl),
+      },
       openAiOutputField: settings?.outputTokenField ??
           (id == 'openai' ? 'max_completion_tokens' : 'max_tokens'));
 }

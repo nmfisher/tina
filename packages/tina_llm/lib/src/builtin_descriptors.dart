@@ -133,9 +133,14 @@ const ProviderDescriptor _deepseek = ProviderDescriptor(
   // The API documents JSON mode (`response_format: json_object`) only;
   // strict `json_schema` is rejected (checked 2026-10).
   structuredOutput: OpenAiStructuredOutput.jsonObject,
-  // Official Flash supports native search in thinking mode. The configured
-  // official route requests it only when web_search is enabled explicitly.
+  // Official Flash supports native search in thinking mode: the
+  // `deepseek_web_search` entry, on the official host or behind a proxy —
+  // never the GLM-shaped `web_search`, which this API rejects with HTTP 422
+  // (`tools[i].type: unknown variant 'web_search', expected 'function'`;
+  // seen 2026-12 when a proxy route fell through to it). Requested only
+  // when web_search is enabled explicitly.
   supportsWebSearch: true,
+  deepSeekWebSearch: true,
   models: {
     'deepseek-chat': ModelInfo(
       id: 'deepseek-chat',
@@ -224,9 +229,13 @@ const ProviderDescriptor _glm = ProviderDescriptor(
   keyStyle: ProviderKeyStyle.bearer,
   // The chat-completions endpoint accepts a server-side `web_search` tool
   // entry and streams hits back in `delta.web_search`
-  // (https://docs.z.ai/guides/tools/web_search, checked 2026-10). The
-  // Anthropic-wire gateway (api.z.ai/api/anthropic) is a different
-  // endpoint with no verified mapping — not enabled there.
+  // (https://docs.z.ai/guides/tools/web_search, checked 2026-10) — verified
+  // on open.bigmodel.cn and api.z.ai under /api/paas/v4 only
+  // (`supportsWebSearchOn`). The Anthropic-wire gateway
+  // (api.z.ai/api/anthropic) is a different endpoint with no verified
+  // mapping, and the coding-plan gateways (/api/coding/paas/v4) accept
+  // `function` tools only: not enabled there unless web_search is enabled
+  // explicitly.
   supportsWebSearch: true,
   // GLM-5.4 enables Preserved Thinking by default on all endpoints: prior
   // assistant `reasoning_content` must round-trip unchanged or interleaved

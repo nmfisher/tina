@@ -117,7 +117,31 @@ class ProviderDescriptor {
   /// stream back as `delta.web_search`. Off everywhere until verified
   /// against the endpoint's own documentation; a custom provider may
   /// enable it by declaring `web_search` in its config table.
+  ///
+  /// The claim is about the provider's API on the route it was verified
+  /// on ([supportsWebSearchOn] resolves it against the route a request
+  /// actually takes): a gateway or proxy in front of the provider does not
+  /// inherit it. An explicit `web_search` setting is the user's call and
+  /// rides regardless — the composition root applies it first.
   final bool supportsWebSearch;
+
+  /// Server-side search on this provider's API is DeepSeek's
+  /// `deepseek_web_search` tool entry, not the GLM-shaped `web_search`
+  /// one — on the official host and behind a proxy alike. DeepSeek's
+  /// chat-completions deserializer accepts `function` tools and that one
+  /// variant; the GLM entry is an HTTP 422 there
+  /// (`tools[i].type: unknown variant 'web_search', expected 'function'`).
+  final bool deepSeekWebSearch;
+
+  /// [supportsWebSearch] for the route [url]: true only where the GLM-shaped
+  /// entry is verified — the chat-completions routes of open.bigmodel.cn and
+  /// api.z.ai (`/api/paas/v4`; https://docs.z.ai/guides/tools/web_search,
+  /// checked 2026-10). Not the coding-plan gateways (`/api/coding/paas/v4`),
+  /// whose strict deserializer accepts `function` tools only; not DeepSeek.
+  bool supportsWebSearchOn(String url) =>
+      wire == ProviderWire.openAiCompatible &&
+      supportsWebSearch &&
+      webSearchVerifiedOn(url);
 
   /// This endpoint expects prior assistant reasoning to be sent back on
   /// the assistant message as `reasoning_content` (OpenAI-compatible
@@ -153,6 +177,7 @@ class ProviderDescriptor {
     this.models = const {},
     this.structuredOutput,
     this.supportsWebSearch = false,
+    this.deepSeekWebSearch = false,
     bool? passesBackReasoning,
   }) : reasoningPassbackOverride = passesBackReasoning;
 
@@ -192,4 +217,18 @@ class ProviderDescriptor {
 
   /// The descriptor's own model list, order-stable.
   List<ModelInfo> get modelList => models.values.toList(growable: false);
+}
+
+/// The routes the GLM-shaped server-side `web_search` tool entry
+/// (`{'type': 'web_search', 'web_search': {'enable': true}}`) is verified
+/// on: the chat-completions endpoints of open.bigmodel.cn and api.z.ai
+/// (https://docs.z.ai/guides/tools/web_search, checked 2026-10). Not the
+/// coding-plan gateways (`/api/coding/paas/v4`), not DeepSeek (its own
+/// entry is `deepseek_web_search`), not anything over plain http.
+bool webSearchVerifiedOn(String baseUrl) {
+  final uri = Uri.tryParse(baseUrl);
+  if (uri == null || uri.scheme != 'https') return false;
+  if (!const {'open.bigmodel.cn', 'api.z.ai'}.contains(uri.host)) return false;
+  final path = uri.path.replaceAll(RegExp(r'/+$'), '');
+  return path == '/api/paas/v4' || path == '/api/paas/v4/chat/completions';
 }
