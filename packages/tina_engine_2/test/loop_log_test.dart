@@ -41,7 +41,74 @@ final class _Echo extends AgentPlugin {
 Future<ToolResult> _echoExec(Map<String, Object?> args) async =>
     ToolResult(args['text']?.toString() ?? '');
 
+final class _PlanContext extends AgentPlugin {
+  _PlanContext(this.text);
+  String text;
+
+  @override
+  String get id => 'test/plan';
+
+  @override
+  void beforeModelCall(TurnContext context) {
+    context.sessionContext[id] = text;
+  }
+}
+
 void main() {
+  test('session context appends after tool pairs and deduplicates on resume',
+      () async {
+    final plan = _PlanContext('initial plan');
+    final provider = ScriptedProvider([
+      scriptedReply('', calls: const [
+        ToolUseBlock(id: 'call', name: 'echo', input: {}),
+      ]),
+      scriptedReply('done'),
+    ]);
+    final loop = AgentLoop(
+        provider: provider,
+        plugins: [plan, const _Echo()],
+        settings: const SessionSettings(systemPrompt: 'Stable head'));
+    loop.registerExecutor('echo', (_) async {
+      plan.text = 'updated plan';
+      return const ToolResult('updated');
+    });
+    await loop.runTurn(const Input('start', id: 'first'));
+
+    final first = provider.requests.first;
+    final next = provider.requests.last;
+    expect(next.systemPrompt, first.systemPrompt);
+    expect(next.messages.take(first.messages.length).map((m) => m.toJson()),
+        first.messages.map((m) => m.toJson()));
+    expect(next.messages[next.messages.length - 2].content.single,
+        isA<ToolResultBlock>());
+    expect((next.messages.last.content.single as TextBlock).text,
+        contains('updated plan'));
+
+    final resumedProvider = ScriptedProvider([
+      scriptedReply('resumed'),
+      scriptedReply('cleared'),
+      scriptedReply('still clear'),
+    ]);
+    final restoredPlan = _PlanContext('updated plan');
+    final resumed = AgentLoop(
+        provider: resumedProvider,
+        plugins: [restoredPlan],
+        seedLog: loop.log
+            .map((entry) => SessionEntry.fromJson(entry.toJson()))
+            .toList());
+    await resumed.runTurn(const Input('resume', id: 'second'));
+    restoredPlan.text = '';
+    await resumed.runTurn(const Input('clear plan', id: 'third'));
+    await resumed.runTurn(const Input('again', id: 'fourth'));
+    final updates = resumed.log
+        .whereType<MessageAppendedEntry>()
+        .where((entry) => entry.message.contextSource == restoredPlan.id)
+        .toList();
+    expect(updates.map((e) => e.turnId), ['first', 'first', 'third']);
+    expect((updates.last.message.content.single as TextBlock).text,
+        contains('No active context'));
+  });
+
   test('one turn appends the full entry sequence, seq == position', () async {
     final provider = ScriptedProvider([scriptedReply('hi there')]);
     final loop = AgentLoop(provider: provider, plugins: [const _Echo()]);
@@ -328,6 +395,40 @@ void main() {
     final turn = loop.runTurn(const Input('q3', id: 't3'));
     expect(() {}, returnsNormally);
     await turn;
+  });
+
+  test(
+      'tool activations survive journal replay and compaction and follow rewind',
+      () async {
+    final provider = ScriptedProvider([
+      scriptedReply('before discovery'),
+      scriptedReply('',
+          calls: const [ToolUseBlock(id: 'find', name: 'echo', input: {})]),
+      scriptedReply('loaded'),
+    ]);
+    final loop = AgentLoop(provider: provider, plugins: [const _Echo()]);
+    loop.registerExecutor('echo',
+        (_) async => const ToolResult('found', loadedTools: ['mcp_parcel']));
+    await loop.runTurn(const Input('first', id: 'before'));
+    await loop.runTurn(const Input('discover', id: 'discovery'));
+    final beforeDiscovery = loop.log.whereType<TurnStartedEntry>().last.seq;
+    final log =
+        loop.log.map((entry) => SessionEntry.fromJson(entry.toJson())).toList();
+    final restored =
+        AgentLoop(provider: ScriptedProvider([]), plugins: [], seedLog: log);
+    final results = restored
+        .derive()
+        .messages
+        .expand((message) => message.content.whereType<ToolResultBlock>());
+    expect(results.single.loadedTools, ['mcp_parcel']);
+    restored.compact(0, restored.derive().messages.length - 1, 'checkpoint');
+    expect(restored.derive().messages.single.checkpointTools, ['mcp_parcel']);
+    restored.cutFrom(beforeDiscovery);
+    final messages = restored.derive().messages;
+    expect(messages, hasLength(2));
+    expect(messages.every((message) => message.checkpointTools.isEmpty), true);
+    expect(messages.expand((m) => m.content).whereType<ToolResultBlock>(),
+        isEmpty);
   });
 
   test('compact is between-turns only and range-checked', () async {

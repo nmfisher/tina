@@ -881,6 +881,7 @@ final class AgentLoop {
       if (_cancel.cancelled)
         return await finish(StopReason.cancelled, _cancel.reason);
       final baseSections = List.of(ctx.promptSections);
+      final baseSessionContext = Map.of(ctx.sessionContext);
 
       // Input phase. A rewrite is an assignment to `c.input`; the last
       // rewrite is the one the turn takes — and each one lands in the log
@@ -934,6 +935,8 @@ final class AgentLoop {
         ctx
           ..messages = List.of(derived.messages)
           ..promptSections = List.of(baseSections)
+          ..sessionContext = Map.of(baseSessionContext)
+          ..requestTail = []
           ..call = null
           ..toolResult = null
           ..decision = const Decision.allow();
@@ -946,9 +949,18 @@ final class AgentLoop {
               StopReason.cancelled, 'continuing with new input');
         if (_cancel.cancelled)
           return await finish(StopReason.cancelled, _cancel.reason);
+        final contextUpdates = ctx.pendingSessionContext();
+        if (contextUpdates.isNotEmpty) {
+          _appendBatch([
+            for (final message in contextUpdates)
+              MessageAppendedEntry(
+                  turnId: turnId, message: message, at: _now()),
+          ]);
+          appended.addAll(contextUpdates);
+        }
         var request = Request(
             systemPrompt: _joinSections(ctx.promptSections),
-            messages: List.of(ctx.messages),
+            messages: [...ctx.messages, ...contextUpdates, ...ctx.requestTail],
             tools: List.of(ctx.pinnedTools));
 
         // Step 3: call the model. The provider streams: [ToolCallStart]
@@ -1287,6 +1299,7 @@ final class AgentLoop {
                 toolUseId: call.id,
                 content: result.content,
                 images: result.images,
+                loadedTools: result.loadedTools,
                 isError: result.isError),
           ]);
           _append(MessageAppendedEntry(

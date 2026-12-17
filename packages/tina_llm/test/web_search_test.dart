@@ -52,6 +52,29 @@ Stream<StreamEvent> _send(LlmProvider provider) =>
 
 void main() {
   group('generation options', () {
+    test('official DeepSeek uses native search only on Flash in thinking mode',
+        () async {
+      for (final (model, effort, expected) in [
+        ('deepseek-flash', 'low', true),
+        ('deepseek-flash', 'none', false),
+        ('deepseek-v4-pro', 'low', false),
+      ]) {
+        final endpoint = ReplayEndpoint(_answeredWithSearch());
+        final provider = OpenAiCompatibleProvider(
+          model: model,
+          baseUrl: 'https://api.deepseek.com/v1',
+          tokenFrom: () => 'test',
+          endpoint: endpoint,
+          generation: GenerationOptions(webSearch: true, reasoningEffort: effort),
+        );
+        addTearDown(provider.close);
+        await _send(provider).drain<void>();
+        expect(endpoint.body!['tools'],
+            expected ? [{'type': 'deepseek_web_search'}] : null);
+        expect(provider.canReuseCompactionPrefix, !expected);
+      }
+    });
+
     test('web search appends a non-function entry beside function tools', () {
       final body = GenerationOptions(webSearch: true).openAi(
         chatCompletionsBody(

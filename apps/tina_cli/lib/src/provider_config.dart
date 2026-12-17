@@ -220,8 +220,8 @@ final class ProviderSettings {
             : null,
         supportsWebSearch: protocol == ProviderWire.openAiCompatible &&
             (webSearch ?? builtin?.supportsWebSearch ?? false),
-        passesBackReasoning: protocol == ProviderWire.openAiCompatible &&
-            (reasoningPassback ?? builtin?.passesBackReasoning ?? false),
+        passesBackReasoning:
+            reasoningPassback ?? builtin?.reasoningPassbackOverride,
         models: {
           ...?builtin?.models,
           for (final model in models?.values ?? const <ModelInfo>[])

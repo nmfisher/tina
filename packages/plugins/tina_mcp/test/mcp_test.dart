@@ -75,6 +75,44 @@ class CallingProvider extends LlmProvider {
   }
 }
 
+final class _DiscoveryProvider extends LlmProvider
+    implements DeferredToolsProvider {
+  _DiscoveryProvider() : super('test');
+
+  int step = 0;
+  String? target;
+
+  @override
+  bool get supportsDeferredTools => true;
+
+  @override
+  Stream<StreamEvent> send(
+      {required String system,
+      required List<Message> messages,
+      required List<ToolSchema> tools}) async* {
+    final screenshot = tools.singleWhere(
+        (tool) => tool.description == '[MCP fixture] Fixture screenshot');
+    expect(screenshot.deferLoading, isTrue);
+    target = screenshot.name;
+    final discovery =
+        tools.singleWhere((tool) => tool.name == 'find_mcp_tools');
+    expect(discovery.deferLoading, isFalse);
+    final reply = switch (++step) {
+      1 => scriptedReply('', calls: const [
+          ToolUseBlock(
+              id: 'find',
+              name: 'find_mcp_tools',
+              input: {'query': 'screenshot'})
+        ]),
+      2 => scriptedReply('', calls: [
+          ToolUseBlock(id: 'use', name: screenshot.name, input: const {})
+        ]),
+      _ => scriptedReply('done'),
+    };
+    yield* Stream.fromIterable(reply);
+  }
+}
+
 void main() {
   late Directory directory;
   late String fixture;
@@ -167,6 +205,11 @@ void main() {
     expect(outcome.stopReason, StopReason.complete);
     expect(approvals.last['mcp_tool'], 'screenshot');
     expect(provider.requests.first, hasLength(10));
+    final names = provider.requests.first.map((tool) => tool.name).toList();
+    expect(names, names.toList()..sort());
+    for (final tool in provider.requests.first) {
+      expect(tool.inputSchema.keys, tool.inputSchema.keys.toList()..sort());
+    }
     expect(results(outcome).single.images.single.data, 'aGVsbG8=');
     final replayed = loop.log.map((e) => SessionEntry.fromJson(e.toJson()));
     final image = replayed
@@ -177,6 +220,37 @@ void main() {
         .images
         .single;
     expect(image.data, 'aGVsbG8=');
+  });
+
+  test('activating a deferred MCP schema keeps execution subject to approval',
+      () async {
+    final provider = _DiscoveryProvider();
+    final approvals = <String>[];
+    final plugin = McpPlugin(
+      workingDirectory: directory.path,
+      readServers: () => [config()],
+      approve: (
+          {required operation,
+          required target,
+          required reason,
+          context = const {}}) async {
+        approvals.add(operation);
+        return operation == 'connect MCP server'
+            ? ApprovalDecision.allow
+            : ApprovalDecision.deny;
+      },
+    );
+    addTearDown(plugin.shutdown);
+    final loop = AgentLoop(provider: provider, plugins: [plugin]);
+    loop.mountPlugin(plugin);
+    final outcome =
+        await loop.runTurn(const Input('use screenshot', id: 'lookup'));
+
+    final toolResults = results(outcome).toList();
+    expect(toolResults[0].loadedTools, [provider.target]);
+    expect(toolResults[1].isError, true);
+    expect(approvals, ['connect MCP server', 'use MCP tool']);
+    expect(events().where((event) => event['method'] == 'tools/call'), isEmpty);
   });
 
   test('no connected server still tells the model MCP exists', () async {

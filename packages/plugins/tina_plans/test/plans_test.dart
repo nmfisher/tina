@@ -334,14 +334,12 @@ void main() {
     });
     final section = _sections(loop, plugin).single;
     expect(section, startsWith('<current-plan>'));
-    expect(section, contains('update_plan'));
     expect(section, contains('[~] parent'));
     expect(section, contains('  [ ] child'));
     expect(section, contains('  Implement the parent change.'));
     expect(section, contains('    Verify the child outcome.'));
     expect(section, contains('[x] done one'));
-    expect(section,
-        contains('wait for their approval before doing the planned work'));
+    expect(section, contains('awaiting the user’s approval'));
     expect(section, endsWith('</current-plan>\n'));
 
     // And the user answers through the command; the section follows.
@@ -356,7 +354,7 @@ void main() {
       ],
     });
     own.commands.single.handler('approve');
-    expect(_sections(loop2, own).single, contains('proceed'));
+    expect(_sections(loop2, own).single, contains('user approved this plan'));
   });
 
   test(
@@ -616,6 +614,8 @@ List<String> _sections(AgentLoop loop, PlansPlugin plugin) {
     messages: const [],
     promptSections: [],
   );
-  plugin.onPrompt(ctx);
-  return List.of(ctx.promptSections);
+  plugin.beforeModelCall(ctx);
+  return ctx.sessionContext.values
+      .where((section) => section.isNotEmpty)
+      .toList();
 }

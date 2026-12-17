@@ -157,24 +157,43 @@ Environment compatibility includes `TINA_LLM_ENDPOINT`/`TINA_LLM_TOKEN` for the
 bare Anthropic path, and provider-specific `*_BASE_URL`, `*_AUTH_TOKEN` and
 `*_API_KEY` variables. Secrets are masked in the settings UI.
 
-`web_search` turns on the provider's server-side search: the provider
-searches the web mid-generation and folds the results into its own answer,
-so the model never sees a tool call and the terminal shows a "web search"
-notice when results arrive. It exists only on the OpenAI-compatible wire
-(GLM via z.ai and DeepSeek ship verified on; `false` turns a verified
-provider off; a custom provider declaring `true` claims its endpoint accepts
-it). Searches bill on the provider's own meter — tina's spend ledger sees
-only the tokens, never the per-search fee.
+`web_search` enables server-side search on the OpenAI-compatible wire.
+GLM via z.ai enables it by default and streams search notices. On the official
+DeepSeek endpoint, set `web_search = true` to enable native search on Flash
+in thinking mode. A custom gateway can opt in if it accepts the legacy
+`web_search` declaration. Tina's spend ledger tracks reported token usage.
 
 `reasoning_passback` (OpenAI-compatible wire) sends each prior assistant
-turn's reasoning back on its message as `reasoning_content`. GLM-5.4 enables
-"Preserved Thinking" by default on every endpoint and its docs say missing,
-truncated or reordered blocks "may degrade performance or prevent the feature
-from taking effect", so the built-in GLM descriptor ships it on; every other
-provider ships off, since strict chat-completions clones may reject a message
-field they do not know. `false` turns it off for GLM; a custom provider
-declaring `true` claims its endpoint wants it. Only complete blocks travel —
+turn's reasoning back on its message as `reasoning_content`. Tina enables it
+for GLM Preserved Thinking and for thinking requests with tools on the official
+DeepSeek endpoint. A custom gateway can opt in with `reasoning_passback = true`.
+An explicit `false` overrides the default. Only complete blocks travel —
 a thought the stream cut off mid-block stays local transcript data.
+
+Tina records DeepSeek cache hits and uncached input separately. Plan, goal,
+task, and channel updates extend the session history. Compaction on a fixed
+official DeepSeek Chat Completions route can reuse the preceding prompt and
+client tool schemas when server-side search is off. To run the live comparison, run
+`dart run tool/perf/deepseek_cache.dart` from `apps/tina_cli`. Add `--messages`
+to probe deferred tool loading on the official Messages API. Both commands
+send synthetic fixtures using the configured official DeepSeek credential.
+
+To opt into deferred MCP loading, select `deepseek-messages/deepseek-flash`
+or put the following in your config. The route uses `DEEPSEEK_API_KEY` or a
+credential set in `[providers.deepseek-messages]`.
+
+```toml
+[default]
+provider = "deepseek-messages"
+model = "deepseek-flash"
+```
+
+On this route, Tina exposes `find_mcp_tools` with a configured MCP catalog.
+The model loads matching schemas on demand and tool execution still uses the
+session's MCP approval rules. The session journal preserves tool loads on
+resume and through compaction. Rewinding past a load removes it from the
+active history. The route applies deferred loading on the official DeepSeek
+Messages endpoint with Flash and a single provider target.
 
 `stall_timeout` (seconds, default 300) is the streaming watchdog: how
 long a response stream may fall silent before it is declared stalled.
@@ -256,10 +275,9 @@ Two independent mechanisms, both named web search:
 
 **Provider-side search** (`[providers.<id>] web_search = true`) has the
 provider search while it generates. Nothing is mounted; the model never sees
-a tool call, and the answer simply arrives with its sources consulted. GLM
-and DeepSeek ship verified on the OpenAI-compatible wire; the terminal shows
-a notice when search results stream in. Searches bill on the provider's own
-meter — the spend ledger sees only tokens.
+a client tool call, and the answer arrives with sources consulted. GLM enables
+search by default. The official DeepSeek endpoint offers opt-in Flash search
+in thinking mode. Tina's spend ledger tracks reported token usage.
 
 **The `web_search` tool** (`tina/web-search`, disabled by default) is a
 tool the model calls deliberately: a query in, titles/URLs/summaries out.

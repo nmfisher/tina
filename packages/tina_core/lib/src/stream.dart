@@ -4,6 +4,7 @@ library;
 import 'message.dart';
 
 class TokenUsage {
+  /// Input tokens billed at the ordinary uncached rate.
   final int inputTokens;
   final int outputTokens;
 

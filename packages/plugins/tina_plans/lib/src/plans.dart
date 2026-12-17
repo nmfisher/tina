@@ -1,5 +1,5 @@
 /// The session's plan: the tracked task list the agent maintains with the
-/// `update_plan` tool, surfaced to the model as a prompt section and to
+/// `update_plan` tool, surfaced to the model in session history and to
 /// the user as the `/plan` command.
 ///
 /// Ported from the old app's plan plugin, with the truth moved onto this
@@ -12,7 +12,7 @@
 ///
 /// The three surfaces, split the brief's way:
 /// - **model-written** — the `update_plan` tool (executor on the loop);
-/// - **model-read** — the `<current-plan>` section in `onPrompt`;
+/// - **model-read** — retained `<current-plan>` updates;
 /// - **user-typed** — the `/plan` command, published through
 ///   [Commands] and told through the [Terminal], like `/mode`.
 ///
@@ -187,28 +187,15 @@ class PlanStore {
   }
 }
 
-/// Renders the model-facing section: the state rule, the approval
-/// posture, the item list. Returns '' for an empty plan — a section that
-/// says "there is no plan" is noise, and the join drops empties.
+/// Renders the current approval and items for a retained plan update.
 String planSection(PlanState plan) {
   if (plan.isEmpty) return '';
-  final buffer = StringBuffer(
-    '<current-plan>\n'
-    'This conversation maintains a task plan with the update_plan tool.\n'
-    'Keep exactly one item in_progress; move items to done only when their '
-    'work is finished; call update_plan whenever the plan changes.\n',
-  );
-  buffer.writeln('Use short item titles and provide a summary explaining the '
-      'work for each step and subtask. Preserve summaries when updating progress.');
+  final buffer = StringBuffer('<current-plan>\n');
   buffer.writeln(switch (plan.approval) {
     PlanApproval.none => 'Approval has not been requested for this plan.',
-    PlanApproval.requested =>
-      'You asked the user to approve this plan and they have not answered '
-          'yet: wait for their approval before doing the planned work.',
-    PlanApproval.approved => 'The user approved this plan: proceed.',
-    PlanApproval.rejected =>
-      'The user rejected this plan: revise it (update_plan replaces the '
-          'plan and clears approval), then ask again.',
+    PlanApproval.requested => 'The plan is awaiting the user’s approval.',
+    PlanApproval.approved => 'The user approved this plan.',
+    PlanApproval.rejected => 'The user rejected this plan.',
   });
   String box(String state) => switch (state) {
         'in_progress' => '[~]',
@@ -357,8 +344,19 @@ class PlansPlugin extends AgentPlugin {
 
   @override
   void onPrompt(TurnContext c) {
-    final section = planSection(store.state);
-    if (section.isNotEmpty) c.promptSections.add(section);
+    c.promptSections.add(
+      'A <current-plan> update reports the plan already stored by Tina. '
+      'When your work changes that plan, use update_plan. Keep one item '
+      'in_progress and mark an item done when its work is finished. '
+      'Use short titles and keep summaries when updating progress. '
+      'If the current plan is awaiting approval, wait for the user before '
+      'doing the planned work. If the user rejected it, revise it and ask again.',
+    );
+  }
+
+  @override
+  void beforeModelCall(TurnContext c) {
+    c.sessionContext[id] = planSection(store.state);
   }
 
   /// Mount the executor and replay the log into [store]. Idempotent

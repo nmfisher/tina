@@ -33,6 +33,11 @@ String chatCompletionsPath(String baseUrl) {
   return '$b/v1/chat/completions';
 }
 
+bool isOfficialDeepSeekEndpoint(String baseUrl) {
+  final uri = Uri.tryParse(baseUrl);
+  return uri?.scheme == 'https' && uri?.host == 'api.deepseek.com';
+}
+
 /// One in-flight tool call: identity plus the argument JSON accumulated
 /// so far, keyed by the call's `index` in the builder.
 final class _PartialCall {
@@ -64,6 +69,8 @@ final class ChatCompletionsBuilder with WireBuilderState {
 
   int? promptTokens;
   int? completionTokens;
+  int? promptCacheHitTokens;
+  int? promptCacheMissTokens;
 
   /// A malformed or failed frame's first complaint, to surface as a
   /// stream error.
@@ -154,14 +161,31 @@ final class ChatCompletionsBuilder with WireBuilderState {
       promptTokens = (usage['prompt_tokens'] as num?)?.toInt() ?? promptTokens;
       completionTokens =
           (usage['completion_tokens'] as num?)?.toInt() ?? completionTokens;
+      promptCacheHitTokens =
+          (usage['prompt_cache_hit_tokens'] as num?)?.toInt() ??
+              promptCacheHitTokens;
+      promptCacheMissTokens =
+          (usage['prompt_cache_miss_tokens'] as num?)?.toInt() ??
+              promptCacheMissTokens;
     }
     return false;
   }
 
-  TokenUsage? get usage => promptTokens != null || completionTokens != null
-      ? TokenUsage(
-          inputTokens: promptTokens ?? 0, outputTokens: completionTokens ?? 0)
-      : null;
+  TokenUsage? get usage {
+    if (promptTokens == null &&
+        completionTokens == null &&
+        promptCacheHitTokens == null &&
+        promptCacheMissTokens == null) {
+      return null;
+    }
+    final cached = promptCacheHitTokens ?? 0;
+    final uncached = (promptTokens ?? cached) - cached;
+    return TokenUsage(
+      inputTokens: promptCacheMissTokens ?? (uncached < 0 ? 0 : uncached),
+      outputTokens: completionTokens ?? 0,
+      cacheReadInputTokens: cached,
+    );
+  }
 
   /// [limit]: the output limit this request sent, or null when it omitted
   /// the field (nothing derivable — the server's own default applied).
@@ -232,11 +256,7 @@ final class ChatCompletionsBuilder with WireBuilderState {
     return MessageComplete(
       content: blocks,
       stopReason: finishReason ?? (calls.isNotEmpty ? 'tool_calls' : 'stop'),
-      usage: (promptTokens != null || completionTokens != null)
-          ? TokenUsage(
-              inputTokens: promptTokens ?? 0,
-              outputTokens: completionTokens ?? 0)
-          : null,
+      usage: usage,
       diagnostics:
           CompletionDiagnostics(reasoningObserved: reasoning.isNotEmpty),
     );
@@ -434,7 +454,7 @@ const _verifiedJsonSchemaHosts = <String>[
 ];
 
 final class OpenAiCompatibleProvider extends LlmProvider
-    implements StructuredOutputProvider {
+    implements StructuredOutputProvider, PrefixCompactionProvider {
   OpenAiCompatibleProvider({
     required String model,
     required this.baseUrl,
@@ -443,8 +463,10 @@ final class OpenAiCompatibleProvider extends LlmProvider
     this.stallTimeout = const Duration(seconds: 300),
     this.generation = const GenerationOptions(),
     OpenAiStructuredOutput? structuredOutput,
-    this.passesBackReasoning = false,
+    bool? passesBackReasoning,
   })  : _endpoint = endpoint,
+        passesBackReasoning =
+            passesBackReasoning ?? isOfficialDeepSeekEndpoint(baseUrl),
         structuredOutput =
             structuredOutput ?? openAiStructuredOutputFor(baseUrl),
         _tokenFrom = tokenFrom,
@@ -463,10 +485,31 @@ final class OpenAiCompatibleProvider extends LlmProvider
   /// supplies its schema in the prompt and validates the answer.
   final OpenAiStructuredOutput structuredOutput;
 
-  /// Send prior assistant reasoning back as `reasoning_content`. True only
-  /// for endpoints whose docs ask for it (GLM Preserved Thinking); see
-  /// [chatCompletionsMessages].
+  /// Send prior assistant reasoning back as `reasoning_content` where the
+  /// endpoint requires it. DeepSeek requires it for thinking with tools.
   final bool passesBackReasoning;
+
+  bool get _deepSeekWebSearch => generation.webSearch &&
+      generation.reasoningEffort != 'none' &&
+      const {'deepseek-flash', 'deepseek-v4-flash', 'deepseek-v4-flash-vision-exp'}
+          .contains(model);
+
+  /// DeepSeek includes client tool schemas in its cached prefix. The summary
+  /// consumer handles tool call attempts locally so the request can preserve
+  /// both the schemas and the normal tool choice.
+  @override
+  bool get canReuseCompactionPrefix =>
+      isOfficialDeepSeekEndpoint(baseUrl) && !_deepSeekWebSearch;
+
+  @override
+  Stream<StreamEvent>? sendCompactionWithPrefix({
+    required String system,
+    required List<Message> messages,
+    required List<ToolSchema> tools,
+  }) =>
+      canReuseCompactionPrefix
+          ? send(system: system, messages: messages, tools: tools)
+          : null;
 
   @override
   void close() {
@@ -518,6 +561,9 @@ final class OpenAiCompatibleProvider extends LlmProvider
     int? outputTokens;
     final HttpResponse response;
     try {
+      final deepSeek = isOfficialDeepSeekEndpoint(baseUrl);
+      final deepSeekThinking = deepSeek && generation.reasoningEffort != 'none';
+      final nativeSearch = deepSeek && _deepSeekWebSearch;
       final body = chatCompletionsBody(
         model: model,
         system: output != null &&
@@ -526,8 +572,20 @@ final class OpenAiCompatibleProvider extends LlmProvider
             : system,
         messages: messages,
         tools: tools,
-        passesBackReasoning: passesBackReasoning,
+        passesBackReasoning: passesBackReasoning &&
+            (!deepSeek ||
+                (deepSeekThinking &&
+                    (tools.isNotEmpty || nativeSearch))),
       );
+      if (nativeSearch) {
+        body['tools'] = [
+          ...?body['tools'] as List<dynamic>?,
+          {'type': 'deepseek_web_search'},
+        ];
+      }
+      if (deepSeek && !deepSeekThinking) {
+        body['thinking'] = {'type': 'disabled'};
+      }
       if (output != null) {
         body['response_format'] = switch (structuredOutput) {
           OpenAiStructuredOutput.jsonSchema => {
@@ -543,7 +601,8 @@ final class OpenAiCompatibleProvider extends LlmProvider
       }
       // Last, over the body as it goes out: the schema counts as prompt.
       outputTokens = generation.outputTokensFor(body);
-      final request = generation.openAi(body);
+      final request = generation.openAi(body, includeLegacyWebSearch: !deepSeek);
+      if (deepSeek && !deepSeekThinking) request.remove('reasoning_effort');
       response = await endpoint.post(
         chatCompletionsPath(baseUrl),
         headers: {

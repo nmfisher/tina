@@ -971,13 +971,43 @@ final class _NullWriter implements AssemblyWriter {
 
 /// Capture an observer per request. Background summaries/judgments stay quiet,
 /// and a cancelled request cannot paint into a later turn.
-final class _ObservedProvider implements LlmProvider {
+final class _ObservedProvider
+    implements LlmProvider, PrefixCompactionProvider, DeferredToolsProvider {
   _ObservedProvider(this.inner, this.observer, [this.modelEvent]);
   final LlmProvider inner;
   final WatchSink? Function() observer;
   final void Function(StreamEvent)? modelEvent;
   @override
   String get model => inner.model;
+
+  @override
+  bool get supportsDeferredTools => switch (inner) {
+    DeferredToolsProvider(:final supportsDeferredTools) =>
+      supportsDeferredTools,
+    _ => false,
+  };
+
+  @override
+  bool get canReuseCompactionPrefix => switch (inner) {
+    PrefixCompactionProvider(:final canReuseCompactionPrefix) =>
+      canReuseCompactionPrefix,
+    _ => false,
+  };
+
+  @override
+  Stream<StreamEvent>? sendCompactionWithPrefix({
+    required String system,
+    required List<Message> messages,
+    required List<ToolSchema> tools,
+  }) => switch (inner) {
+    final PrefixCompactionProvider provider =>
+      provider.sendCompactionWithPrefix(
+        system: system,
+        messages: messages,
+        tools: tools,
+      ),
+    _ => null,
+  };
   @override
   Stream<StreamEvent> send(
       {required String system,

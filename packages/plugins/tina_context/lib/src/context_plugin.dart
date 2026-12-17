@@ -239,10 +239,8 @@ final class ContextPlugin extends AgentPlugin implements MessageProjection {
     }
     final compacted = [
       ...messages.sublist(0, splice.from),
-      Message(
-          role: Role.user,
-          content: [TextBlock(splice.summary)],
-          isSynthetic: true),
+      conversationCheckpoint(splice.summary,
+          messages.getRange(splice.from, splice.to + 1)),
       ...messages.sublist(splice.to + 1),
     ];
     replaceWorkingContext(
@@ -289,7 +287,7 @@ final class ContextPlugin extends AgentPlugin implements MessageProjection {
     }
     final receipt = mirror?.lastReceipt;
     if (receipt != null && receipt.status != ContextEditStatus.unchanged) {
-      c.messages.add(Message(
+      c.requestTail.add(Message(
           role: Role.user,
           isSynthetic: true,
           content: [TextBlock(receipt.message)]));

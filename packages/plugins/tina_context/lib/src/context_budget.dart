@@ -15,7 +15,11 @@ final estimateContextTokens = estimateRequestTokensUtf8;
 
 String serializeContextRequest(TurnContext context) => jsonEncode({
       'system': context.promptSections.where((s) => s.isNotEmpty).join('\n\n'),
-      'messages': [for (final message in context.messages) message.toJson()],
+      'messages': [
+        for (final message in context.messages) message.toJson(),
+        for (final message in context.pendingSessionContext()) message.toJson(),
+        for (final message in context.requestTail) message.toJson(),
+      ],
       'tools': [
         for (final tool in context.pinnedTools)
           {
@@ -54,26 +58,7 @@ final class ContextBudget {
     if (_budget != budget || _reserve != reserve) _band = 0;
     _budget = budget;
     _reserve = reserve;
-    final gaugeIndex = context.promptSections.length;
-    context.promptSections.add('');
-    int updateGauge() {
-      var tokens = count(serializeContextRequest(context));
-      // Including the gauge can change the count's digit width. Bounded
-      // refinement avoids recursive request construction or unbounded work.
-      for (var i = 0; i < 4; i++) {
-        context.promptSections[gaugeIndex] =
-            'Working context budget: estimated input ~$tokens / $budget tokens; '
-            '$reserve tokens reserved for the response; '
-            '~${budget - reserve - tokens} input tokens remaining. '
-            'This gauge estimates the full serialized request, including tools.';
-        final next = count(serializeContextRequest(context));
-        if (next == tokens) break;
-        tokens = next;
-      }
-      return count(serializeContextRequest(context));
-    }
-
-    final input = updateGauge();
+    final input = count(serializeContextRequest(context));
     int bandFor(int input) => input * 100 >= budget * 75
         ? 75
         : input * 100 >= budget * 50
@@ -91,17 +76,14 @@ final class ContextBudget {
           ? urgentText
           : 'Context budget reminder: estimated input has crossed $band% of the $budget-token budget. '
               'Choose whether to remove, summarize, or offload information you no longer need.';
-      context.promptSections.add(reminder);
+      context.requestTail.add(_notice(reminder));
     }
-    var finalInput = updateGauge();
-    if (finalInput + reserve >= budget && reminder != urgentText) {
-      if (reminder == null) {
-        context.promptSections.add(urgentText);
-      } else {
-        context.promptSections[context.promptSections.length - 1] = urgentText;
-      }
+    var finalInput =
+        reminder == null ? input : count(serializeContextRequest(context));
+    if (reminder != null && reminder != urgentText && finalInput + reserve >= budget) {
+      context.requestTail[context.requestTail.length - 1] = _notice(urgentText);
       reminder = urgentText;
-      finalInput = updateGauge();
+      finalInput = count(serializeContextRequest(context));
     }
     _band = bandFor(finalInput);
     latestUsage = ContextBudgetUsage(
@@ -110,6 +92,9 @@ final class ContextBudget {
         responseReserveTokens: reserve,
         reminder: reminder);
   }
+
+  static Message _notice(String text) =>
+      Message(role: Role.user, content: [TextBlock(text)], isSynthetic: true);
 
   void reset() {
     latestUsage = null;

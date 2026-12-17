@@ -40,3 +40,20 @@ abstract interface class StructuredOutputProvider {
     required JsonOutputSchema output,
   });
 }
+
+/// The current route can activate declared tools from retained tool results.
+abstract interface class DeferredToolsProvider {
+  bool get supportsDeferredTools;
+}
+
+/// The current route can reuse conversation tools in a summary request.
+/// Implementations require a stable target and exclusively client-side tools.
+abstract interface class PrefixCompactionProvider {
+  bool get canReuseCompactionPrefix;
+
+  Stream<StreamEvent>? sendCompactionWithPrefix({
+    required String system,
+    required List<Message> messages,
+    required List<ToolSchema> tools,
+  });
+}

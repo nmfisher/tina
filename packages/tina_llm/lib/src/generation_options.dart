@@ -100,7 +100,8 @@ final class GenerationOptions {
     return out;
   }
 
-  Map<String, dynamic> anthropic(Map<String, dynamic> body) => {
+  Map<String, dynamic> anthropic(Map<String, dynamic> body,
+      {bool deepSeekMessages = false}) => {
         ..._withoutLimit(body),
         // The protocol requires the field: the fitted limit, else the
         // fallback — never a hardcoded default standing in for a catalogue.
@@ -113,11 +114,16 @@ final class GenerationOptions {
             ...?body['output_config'] as Map<String, dynamic>?,
             'effort': reasoningEffort,
           },
-        if (thinkingBudget != null)
+        if (deepSeekMessages && (reasoningEffort != null || thinkingBudget != null))
+          'thinking': {
+            'type': reasoningEffort == 'none' || thinkingBudget == 0
+                ? 'disabled' : 'enabled',
+          },
+        if (!deepSeekMessages && thinkingBudget != null)
           'thinking': thinkingBudget == 0
               ? {'type': 'disabled'}
               : {'type': 'enabled', 'budget_tokens': thinkingBudget},
-        if (thinkingBudget == null && reasoningEffort != null)
+        if (!deepSeekMessages && thinkingBudget == null && reasoningEffort != null)
           'thinking': {
             'type': reasoningEffort == 'none' ? 'disabled' : 'adaptive'
           },
@@ -125,7 +131,8 @@ final class GenerationOptions {
 
   /// The OpenAI-compatible chat-completions body. With no derivable limit
   /// the field is omitted: the server's default is better than any guess.
-  Map<String, dynamic> openAi(Map<String, dynamic> body) {
+  Map<String, dynamic> openAi(Map<String, dynamic> body,
+      {bool includeLegacyWebSearch = true}) {
     final stripped = _withoutLimit(body);
     final limit = outputTokensFor(body);
     return {
@@ -137,7 +144,7 @@ final class GenerationOptions {
       // answers, never a tool call the model sees. `tools` may be
       // absent — `chatCompletionsBody` emits it only when function
       // tools exist.
-      if (webSearch)
+      if (webSearch && includeLegacyWebSearch)
         'tools': [
           ...?body['tools'] as List<dynamic>?,
           {

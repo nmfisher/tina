@@ -11,14 +11,18 @@ class ToolSchema {
   final Map<String, dynamic> inputSchema;
 
   /// Optional, channel-neutral description supplied by the tool's owner.
-  /// Providers send only name/description/inputSchema to the model. The loop
-  /// does not interpret this description or make decisions from it.
+  /// This callback is used locally by observers.
   final ToolDescription Function(Map<String, dynamic> input)? describe;
+
+  /// A capable provider may activate this schema through tool discovery.
+  final bool deferLoading;
+
   const ToolSchema({
     required this.name,
     required this.description,
     required this.inputSchema,
     this.describe,
+    this.deferLoading = false,
   });
 }
 
@@ -87,6 +91,7 @@ class ToolResult {
 
   /// Images accompany readable text and remain binary data on provider wires.
   final List<ImageBlock> images;
+  final List<String> loadedTools;
   final bool isError;
 
   /// Optional execution metadata. Null unless the tool measures it; purely
@@ -105,6 +110,7 @@ class ToolResult {
     this.content, {
     this.isError = false,
     this.images = const [],
+    this.loadedTools = const [],
     this.elapsed,
     this.timedOut,
     this.emptyOutput,

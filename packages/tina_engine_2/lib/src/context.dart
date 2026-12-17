@@ -59,9 +59,13 @@ final class TurnContext {
     this.outcome,
     this.hookFailure,
     this.modelName = '',
+    Map<String, String>? sessionContext,
+    List<Message>? requestTail,
   })  : messages = messages,
         promptSections = promptSections,
-        pinnedTools = pinnedTools;
+        pinnedTools = pinnedTools,
+        sessionContext = sessionContext ?? {},
+        requestTail = requestTail ?? [];
 
   final CancelToken _cancel;
 
@@ -91,6 +95,40 @@ final class TurnContext {
   /// The prompt sections so far, in the order they were added. The loop
   /// owns the join; a plugin adds one section, never a whole prompt.
   List<String> promptSections;
+
+  /// Current supplementary context by plugin id. The loop appends a
+  /// retained message when a source changes and clears absent sources.
+  Map<String, String> sessionContext;
+
+  /// One-request notices that follow both history and retained updates.
+  List<Message> requestTail;
+
+  List<Message> pendingSessionContext() {
+    final previous = <String, String>{
+      for (final message in messages)
+        if (message.isSynthetic && message.contextSource != null)
+          message.contextSource!:
+              message.content.whereType<TextBlock>().map((b) => b.text).join(),
+    };
+    final sources = {...sessionContext.keys, ...previous.keys};
+    final pending = <Message>[];
+    for (final source in sources) {
+      final content = sessionContext[source]?.trim() ?? '';
+      final old = previous[source];
+      if (old == null && content.isEmpty) continue;
+      final text = '<session-context source="$source">\n'
+          'This update supersedes earlier context from this source.\n'
+          '${content.isEmpty ? 'No active context from this source.' : content}\n'
+          '</session-context>';
+      if (text == old) continue;
+      pending.add(Message(
+          role: Role.user,
+          content: [TextBlock(text)],
+          isSynthetic: true,
+          contextSource: source));
+    }
+    return pending;
+  }
 
   /// The pinned tool schemas.
   List<ToolSchema> pinnedTools;
@@ -132,7 +170,7 @@ final class TurnContext {
     _cancel.cancel('plugin stop: ${stopRequest!}');
   }
 
-  /// The copy the loop hands a plugin: new lists, same elements. Writes to
+  /// The copy the loop hands a plugin: fresh lists and map, same elements. Writes to
   /// a copy are invisible to the turn until the loop keeps that copy; the
   /// cancellation token and the payload objects are shared (see the class
   /// doc), and the copy starts with a null [hookFailure] — a fresh phase,
@@ -150,5 +188,7 @@ final class TurnContext {
         decision: decision,
         outcome: outcome,
         modelName: modelName,
+        sessionContext: Map.of(sessionContext),
+        requestTail: List.of(requestTail),
       );
 }

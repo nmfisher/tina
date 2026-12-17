@@ -35,6 +35,7 @@ sealed class ContentBlock {
           toolUseId: j['tool_use_id'] as String,
           content: j['content'] as String,
           isError: (j['is_error'] as bool?) ?? false,
+          loadedTools: List<String>.from(j['loaded_tools'] as List? ?? const []),
           images: [
             for (final image in (j['images'] as List? ?? const []))
               ContentBlock.fromJson(Map<String, dynamic>.from(image as Map))
@@ -100,11 +101,14 @@ class ToolResultBlock extends ContentBlock {
   final String content;
   final bool isError;
   final List<ImageBlock> images;
+  /// Tool names activated by this result, retained for provider replay.
+  final List<String> loadedTools;
   const ToolResultBlock({
     required this.toolUseId,
     required this.content,
     this.isError = false,
     this.images = const [],
+    this.loadedTools = const [],
   });
 
   @override
@@ -115,6 +119,7 @@ class ToolResultBlock extends ContentBlock {
         if (isError) 'is_error': true,
         if (images.isNotEmpty)
           'images': [for (final image in images) image.toJson()],
+        if (loadedTools.isNotEmpty) 'loaded_tools': loadedTools,
       };
 }
 
@@ -125,9 +130,8 @@ class ReasoningBlock {
   final bool complete;
 
   /// The provider's signature over this thinking block (Anthropic wire:
-  /// `signature_delta`). A thinking block sent back without its signature
-  /// is rejected by the provider, so it must survive the round trip. Null
-  /// on blocks the provider never signed (older transcripts).
+  /// `signature_delta`). Providers that require a signature need it to
+  /// survive replay. Null when the provider did not sign the block.
   final String? signature;
 
   const ReasoningBlock(this.text, {this.complete = true, this.signature});
@@ -158,11 +162,20 @@ class Message {
   /// plain user messages need no change; nothing else keys off it.
   final bool isSynthetic;
 
+  /// Source of a retained session-context update, when this synthetic user
+  /// message describes state owned by a plugin.
+  final String? contextSource;
+
+  /// Activations inherited by a checkpoint from the summarized messages.
+  final List<String> checkpointTools;
+
   const Message({
     required this.role,
     required this.content,
     this.reasoning = const [],
     this.isSynthetic = false,
+    this.contextSource,
+    this.checkpointTools = const [],
   });
 
   /// A transcript entry that must never become an empty API message.
@@ -174,6 +187,8 @@ class Message {
         if (reasoning.isNotEmpty)
           'reasoning': reasoning.map((b) => b.toJson()).toList(),
         if (isSynthetic) 'synthetic': true,
+        if (contextSource != null) 'context_source': contextSource,
+        if (checkpointTools.isNotEmpty) 'checkpoint_tools': checkpointTools,
       };
 
   factory Message.fromJson(Map<String, dynamic> j) => Message(
@@ -189,8 +204,25 @@ class Message {
         // Absent on legacy journal lines: old sessions had no synthetic
         // marker, and restoring one must not erase typed prompts from recall.
         isSynthetic: j['synthetic'] as bool? ?? false,
+        contextSource: j['context_source'] as String?,
+        checkpointTools:
+            List<String>.from(j['checkpoint_tools'] as List? ?? const []),
       );
 }
+
+/// A summary keeps tool activations at the checkpoint where it replaces them.
+Message conversationCheckpoint(String summary, Iterable<Message> replaced) =>
+    Message(
+        role: Role.user,
+        content: [TextBlock(summary)],
+        isSynthetic: true,
+        checkpointTools: {
+          for (final message in replaced) ...[
+            ...message.checkpointTools,
+            for (final result in message.content.whereType<ToolResultBlock>())
+              if (!result.isError) ...result.loadedTools,
+          ],
+        }.toList());
 
 /// Journal writes save tool results individually, while provider history keeps
 /// all results of an assistant's batch in one user message.

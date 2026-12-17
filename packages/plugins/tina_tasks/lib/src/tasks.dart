@@ -357,9 +357,8 @@ class TasksPlugin extends AgentPlugin {
       );
 
   @override
-  void onPrompt(TurnContext c) {
-    final section = taskSection(store.state);
-    if (section.isNotEmpty) c.promptSections.add(section);
+  void beforeModelCall(TurnContext c) {
+    c.sessionContext[id] = taskSection(store.state);
   }
 
   /// Mount the executors and replay the log into [store]. Idempotent

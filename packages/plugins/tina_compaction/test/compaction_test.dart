@@ -31,7 +31,90 @@ Future<void> settle() async {
   }
 }
 
+final class _PrefixProvider extends LlmProvider
+    implements PrefixCompactionProvider {
+  _PrefixProvider({required this.callsTool}) : super('deepseek-flash');
+
+  final bool callsTool;
+  final requests = ScriptedProvider([
+    turn('first'),
+    turn('second'),
+    turn('standalone summary'),
+  ]);
+  Request? replayed;
+
+  @override
+  bool get canReuseCompactionPrefix => true;
+
+  @override
+  Stream<StreamEvent> send(
+          {required String system,
+          required List<Message> messages,
+          required List<ToolSchema> tools}) =>
+      requests.send(system: system, messages: messages, tools: tools);
+
+  @override
+  Stream<StreamEvent> sendCompactionWithPrefix(
+      {required String system,
+      required List<Message> messages,
+      required List<ToolSchema> tools}) {
+    replayed = Request(systemPrompt: system, messages: messages, tools: tools);
+    return Stream.fromIterable(scriptedReply('replayed summary', calls: [
+      if (callsTool) const ToolUseBlock(id: 'call', name: 'lookup', input: {}),
+    ]));
+  }
+}
+
+final class _CompactionFixture extends AgentPlugin {
+  @override
+  String get id => 'test/compaction-fixture';
+
+  @override
+  List<ToolSchema> get tools => [
+        ToolSchema(name: 'lookup', description: 'Lookup', inputSchema: {}),
+      ];
+
+  @override
+  void onPrompt(TurnContext context) =>
+      context.promptSections.add('Stable head');
+}
+
 void main() {
+  for (final callsTool in [false, true]) {
+    test(
+        'replays the prefix for compaction, with attempted tool call: $callsTool',
+        () async {
+      final provider = _PrefixProvider(callsTool: callsTool);
+      final compaction = CompactionPlugin(
+          config: const CompactionConfig(
+              thresholdTokens: 0, keepRecentTokens: 100));
+      final loop = AgentLoop(
+          provider: provider, plugins: [compaction, _CompactionFixture()]);
+      loop.mountPlugin(compaction);
+      addTearDown(compaction.closeSession);
+      var executed = false;
+      loop.registerExecutor('lookup', (_) async {
+        executed = true;
+        return const ToolResult('unexpected');
+      });
+      await loop.runTurn(const Input('one', id: 'first'));
+      await loop.runTurn(const Input('two', id: 'second'));
+      final previous = provider.requests.requests.last;
+      await compaction.commands.single.handler('');
+
+      final replayed = provider.replayed!;
+      expect(replayed.systemPrompt, previous.systemPrompt);
+      expect(replayed.tools.map((tool) => tool.name), ['lookup']);
+      expect(replayed.messages.take(2), previous.messages.take(2));
+      expect((replayed.messages.last.content.single as TextBlock).text,
+          contains('Do not call tools'));
+      expect(executed, isFalse);
+      expect(provider.requests.callCount, callsTool ? 3 : 2);
+      expect(loop.log.whereType<CompactedEntry>().single.summary,
+          endsWith(callsTool ? 'standalone summary' : 'replayed summary'));
+    });
+  }
+
   test('host policy pauses automatic and manual compaction until released',
       () async {
     var enabled = false;

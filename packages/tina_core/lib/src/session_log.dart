@@ -464,6 +464,9 @@ final class MessageAppendedEntry extends SessionEntry {
       at == other.at &&
       message.role == other.message.role &&
       message.isSynthetic == other.message.isSynthetic &&
+      message.contextSource == other.message.contextSource &&
+      jsonEncode(message.checkpointTools) ==
+          jsonEncode(other.message.checkpointTools) &&
       _blocksEqual(message.content, other.message.content);
 
   static bool _blocksEqual(List<ContentBlock> a, List<ContentBlock> b) {
@@ -952,11 +955,9 @@ void _compact(List<_Slot> slots, Set<String> completedTurns, int from, int to,
   ];
   if (from < 0 || to < from || to >= visible.length) return;
   final summarySlot = _Slot(
-    Message(
-      role: Role.user,
-      content: [TextBlock(summary)],
-      isSynthetic: true,
-    ),
+    conversationCheckpoint(summary, [
+      for (var i = from; i <= to; i++) slots[visible[i]].message,
+    ]),
     slots[visible[from]].turnId,
   );
   final start = visible[from], end = visible[to] + 1;

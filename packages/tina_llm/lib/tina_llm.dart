@@ -2,7 +2,7 @@
 /// Anthropic-wire implementation with an injectable HTTP endpoint, SSE
 /// parsing, exact-JSON request bodies (thinking signatures intact), and a
 /// stall timeout. Plus the other wires (OpenAI-compatible, Gemini), the
-/// sixteen built-in providers as data descriptors, and the models.dev
+/// built-in providers as data descriptors, and the models.dev
 /// catalogue with its on-disk cache. No retries, no metering, no registry.
 library;
 

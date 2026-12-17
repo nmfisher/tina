@@ -96,8 +96,10 @@ List<String> _sections(AgentLoop loop, TasksPlugin plugin) {
     messages: const [],
     promptSections: [],
   );
-  plugin.onPrompt(ctx);
-  return ctx.promptSections;
+  plugin.beforeModelCall(ctx);
+  return ctx.sessionContext.values
+      .where((section) => section.isNotEmpty)
+      .toList();
 }
 
 void main() {
@@ -382,7 +384,9 @@ void main() {
     expect(plugin.store.state.current!.id, 't2');
     expect(provider.callCount, 2);
     // The successor request carries the continuation prompt.
-    final lastUser = provider.requests.last.messages.last.content
+    final lastUser = provider.requests.last.messages
+        .lastWhere((message) => message.role == Role.user && !message.isSynthetic)
+        .content
         .whereType<TextBlock>()
         .map((b) => b.text)
         .join();

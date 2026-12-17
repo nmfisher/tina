@@ -47,8 +47,10 @@ List<String> _sections(AgentLoop loop, GoalsPlugin plugin) {
     messages: const [],
     promptSections: [],
   );
-  plugin.onPrompt(ctx);
-  return List.of(ctx.promptSections);
+  plugin.beforeModelCall(ctx);
+  return ctx.sessionContext.values
+      .where((section) => section.isNotEmpty)
+      .toList();
 }
 
 /// Settle the judge's fire-and-forget future.

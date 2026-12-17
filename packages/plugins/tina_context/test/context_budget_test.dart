@@ -40,7 +40,7 @@ final class _EditAfterTools extends AgentPlugin {
 }
 
 void main() {
-  test('counts system, Unicode messages, tool definitions and its own gauge',
+  test('counts system, Unicode messages and tool definitions without a gauge',
       () {
     final policy = ContextBudget();
     final context = request(text: '你好' * 100, tools: [
@@ -61,9 +61,8 @@ void main() {
         contains('path'));
     expect(
         policy.latestUsage!.inputTokens, (utf8.encode(json).length / 4).ceil());
-    expect(policy.latestUsage!.inputTokens, greaterThan(before));
-    expect(
-        context.promptSections.join('\n'), contains('input tokens remaining'));
+    expect(policy.latestUsage!.inputTokens, before);
+    expect(context.promptSections, ['system']);
     expect(policy.latestUsage!.remainingInputTokens,
         32000 - 2048 - policy.latestUsage!.inputTokens);
   });
@@ -142,8 +141,19 @@ void main() {
     loop.mountPlugin(context);
     loop.registerExecutor('noop', (_) async => const ToolResult('settled'));
     await loop.runTurn(const Input('task', id: 'new'));
-    expect(provider.requests.first.systemPrompt, contains('URGENT'));
-    expect(provider.requests.last.systemPrompt, isNot(contains('URGENT')));
+    expect(provider.requests.first.systemPrompt,
+        provider.requests.last.systemPrompt);
+    expect(
+        (provider.requests.first.messages.last.content.single as TextBlock)
+            .text,
+        contains('URGENT'));
+    expect(
+        provider.requests.last.messages
+            .expand((m) => m.content)
+            .whereType<TextBlock>()
+            .map((b) => b.text)
+            .join('\n'),
+        isNot(contains('URGENT')));
     expect(context.latestEditTokensSaved, greaterThan(3000));
     expect(context.budgetUsage!.remainingInputTokens, greaterThan(0));
     expect(loop.log.whereType<MessageAppendedEntry>().first.message,

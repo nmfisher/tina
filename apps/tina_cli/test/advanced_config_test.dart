@@ -519,6 +519,47 @@ void main() {
       expect(messages[1]['reasoning_content'], 'thinking');
     });
 
+    test('DeepSeek reasoning defaults follow the resolved endpoint', () {
+      final config = parseTinaConfig({
+        'default': {'provider': 'deepseek', 'model': 'deepseek-flash'},
+      }).config;
+      for (final (environment, supported) in <(Map<String, String>, bool)>[
+        ({}, true),
+        ({'DEEPSEEK_BASE_URL': 'https://gateway.example/v1'}, false),
+      ]) {
+        final provider = configuredProvider(config, 'deepseek-flash',
+            environment: environment, endpoint: CaptureEndpoint())
+            as OpenAiCompatibleProvider;
+        addTearDown(provider.close);
+        expect(provider.passesBackReasoning, supported);
+        expect(provider.generation.webSearch, !supported);
+      }
+    });
+
+    test('DeepSeek Messages defers tools on the official Flash route', () {
+      final config = parseTinaConfig({
+        'default': {'provider': 'deepseek-messages', 'model': 'deepseek-flash'},
+      }).config;
+      for (final (environment, supported) in <(Map<String, String>, bool)>[
+        ({'DEEPSEEK_API_KEY': 'fixture'}, true),
+        (
+          {'DEEPSEEK_MESSAGES_BASE_URL': 'https://gateway.example/anthropic'},
+          false,
+        ),
+      ]) {
+        final provider =
+            configuredProvider(
+                  config,
+                  'deepseek-flash',
+                  environment: environment,
+                  endpoint: CaptureEndpoint(),
+                )
+                as AnthropicProvider;
+        addTearDown(provider.close);
+        expect(provider.supportsDeferredTools, supported);
+      }
+    });
+
     test('reasoning_passback overrides built-in pins and inherits when unset',
         () {
       List<ProviderDescriptor> descriptorsOf(

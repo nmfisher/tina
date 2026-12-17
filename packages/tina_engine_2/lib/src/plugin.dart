@@ -101,7 +101,9 @@ abstract class AgentPlugin {
   FutureOr<void> onInput(TurnContext c) {}
 
   /// Before each model call: `c.messages`, `c.promptSections` and
-  /// `c.pinnedTools` are the request about to be built.
+  /// `c.pinnedTools` are the request about to be built. A plugin can set
+  /// `c.sessionContext[id]` to contribute an update when its state changes,
+  /// or add an ephemeral notice to `c.requestTail`.
   ///
   /// On an unexpected exception the request is **not sent**; the turn ends
   /// as an error before this call.

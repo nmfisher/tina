@@ -199,11 +199,13 @@ final class CompactionPlugin extends AgentPlugin {
 
   AgentLoop? _loop;
   CancelToken? _summaryCancel;
+  (LlmProvider, Request)? _lastRequest;
 
   @override
   void closeSession() {
     _summaryCancel?.cancel('session closed');
     _loop = null;
+    _lastRequest = null;
   }
 
   /// Where the next trigger sits. Recomputed after each compaction from
@@ -249,9 +251,16 @@ final class CompactionPlugin extends AgentPlugin {
   @override
   Future<void> onTurnEnd(TurnContext c) async {
     if (c.cancelled || c.outcome?.stopReason == StopReason.cancelled) return;
-    if (!(canCompact?.call() ?? true)) return;
     final loop = _loop;
     if (loop == null) return;
+    final outcome = c.outcome;
+    if (outcome != null &&
+        outcome.stopReason == StopReason.complete &&
+        outcome.modelRequests.isNotEmpty &&
+        loop.provider is PrefixCompactionProvider) {
+      _lastRequest = (loop.provider, outcome.modelRequests.last);
+    }
+    if (!(canCompact?.call() ?? true)) return;
     // Resolve the trigger LIVE: the window follows a `/model` switch and
     // the override follows a settings write, both without a restart.
     final base = _baseThreshold();
@@ -339,17 +348,8 @@ final class CompactionPlugin extends AgentPlugin {
 
   Future<void> _compact(AgentLoop loop, List<Message> messages, _Split split,
       CancelToken cancel) async {
-    final summaryRequest = [
-      ...messages.sublist(split.from, split.to + 1),
-      Message(
-        role: Role.user,
-        content: const [
-          TextBlock('Summarize the conversation above following the system '
-              'instructions.'),
-        ],
-      ),
-    ];
-    final summary = await _summarize(loop, summaryRequest, cancel);
+    final history = messages.sublist(split.from, split.to + 1);
+    final summary = await _summarize(loop, history, cancel, closeWithPrompt: true);
     if (_loop != loop || cancel.cancelled || summary == null) return;
     loop.compact(split.from, split.to, '$compactionSummaryMarker$summary');
   }
@@ -370,23 +370,69 @@ final class CompactionPlugin extends AgentPlugin {
     return starts;
   }
 
-  /// One streaming request on the session's provider; the summary is the
-  /// reply's text — read the same way the loop reads a turn (transcript
-  /// text comes from `MessageComplete`, deltas are the stream's live
-  /// form). A stream error or an empty reply is null — the caller skips
-  /// and the next turn retries.
   Future<String?> _summarize(
-      AgentLoop loop, List<Message> messages, CancelToken cancel) async {
+      AgentLoop loop, List<Message> messages, CancelToken cancel,
+      {bool closeWithPrompt = false}) async {
+    final active = loop.provider;
+    final last = _lastRequest;
+    if (active is PrefixCompactionProvider &&
+        last != null &&
+        identical(last.$1, active) &&
+        _matchesHistoryPrefix(last.$2, messages)) {
+      final reusable = await _readSummary(
+          () => (active as PrefixCompactionProvider).sendCompactionWithPrefix(
+              system: last.$2.systemPrompt,
+              messages: [
+                ...messages,
+                Message(role: Role.user, content: [
+                  TextBlock(
+                    'Summarize the preceding conversation as a handoff for a later '
+                    'turn. Do not call tools.\n\n${compactionSummarySystemPrompt()}',
+                  )
+                ]),
+              ],
+              tools: last.$2.tools),
+          cancel);
+      if (reusable != null || cancel.cancelled) return reusable;
+    }
+    return _readSummary(
+        () => active.send(system: compactionSummarySystemPrompt(), messages: [
+              ...messages,
+              if (closeWithPrompt)
+                const Message(role: Role.user, content: [
+                  TextBlock(
+                    'Summarize the conversation above following the system instructions.',
+                  )
+                ]),
+            ], tools: const []),
+        cancel);
+  }
+
+  static bool _matchesHistoryPrefix(Request last, List<Message> history) {
+    if (last.messages.isEmpty ||
+        history.isEmpty ||
+        history.length > last.messages.length + 1) return false;
+    final shared = history.length < last.messages.length
+        ? history.length
+        : last.messages.length;
+    for (var i = 0; i < shared; i++) {
+      if (!identical(last.messages[i], history[i])) return false;
+    }
+    return true;
+  }
+
+  /// Consume one summary stream as text. Client tools are never dispatched
+  /// here. A tool call invalidates the summary, even if it came with text.
+  Future<String?> _readSummary(
+      Stream<StreamEvent>? Function() send, CancelToken cancel) async {
     if (cancel.cancelled) return null;
     final buf = StringBuffer();
     var completed = false;
     StreamIterator<StreamEvent>? iterator;
     try {
-      iterator = StreamIterator(loop.provider.send(
-        system: compactionSummarySystemPrompt(),
-        messages: messages,
-        tools: const [],
-      ));
+      final stream = send();
+      if (stream == null) return null;
+      iterator = StreamIterator(stream);
       while (!cancel.cancelled &&
           await Future.any([
             iterator.moveNext(),
@@ -396,12 +442,13 @@ final class CompactionPlugin extends AgentPlugin {
           case TextDelta(:final text):
             buf.write(text);
           case MessageComplete(content: final blocks):
+            if (blocks.any((block) => block is ToolUseBlock)) return null;
             completed = true;
             buf.clear();
             for (final b in blocks) {
               if (b is TextBlock) buf.write(b.text);
             }
-          case StreamError():
+          case ToolCallStart() || StreamError():
             return null;
           default:
             break;

@@ -176,6 +176,11 @@ enabled = ["tina/persistence", "tina/session-controls", "tina/goals"]
         await request.response.close();
       });
       final args = ['--config', config.path, '--cwd', directory.path];
+      bool isGoalContext(Map message) =>
+          (message['content'] as String).startsWith('<session-context source="tina/goals">');
+      Object? lastUserPrompt() => (requests.last['messages'] as List)
+          .cast<Map>().lastWhere((message) => message['role'] == 'user' &&
+              !isGoalContext(message))['content'];
       expect(
         await runCli([...args, '--goal', 'hello', '--model', 'second']),
         0,
@@ -183,10 +188,13 @@ enabled = ["tina/persistence", "tina/session-controls", "tina/goals"]
       expect(requests.single['model'], 'second');
       expect(await runCli([...args, '--continue', '--goal', 'next']), 0);
       expect(requests.last['model'], 'second');
-      expect(
-        (requests.last['messages'] as List).where((m) => m['role'] != 'system'),
-        hasLength(3),
-      );
+      final resumed = (requests.last['messages'] as List)
+          .cast<Map>().where((message) => message['role'] != 'system').toList();
+      final sections = resumed.where(isGoalContext);
+      expect(sections.map((message) => message['content']),
+          [contains('Goal: hello'), contains('Goal: next')]);
+      expect(resumed.where((message) => !isGoalContext(message))
+          .map((message) => message['content']), ['hello', 'headless answer', 'next']);
       expect(
         await runCli([
           ...args,
@@ -254,20 +262,14 @@ enabled = ["tina/persistence", "tina/session-controls", "tina/goals"]
         (requests.last['messages'] as List).first['content'],
         contains('OS sandbox deliberately disabled'),
       );
-      expect(
-        (requests.last['messages'] as List).last['content'],
-        'piped goal\n',
-      );
+      expect(lastUserPrompt(), 'piped goal\n');
 
       // `--goal @FILE` is sugar over `-`: the same text, no pipe to hold.
       // An unreadable file and a file that is not a goal are usage errors.
       final goalFile = File('${directory.path}/goal.txt')
         ..writeAsStringSync('file goal\n');
       expect(await runCli([...args, '--goal', '@${goalFile.path}']), 0);
-      expect(
-        (requests.last['messages'] as List).last['content'],
-        'file goal\n',
-      );
+      expect(lastUserPrompt(), 'file goal\n');
       goalFile.writeAsStringSync('x' * (goalMaxTextLength + 1));
       expect(await runCli([...args, '--goal', '@${goalFile.path}']), 64);
       expect(
@@ -279,10 +281,7 @@ enabled = ["tina/persistence", "tina/session-controls", "tina/goals"]
         await runCli([...args, '--goal', "@@alice's PR: fix the flaky test"]),
         0,
       );
-      expect(
-        (requests.last['messages'] as List).last['content'],
-        "@alice's PR: fix the flaky test",
-      );
+      expect(lastUserPrompt(), "@alice's PR: fix the flaky test");
 
       // Validate stdin after reading it, before opening a session or contacting
       // the provider. The literal '-' must never become the objective.

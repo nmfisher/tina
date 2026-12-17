@@ -327,9 +327,8 @@ final class GoalsPlugin extends AgentPlugin {
   List<ToolSchema> get tools => const [];
 
   @override
-  void onPrompt(TurnContext c) {
-    final section = goalSection(goal);
-    if (section.isNotEmpty) c.promptSections.add(section);
+  void beforeModelCall(TurnContext c) {
+    c.sessionContext[id] = goalSection(goal);
   }
 
   /// Mount: replay the log into [goal], register nothing (the judge is

@@ -324,8 +324,7 @@ final class ChannelPlugin extends AgentPlugin
       }
     }
     _tools?.onPrompt(context);
-    final section = _watcher?.deliverPending();
-    if (section != null) context.promptSections.add(section);
+    context.sessionContext[id] = _watcher?.deliverPending() ?? '';
   }
 
   @override

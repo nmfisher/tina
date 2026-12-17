@@ -125,10 +125,22 @@ class ProviderDescriptor {
   /// endpoint and its docs say missing, truncated or reordered blocks
   /// "may degrade performance or prevent the feature from taking effect"
   /// (https://docs.z.ai/guides/capabilities/thinking-mode, verified
-  /// 2026-11). Off everywhere else: strict chat-completions clones may
-  /// reject a message field they do not know. A custom provider may
-  /// enable it by declaring `reasoning_passback` in its config table.
-  final bool passesBackReasoning;
+  /// 2026-11). DeepSeek enables it on its official endpoint only.
+  bool get passesBackReasoning => passesBackReasoningFor(baseUrl);
+
+  final bool? reasoningPassbackOverride;
+
+  /// Resolve the default against the actual URL, including an environment
+  /// override that may route a built-in provider through a gateway.
+  bool passesBackReasoningFor(String url) =>
+      wire == ProviderWire.openAiCompatible &&
+      (reasoningPassbackOverride ?? isOfficialDeepSeekEndpoint(url));
+
+  bool usesDeepSeekMessages(String url) =>
+      id == 'deepseek-messages' &&
+      wire == ProviderWire.anthropic &&
+      isOfficialDeepSeekEndpoint(url) &&
+      const {'/anthropic', '/anthropic/'}.contains(Uri.parse(url).path);
 
   const ProviderDescriptor({
     required this.id,
@@ -141,8 +153,8 @@ class ProviderDescriptor {
     this.models = const {},
     this.structuredOutput,
     this.supportsWebSearch = false,
-    this.passesBackReasoning = false,
-  });
+    bool? passesBackReasoning,
+  }) : reasoningPassbackOverride = passesBackReasoning;
 
   /// Construct the wire provider for [model]. The token closure is
   /// required — production passes one reading [keyEnvVar] from the
@@ -159,6 +171,7 @@ class ProviderDescriptor {
           model: model,
           endpoint: endpoint,
           tokenFrom: tokenFrom,
+          deepSeekMessages: usesDeepSeekMessages(baseUrl),
         ),
       ProviderWire.openAiCompatible => OpenAiCompatibleProvider(
           model: model,

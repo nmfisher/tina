@@ -1,4 +1,4 @@
-/// The sixteen built-in provider descriptors, ported from the old
+/// The built-in provider descriptors, ported from the old
 /// engine's `providers/` directory with every wire, base URL, key
 /// variable, and model figure intact. Keys are environment-variable
 /// *names* — the values are read from the environment at runtime and
@@ -133,10 +133,8 @@ const ProviderDescriptor _deepseek = ProviderDescriptor(
   // The API documents JSON mode (`response_format: json_object`) only;
   // strict `json_schema` is rejected (checked 2026-10).
   structuredOutput: OpenAiStructuredOutput.jsonObject,
-  // https://api-docs.deepseek.com/guides/web_search (checked 2026-10):
-  // the chat-completions endpoint accepts the same `web_search` tools
-  // entry as GLM and reports it in `delta.web_search`. Not verified
-  // against any Anthropic-wire mirror.
+  // Official Flash supports native search in thinking mode. The configured
+  // official route requests it only when web_search is enabled explicitly.
   supportsWebSearch: true,
   models: {
     'deepseek-chat': ModelInfo(
@@ -152,6 +150,40 @@ const ProviderDescriptor _deepseek = ProviderDescriptor(
       contextWindow: 131072,
       maxOutput: 8192,
       supportsTools: true,
+    ),
+    'deepseek-flash': ModelInfo(
+      id: 'deepseek-flash',
+      name: 'DeepSeek V4.1 Flash',
+      contextWindow: 1048576,
+      maxOutput: 393216,
+      supportsTools: true,
+      supportsVision: true,
+    ),
+    'deepseek-v4-pro': ModelInfo(
+      id: 'deepseek-v4-pro',
+      name: 'DeepSeek V4 Pro',
+      contextWindow: 1048576,
+      maxOutput: 393216,
+      supportsTools: true,
+    ),
+  },
+);
+
+const ProviderDescriptor _deepseekMessages = ProviderDescriptor(
+  id: 'deepseek-messages',
+  name: 'DeepSeek Messages',
+  wire: ProviderWire.anthropic,
+  baseUrl: 'https://api.deepseek.com/anthropic',
+  keyEnvVar: 'DEEPSEEK_API_KEY',
+  keyStyle: ProviderKeyStyle.header,
+  models: {
+    'deepseek-flash': ModelInfo(
+      id: 'deepseek-flash',
+      name: 'DeepSeek V4.1 Flash',
+      contextWindow: 1048576,
+      maxOutput: 393216,
+      supportsTools: true,
+      supportsVision: true,
     ),
   },
 );
@@ -429,6 +461,7 @@ const List<ProviderDescriptor> builtinDescriptors = [
   _openai,
   _openrouter,
   _deepseek,
+  _deepseekMessages,
   _glm,
   _grok,
   _hetzner,

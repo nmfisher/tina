@@ -85,18 +85,72 @@ class McpPlugin extends AgentPlugin {
   bool _closed = false;
   int _preparation = 0;
   Future<void>? _closing;
+
+  bool get _deferTools => switch (_loop?.provider) {
+        DeferredToolsProvider(:final supportsDeferredTools) =>
+          supportsDeferredTools,
+        _ => false,
+      };
+
+  static const _findTools = ToolSchema(
+    name: 'find_mcp_tools',
+    description:
+        'Search configured MCP tools by name or description and load the '
+        'matching tool definitions for this conversation. Use focused keywords.',
+    inputSchema: {
+      'type': 'object',
+      'properties': {
+        'query': {
+          'type': 'string',
+          'description': 'Keywords in the desired tool name or capabilities.'
+        },
+      },
+      'required': ['query'],
+    },
+  );
+
   @override
   String get id => 'tina/mcp';
   @override
-  List<ToolSchema> get tools => List.unmodifiable(_schemas);
+  List<ToolSchema> get tools => List.unmodifiable([
+        if (_deferTools && _schemas.any((schema) => schema.deferLoading))
+          _findTools,
+        ..._schemas,
+      ]);
   @override
   void mountOn(AgentLoop loop) {
     _loop = loop;
+    if (_deferTools && _schemas.any((schema) => schema.deferLoading)) {
+      loop.registerExecutor(_findTools.name, _searchTools);
+    }
     for (final schema in _schemas) {
       final binding = _bindings[schema.name]!;
       loop.registerContextExecutor(
           schema.name, (input, context) => _execute(binding, input, context));
     }
+  }
+
+  Future<ToolResult> _searchTools(Map<String, Object?> input) async {
+    final raw = input['query'];
+    if (!_deferTools || raw is! String || raw.trim().isEmpty) {
+      return ToolResult.error(
+          'Provide a search query on a route with MCP tool discovery.');
+    }
+    final keywords = raw.toLowerCase().trim().split(RegExp(r'\s+'));
+    final found = _schemas
+        .where((schema) {
+          if (!schema.deferLoading) return false;
+          final catalogText =
+              '${schema.name} ${schema.description}'.toLowerCase();
+          return keywords.every(catalogText.contains);
+        })
+        .take(8)
+        .toList();
+    if (found.isEmpty)
+      return const ToolResult('No MCP tools match that query.');
+    final names = [for (final schema in found) schema.name];
+    return ToolResult('Loaded MCP tools: ${names.join(', ')}.',
+        loadedTools: names);
   }
 
   @override
@@ -222,6 +276,7 @@ class McpPlugin extends AgentPlugin {
         _setStatus(server.config.name, 'Invalid tool definitions');
       }
     }
+    _schemas.sort((a, b) => a.name.compareTo(b.name));
     // Registration is synchronous and scoped to the owner, just like the
     // initial mount. Removed tools remain undispatchable; unload removes all.
     if (_loop != null) _loop!.mountPlugin(this);
@@ -303,7 +358,8 @@ class McpPlugin extends AgentPlugin {
     _schemas.add(ToolSchema(
         name: name,
         description: '[MCP ${server.config.name}] $description',
-        inputSchema: input,
+        inputSchema: _orderedSchema(input),
+        deferLoading: _deferTools,
         describe: (arguments) => ToolDescription(
               title: '${server.config.name}: ${title ?? tool}',
               fields: {
@@ -315,10 +371,22 @@ class McpPlugin extends AgentPlugin {
             )));
   }
 
+  static Map<String, dynamic> _orderedSchema(Map<String, dynamic> schema) => {
+        for (final key in schema.keys.toList()..sort())
+          key: _orderedSchemaValue(schema[key]),
+      };
+
+  static Object? _orderedSchemaValue(Object? value) => switch (value) {
+        Map<String, dynamic>() => _orderedSchema(value),
+        List() => value.map(_orderedSchemaValue).toList(),
+        _ => value,
+      };
+
   @override
   void onPrompt(TurnContext context) {
     var remaining = 4096;
-    for (final server in _servers.values) {
+    for (final name in _servers.keys.toList()..sort()) {
+      final server = _servers[name]!;
       if (!server.usable) continue;
       final instructions = server.client.instructions;
       if (instructions.isNotEmpty && remaining > 0) {
@@ -333,6 +401,10 @@ class McpPlugin extends AgentPlugin {
       context.promptSections.add(
           'MCP tools interact with configured external applications. Use their advertised schemas. '
           'A timeout or cancellation does not guarantee that the external operation was undone; inspect state before retrying.');
+      if (_deferTools && _schemas.any((schema) => schema.deferLoading)) {
+        context.promptSections.add(
+            'Use find_mcp_tools to search for MCP tools and load their definitions before calling them.');
+      }
     } else {
       // Without this section a session with no connected server gives the
       // model no evidence MCP exists, and it overgeneralizes from its empty

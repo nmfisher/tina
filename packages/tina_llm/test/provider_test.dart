@@ -75,6 +75,104 @@ String _frame(String type, Map<String, dynamic> data) =>
 
 void main() {
   group('the request body', () {
+    const lookup = ToolSchema(
+        name: 'find_mcp_tools', description: 'Find tools', inputSchema: {});
+    const optional = ToolSchema(
+        name: 'mcp_parcel',
+        description: 'Look up a parcel',
+        inputSchema: {},
+        deferLoading: true);
+    const found = Message(role: Role.user, content: [
+      ToolResultBlock(
+          toolUseId: 'find',
+          content: 'Found the parcel tool',
+          loadedTools: ['mcp_parcel', 'removed_tool']),
+    ]);
+
+    test('DeepSeek Messages defers tool schemas and replays lookup results',
+        () async {
+      final ep = _ReplayEndpoint(_response(200, [
+        _frame('message_stop', {'type': 'message_stop'}),
+      ]));
+      final provider = AnthropicProvider(
+          model: 'deepseek-flash',
+          tokenFrom: () => 'fixture',
+          endpoint: ep,
+          deepSeekMessages: true,
+          generation: const GenerationOptions(reasoningEffort: 'low'));
+      await provider.send(system: 'Stable instructions', messages: const [
+        Message(role: Role.user, content: [TextBlock('Check the parcel')]),
+        Message(role: Role.assistant, reasoning: [
+          ReasoningBlock('Find the tool')
+        ], content: [
+          ToolUseBlock(
+              id: 'find', name: 'find_mcp_tools', input: {'query': 'parcel'})
+        ]),
+        found,
+      ], tools: const [
+        lookup,
+        optional
+      ]).drain<void>();
+
+      final body = ep.body!;
+      final schemas = (body['tools'] as List).cast<Map>();
+      expect(schemas.first, isNot(contains('defer_loading')));
+      expect(schemas.last['defer_loading'], true);
+      expect(body['thinking'], {'type': 'enabled'});
+      final messages = (body['messages'] as List).cast<Map>();
+      expect(messages[1]['content'][0],
+          {'type': 'thinking', 'thinking': 'Find the tool'});
+      final result = (messages[2]['content'] as List).single as Map;
+      expect(result['content'], [
+        {'type': 'text', 'text': 'Found the parcel tool'},
+        {'type': 'tool_reference', 'tool_name': 'mcp_parcel'},
+      ]);
+      expect(result, isNot(contains('loaded_tools')));
+    });
+
+    test('compacted DeepSeek history activates the surviving named tools', () {
+      final checkpoint = conversationCheckpoint('Parcel summary', [found]);
+      final body = requestBody(
+          model: 'deepseek-flash',
+          system: 'Stable',
+          messages: [
+            checkpoint,
+            const Message(role: Role.user, content: [TextBlock('Continue')])
+          ],
+          tools: const [lookup, optional],
+          deepSeekMessages: true,
+          deferTools: true);
+      expect(body['messages'][1], {
+        'role': 'system',
+        'content': [
+          {
+            'type': 'tool_addition',
+            'tool': {'type': 'tool_reference', 'name': 'mcp_parcel'}
+          },
+        ],
+      });
+    });
+
+    test('migrated calls keep the tools they used before discovery eager', () {
+      final body = requestBody(
+          model: 'deepseek-flash',
+          system: '',
+          messages: const [
+            Message(role: Role.assistant, content: [
+              ToolUseBlock(id: 'legacy', name: 'mcp_parcel', input: {})
+            ]),
+            Message(role: Role.user, content: [
+              ToolResultBlock(toolUseId: 'legacy', content: 'legacy result')
+            ]),
+            found,
+          ],
+          tools: const [lookup, optional],
+          deepSeekMessages: true,
+          deferTools: true);
+      expect((body['tools'] as List).last, isNot(contains('defer_loading')));
+      expect(jsonEncode(body), isNot(contains('tool_reference')));
+    });
+
     test('plain text turn: exact JSON', () async {
       final ep = _ReplayEndpoint(_response(200, [
         _frame('message_stop', {'type': 'message_stop'}),

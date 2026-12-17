@@ -263,7 +263,7 @@ final class _Spend {
 }
 
 final class _PolicyProvider extends LlmProvider
-    implements StructuredOutputProvider {
+    implements StructuredOutputProvider, PrefixCompactionProvider, DeferredToolsProvider {
   _PolicyProvider(
       super.model, this.policy, this.targets, this.spend, this.child) {
     _configurationRevision = policy._configurationRevision;
@@ -286,6 +286,42 @@ final class _PolicyProvider extends LlmProvider
   final _members = <String, LlmProvider>{};
   final _cancellations = <void Function()>{};
   bool _closed = false;
+
+  @override
+  bool get supportsDeferredTools {
+    if (_closed || targets.length != 1 ||
+        _configurationRevision != policy._configurationRevision) return false;
+    return switch (_members[targets.single.id]) {
+      DeferredToolsProvider(:final supportsDeferredTools) => supportsDeferredTools,
+      _ => false,
+    };
+  }
+
+  @override
+  bool get canReuseCompactionPrefix {
+    if (_closed ||
+        targets.length != 1 ||
+        _configurationRevision != policy._configurationRevision) return false;
+    return switch (_members[targets.single.id]) {
+      PrefixCompactionProvider(:final canReuseCompactionPrefix) =>
+        canReuseCompactionPrefix,
+      _ => false,
+    };
+  }
+
+  @override
+  Stream<StreamEvent>? sendCompactionWithPrefix({
+    required String system,
+    required List<Message> messages,
+    required List<ToolSchema> tools,
+  }) {
+    if (!canReuseCompactionPrefix) return null;
+    return _send(
+        system: system,
+        messages: messages,
+        tools: tools,
+        compactionRevision: _configurationRevision);
+  }
 
   void _refreshConfiguration() {
     if (_configurationRevision == policy._configurationRevision ||
@@ -334,6 +370,7 @@ final class _PolicyProvider extends LlmProvider
     required List<Message> messages,
     required List<ToolSchema> tools,
     JsonOutputSchema? schema,
+    int? compactionRevision,
   }) {
     final cancelled = Completer<void>();
     StreamSubscription<StreamEvent>? upstream;
@@ -357,6 +394,11 @@ final class _PolicyProvider extends LlmProvider
     late StreamController<StreamEvent> output;
     Future<void> run() async {
       try {
+        if (compactionRevision != null &&
+            compactionRevision != policy._configurationRevision) {
+          output.add(const StreamError('provider changed before compaction'));
+          return;
+        }
         // A running stream keeps its original clients; subsequent requests pick
         // up saved configuration, including requests within a multi-step turn.
         _refreshConfiguration();
@@ -454,15 +496,23 @@ final class _PolicyProvider extends LlmProvider
             }
 
             settleActive = settle;
-            final stream = schema == null
-                ? provider.send(
-                    system: system + recoveryInstruction,
-                    messages: messages,
-                    tools: tools)
-                : (provider as StructuredOutputProvider).sendStructured(
-                    system: system + recoveryInstruction,
-                    messages: messages,
-                    output: schema);
+            final prompt = system + recoveryInstruction;
+            final stream = switch ((compactionRevision, schema)) {
+              (int(), _) => (provider as PrefixCompactionProvider)
+                  .sendCompactionWithPrefix(
+                      system: prompt, messages: messages, tools: tools),
+              (_, final JsonOutputSchema output) =>
+                (provider as StructuredOutputProvider).sendStructured(
+                    system: prompt, messages: messages, output: output),
+              _ =>
+                provider.send(system: prompt, messages: messages, tools: tools),
+            };
+            if (stream == null) {
+              settleActive = null;
+              output.add(const StreamError(
+                  'provider cannot reuse the compaction prefix'));
+              return;
+            }
             upstream = stream.listen((event) {
               if (!live || done.isCompleted) return;
               try {

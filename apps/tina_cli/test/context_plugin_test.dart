@@ -189,8 +189,11 @@ void main() {
     expect(texts(context(resumed).workingContext.messages),
         ['current task', 'done']);
     await resumed.host.send('continue');
-    expect(texts(resumedProvider.requests.single.messages),
-        ['current task', 'done', 'continue']);
+    final reminder = context(resumed).budgetUsage?.reminder;
+    expect(texts(resumedProvider.requests.single.messages), [
+      'current task', 'done', 'continue',
+      if (reminder != null) reminder,
+    ]);
   });
 
   test('panels get distinct mirrors and grants', () {

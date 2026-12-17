@@ -27,13 +27,13 @@ HttpResponse _doc(int status, String body) => HttpResponse(
 
 void main() {
   group('the built-in descriptors', () {
-    test('all sixteen are present, ids unique and in registry order', () {
-      expect(builtinDescriptors, hasLength(16));
+    test('provider IDs are unique and in registry order', () {
+      expect(builtinDescriptors, hasLength(17));
       final ids = builtinDescriptors.map((d) => d.id).toList();
-      expect(ids.toSet(), hasLength(16));
+      expect(ids.toSet(), hasLength(17));
       expect(ids, [
         'anthropic', 'cerebras', 'gemini', 'openai', 'openrouter',
-        'deepseek', 'glm', 'grok', 'hetzner', 'longcat', 'mistral',
+        'deepseek', 'deepseek-messages', 'glm', 'grok', 'hetzner', 'longcat', 'mistral',
         'nim', 'novita', 'qwen', 'qwencloud', 'tencent',
       ]);
       expect(descriptorById('glm')!.name, 'GLM (Zhipu)');
@@ -93,11 +93,10 @@ void main() {
           expect(m.supportsTools, isTrue);
           expect(m.supportsVision, isTrue);
           // Preserved Thinking is on by default for 5.4 on every endpoint:
-          // prior reasoning_content must round-trip. Off elsewhere until an
-          // endpoint's docs ask for it.
+          // prior reasoning_content must round-trip.
           expect(d.passesBackReasoning, isTrue);
           for (final other in builtinDescriptors) {
-            if (other.id != 'glm') {
+            if (other.id != 'glm' && other.id != 'deepseek') {
               expect(other.passesBackReasoning, isFalse, reason: other.id);
             }
           }
@@ -261,7 +260,58 @@ void main() {
       expect(messages[4], {'role': 'assistant', 'reasoning_content': 'only'});
     });
 
-    test('reasoning stays local unless the endpoint asked for it', () async {
+    test('DeepSeek replays complete reasoning only in thinking tool requests',
+        () async {
+      final messages = [
+        const Message(role: Role.user, content: [TextBlock('hi')]),
+        const Message(role: Role.assistant, reasoning: [
+          ReasoningBlock('first\n thought'),
+        ], content: [
+          TextBlock('hello')
+        ]),
+        const Message(role: Role.user, content: [TextBlock('lookup')]),
+        const Message(role: Role.assistant, reasoning: [
+          ReasoningBlock('need a lookup'),
+          ReasoningBlock('incomplete', complete: false),
+        ], content: [
+          ToolUseBlock(id: 'call', name: 'lookup', input: {})
+        ]),
+        const Message(
+            role: Role.user,
+            content: [ToolResultBlock(toolUseId: 'call', content: 'result')]),
+      ];
+      for (final (baseUrl, effort, override, replays) in [
+        ('https://api.deepseek.com/v1', null, null, true),
+        ('https://api.deepseek.com/v1', 'none', null, false),
+        ('https://api.deepseek.com/v1', null, false, false),
+        ('https://gateway.example/v1', null, null, false),
+      ]) {
+        final ep = ReplayEndpoint(sseResponse(200, ['data: [DONE]\n\n']));
+        final p = OpenAiCompatibleProvider(
+          model: 'deepseek-flash',
+          baseUrl: baseUrl,
+          endpoint: ep,
+          tokenFrom: () => 'test-only-token',
+          passesBackReasoning: override,
+          generation: GenerationOptions(reasoningEffort: effort),
+        );
+        await p.send(system: '', messages: messages, tools: [
+          ToolSchema(name: 'lookup', description: 'Lookup', inputSchema: {}),
+        ]).toList();
+        final body = ep.body!;
+        final assistants = (body['messages'] as List)
+            .cast<Map>()
+            .where((message) => message['role'] == 'assistant');
+        expect(assistants.map((message) => message['reasoning_content']),
+            replays ? ['first\n thought', 'need a lookup'] : [null, null]);
+        if (effort == 'none') {
+          expect(body['thinking'], {'type': 'disabled'});
+          expect(body, isNot(contains('reasoning_effort')));
+        }
+      }
+    });
+
+    test('DeepSeek without tools keeps reasoning local', () async {
       final ep = ReplayEndpoint(sseResponse(200, ['data: [DONE]\n\n']));
       final p = OpenAiCompatibleProvider(
         model: 'deepseek-reasoner',
@@ -292,6 +342,37 @@ void main() {
         {'role': 'user', 'content': 'hi'},
         {'role': 'assistant', 'content': 'hello'},
       ]);
+    });
+
+    test('DeepSeek final SSE usage keeps cache reads out of uncached input',
+        () async {
+      for (final sendMisses in [true, false]) {
+        final ep = ReplayEndpoint(sseResponse(200, [
+          'data: {"choices":[{"delta":{"content":"Hello"}}]}\n\n',
+          'data: ${jsonEncode({
+                'choices': [
+                  {'delta': {}, 'finish_reason': 'stop'},
+                ],
+                'usage': {
+                  'prompt_tokens': 1000,
+                  'prompt_cache_hit_tokens': 900,
+                  if (sendMisses) 'prompt_cache_miss_tokens': 100,
+                  'completion_tokens': 5,
+                },
+              })}\n\n',
+          'data: [DONE]\n\n',
+        ]));
+        final p = descriptorById('deepseek')!.build(
+            model: 'deepseek-flash', tokenFrom: () => 'test', endpoint: ep);
+        final events = await p.send(system: '', messages: const [
+          Message(role: Role.user, content: [TextBlock('hi')]),
+        ], tools: const []).toList();
+        final usage = events.whereType<MessageComplete>().single.usage!;
+        expect(usage.inputTokens, 100);
+        expect(usage.cacheReadInputTokens, 900);
+        expect(usage.cacheCreationInputTokens, 0);
+        expect(usage.outputTokens, 5);
+      }
     });
 
     test('delta frames map to events; arguments by index; usage; [DONE]',

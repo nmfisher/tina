@@ -32,7 +32,6 @@ LlmProvider configuredProvider(
   final id = providerId ?? config.providerId ?? 'anthropic';
   final settings = config.providers[id];
   final descriptor = descriptorByIdFor(id, config.descriptors);
-  final generation = generationFor(config, id, model);
   if (providerId == null &&
       config.providerId == null &&
       settings == null &&
@@ -47,7 +46,7 @@ LlmProvider configuredProvider(
     return AnthropicProvider(
         model: model,
         endpoint: endpoint ?? endpointFor(base),
-        generation: generation,
+        generation: generationFor(config, id, model),
         environment: AppIoEnvironmentPort(io));
   }
   if (descriptor == null) throw StateError('unknown configured provider');
@@ -86,12 +85,14 @@ LlmProvider configuredProvider(
       nonempty(env['${prefix}_BASE_URL']) ??
       (id == 'anthropic' ? nonempty(env['TINA_LLM_ENDPOINT']) : null) ??
       descriptor.baseUrl;
+  final generation = generationFor(config, id, model, baseUrl: base);
   return switch (descriptor.wire) {
     ProviderWire.anthropic => AnthropicProvider(
         model: model,
         generation: generation,
         endpoint: endpoint ?? endpointFor(base),
         stallTimeout: stallTimeout ?? const Duration(seconds: 300),
+        deepSeekMessages: descriptor.usesDeepSeekMessages(base),
         tokenFrom: () => token,
         bearerToken: bearer),
     ProviderWire.openAiCompatible => OpenAiCompatibleProvider(
@@ -102,7 +103,7 @@ LlmProvider configuredProvider(
         stallTimeout: stallTimeout ?? const Duration(seconds: 300),
         tokenFrom: () => token,
         structuredOutput: descriptor.structuredOutput,
-        passesBackReasoning: descriptor.passesBackReasoning),
+        passesBackReasoning: descriptor.passesBackReasoningFor(base)),
     ProviderWire.gemini => GeminiProvider(
         model: model,
         generation: generation,
@@ -218,9 +219,12 @@ String? _modelEffort(String model, String? effort) {
   return effort;
 }
 
-GenerationOptions generationFor(TinaConfig config, String id, String model) {
+GenerationOptions generationFor(TinaConfig config, String id, String model,
+    {String? baseUrl}) {
   final settings = config.providers[id];
   final descriptor = descriptorByIdFor(id, config.descriptors)!;
+  final officialDeepSeek = isOfficialDeepSeekEndpoint(
+      baseUrl ?? settings?.baseUrl ?? descriptor.baseUrl);
   // A provider's thinking choice is one override, not two independently
   // inherited fields. Automatic explicitly requests the provider's defaults.
   final localEffort = settings?.reasoningEffort;
@@ -271,9 +275,10 @@ GenerationOptions generationFor(TinaConfig config, String id, String model) {
       thinkingBudget: descriptor.wire == ProviderWire.gemini && effort == 'none'
           ? 0
           : budget,
-      webSearch: descriptor.wire == ProviderWire.openAiCompatible
-          ? descriptor.supportsWebSearch
-          : false,
+      webSearch: descriptor.wire == ProviderWire.openAiCompatible &&
+          (officialDeepSeek
+              ? settings?.webSearch == true
+              : descriptor.supportsWebSearch),
       openAiOutputField: settings?.outputTokenField ??
           (id == 'openai' ? 'max_completion_tokens' : 'max_tokens'));
 }

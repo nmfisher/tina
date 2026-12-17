@@ -30,7 +30,7 @@ export 'sse.dart';
 
 /// The Anthropic-wire provider.
 final class AnthropicProvider extends LlmProvider
-    implements StructuredOutputProvider {
+    implements StructuredOutputProvider, DeferredToolsProvider, PrefixCompactionProvider {
   /// Build from the environment. [tokenFrom] exists so tests can inject a
   /// fake token value without touching any environment; the default reads
   /// `TINA_LLM_TOKEN`, then `ANTHROPIC_AUTH_TOKEN` (both bearer), then
@@ -43,6 +43,7 @@ final class AnthropicProvider extends LlmProvider
     this.generation = const GenerationOptions(),
     String? Function()? tokenFrom,
     this.bearerToken,
+    this.deepSeekMessages = false,
     EnvironmentPort? environment,
   })  : _endpointOverride = endpoint,
         _tokenFrom = tokenFrom,
@@ -59,6 +60,25 @@ final class AnthropicProvider extends LlmProvider
   /// Explicit header choice for configured credentials. Null preserves the
   /// environment's auth selection and the injected-token bearer default.
   final bool? bearerToken;
+
+  final bool deepSeekMessages;
+
+  @override
+  bool get supportsDeferredTools =>
+      deepSeekMessages && model == 'deepseek-flash';
+
+  @override
+  bool get canReuseCompactionPrefix => deepSeekMessages;
+
+  @override
+  Stream<StreamEvent>? sendCompactionWithPrefix({
+    required String system,
+    required List<Message> messages,
+    required List<ToolSchema> tools,
+  }) =>
+      canReuseCompactionPrefix
+          ? send(system: system, messages: messages, tools: tools)
+          : null;
 
   String? _env(String name) => _environment?.env(name);
 
@@ -148,19 +168,24 @@ final class AnthropicProvider extends LlmProvider
       return;
     }
 
+    final prompt = deepSeekMessages && output != null
+        ? '$system\nReturn JSON matching this schema: ${jsonEncode(output.schema)}'
+        : system;
     final plain = requestBody(
       model: model,
-      system: system,
+      system: prompt,
       messages: messages,
       tools: tools,
+      deepSeekMessages: deepSeekMessages,
+      deferTools: supportsDeferredTools,
     );
-    if (output != null) {
+    if (output != null && !deepSeekMessages) {
       plain['output_config'] = {
         'format': {'type': 'json_schema', 'schema': output.schema},
       };
     }
     // Last, over the body as it goes out: the schema counts as prompt.
-    final request = generation.anthropic(plain);
+    final request = generation.anthropic(plain, deepSeekMessages: deepSeekMessages);
     final body = encodeBody(request);
 
     HttpResponse response;

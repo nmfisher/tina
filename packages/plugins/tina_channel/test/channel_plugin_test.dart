@@ -234,21 +234,24 @@ group('passive delivery', () {
     loop.mountPlugin(resumed);
     final retried = await loop.runTurn(const Input('retry', id: 'retry'));
     expect(retried.stopReason, StopReason.complete);
-    expect(retried.modelRequests.single.systemPrompt,
-        contains('New channel messages addressed to you:'));
-    expect(retried.modelRequests.single.systemPrompt, contains('build is green'));
+    String? delivery(Outcome outcome) {
+      final updates = outcome.modelRequests.single.messages
+          .where((message) => message.contextSource == resumed.id);
+      return (updates.lastOrNull?.content.single as TextBlock?)?.text;
+    }
+    expect(delivery(retried), contains('New channel messages addressed to you:'));
+    expect(delivery(retried), contains('build is green'));
 
     final next = await loop.runTurn(const Input('next', id: 'later'));
     expect(next.modelRequests.single.systemPrompt,
-        contains('Recent channel messages:'));
-    expect(next.modelRequests.single.systemPrompt, contains('build is green'));
-    expect(next.modelRequests.single.systemPrompt,
-        isNot(contains('New channel messages')));
+        retried.modelRequests.single.systemPrompt);
+    expect(delivery(next), contains('Recent channel messages:'));
+    expect(delivery(next), contains('build is green'));
+    expect(delivery(next), isNot(contains('New channel messages')));
 
     loop.clearHistory();
     final cleared = await loop.runTurn(const Input('clear', id: 'after-clear'));
-    expect(cleared.modelRequests.single.systemPrompt,
-        isNot(contains('build is green')));
+    expect(delivery(cleared), isNull);
   });
 
   test('closeSession releases the watcher (no delivery after close)',
