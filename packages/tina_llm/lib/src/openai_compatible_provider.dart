@@ -163,7 +163,9 @@ final class ChatCompletionsBuilder with WireBuilderState {
           inputTokens: promptTokens ?? 0, outputTokens: completionTokens ?? 0)
       : null;
 
-  StreamError? endError(String model, int limit) {
+  /// [limit]: the output limit this request sent, or null when it omitted
+  /// the field (nothing derivable — the server's own default applied).
+  StreamError? endError(String model, int? limit) {
     final empty = text.toString().trim().isEmpty && calls.isEmpty;
     final limited = finishReason == 'length' || finishReason == 'max_tokens';
     if (!empty && !limited) return null;
@@ -186,7 +188,7 @@ final class ChatCompletionsBuilder with WireBuilderState {
     return StreamError(
       '$model $explanation '
       '(finish_reason=${finishReason ?? 'missing'}, DONE=$sawDone, '
-      'requested max_output=$limit, '
+      'requested max_output=${limit ?? 'omitted (the server default)'}, '
       'usage input=${promptTokens ?? 'unknown'} output=${completionTokens ?? 'unknown'}, '
       'reasoning chars=${reasoning.length}).'
       '${limited ? ' Increase this provider/model max_output or reduce its reasoning effort.' : ''}',
@@ -510,9 +512,13 @@ final class OpenAiCompatibleProvider extends LlmProvider
           '(natively tina_io\'s IoHttpEndpoint)');
       return;
     }
+    // The output limit as THIS request sends it (fitted to the room the
+    // prompt leaves; null: omitted, the server's default) — the same
+    // number the end-of-stream diagnosis names.
+    int? outputTokens;
     final HttpResponse response;
     try {
-      final request = generation.openAi(chatCompletionsBody(
+      final body = chatCompletionsBody(
         model: model,
         system: output != null &&
                 structuredOutput == OpenAiStructuredOutput.jsonObject
@@ -521,9 +527,9 @@ final class OpenAiCompatibleProvider extends LlmProvider
         messages: messages,
         tools: tools,
         passesBackReasoning: passesBackReasoning,
-      ));
+      );
       if (output != null) {
-        request['response_format'] = switch (structuredOutput) {
+        body['response_format'] = switch (structuredOutput) {
           OpenAiStructuredOutput.jsonSchema => {
               'type': 'json_schema',
               'json_schema': {
@@ -535,6 +541,9 @@ final class OpenAiCompatibleProvider extends LlmProvider
           OpenAiStructuredOutput.jsonObject => {'type': 'json_object'},
         };
       }
+      // Last, over the body as it goes out: the schema counts as prompt.
+      outputTokens = generation.outputTokensFor(body);
+      final request = generation.openAi(body);
       response = await endpoint.post(
         chatCompletionsPath(baseUrl),
         headers: {
@@ -559,7 +568,7 @@ final class OpenAiCompatibleProvider extends LlmProvider
         apply: (b, frame, out) =>
             (b as ChatCompletionsBuilder).applyFrame(frame, out),
         endError: (b) => (b as ChatCompletionsBuilder)
-            .endError(model, generation.maxOutputTokens),
+            .endError(model, outputTokens),
         build: (b) {
           final builder = b as ChatCompletionsBuilder;
           // No `[DONE]`, no completion: the wire's own end marker is the

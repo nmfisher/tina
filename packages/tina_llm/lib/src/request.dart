@@ -50,17 +50,19 @@ Map<String, dynamic> _messageJson(Message m) => {
       ],
     };
 
-/// The full body for a messages call.
+/// The full body for a messages call. The output limit is not this
+/// function's to default: the provider writes it from the resolved
+/// [GenerationOptions] (`anthropic`), always — the protocol requires it.
 Map<String, dynamic> requestBody({
   required String model,
   required String system,
   required List<Message> messages,
   required List<ToolSchema> tools,
-  int maxOutputTokens = 8192,
+  int? maxOutputTokens,
 }) =>
     {
       'model': model,
-      'max_tokens': maxOutputTokens,
+      if (maxOutputTokens != null) 'max_tokens': maxOutputTokens,
       'stream': true,
       if (system.isNotEmpty) 'system': system,
       'messages': [

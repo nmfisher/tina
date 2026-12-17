@@ -567,7 +567,7 @@ final class SettingsPanel {
           width: (_contentWidth - visibleWidth(prefix)).clamp(1, 10000));
       _show([
         '${dirty() ? 'Unsaved · ' : ''}Generation · $id',
-        '$prefix${output.buffer.isEmpty ? 'Automatic (${formatInteger(automaticOutput)})' : view.text}',
+        '$prefix${output.buffer.isEmpty ? automaticOutput == null ? 'Automatic (the server default)' : 'Automatic (${formatInteger(automaticOutput)})' : view.text}',
         '${selected == 1 ? '›' : ' '} Thinking: ${labels[thinking]}',
         error ??
             '${staged ? 'Enter confirm' : 'Ctrl-S/F2 save'} · Esc cancel · ↑↓ select · ←→ edit · Ctrl-U Automatic',

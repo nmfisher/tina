@@ -178,7 +178,6 @@ void main() {
       expect(ep.body, {
         'model': 'glm-5.3',
         'stream': true,
-        'max_tokens': 8192,
         'messages': [
           {'role': 'system', 'content': 'You are tina.'},
           {'role': 'user', 'content': 'list files'},
@@ -526,7 +525,7 @@ void main() {
             ],
           },
         ],
-        'generationConfig': {'maxOutputTokens': 8192},
+        'generationConfig': <String, dynamic>{},
       });
     });
 

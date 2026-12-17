@@ -115,44 +115,59 @@ LlmProvider configuredProvider(
 
 /// Build providers for an embedded session using the host's HTTP transport
 /// and the configuration that the assembly already resolved.
+///
+/// [currentConfig], when given, is read on every request: the assembly's
+/// effective configuration as it is NOW, not the startup file. The factory
+/// used to hold the first `TinaConfig` object, so a provider setting
+/// changed later — a `max_output` from the Generation panel — reached the
+/// panel and never the wire.
 LlmProvider Function(String model) configuredEmbeddedProvider(
   TinaConfig config, {
   required Map<String, String> environment,
   required HttpEndpoint Function(String base) endpointFor,
+  TinaConfig Function()? currentConfig,
 }) {
-  // The explicit Wasm gateway override speaks the Anthropic messages API.
+  final live = currentConfig ?? () => config;
+  String providerOf(TinaConfig c) => c.providerId ??
+      (c.providers.length == 1 ? c.providers.keys.single : 'anthropic');
+  // The explicit Wasm gateway override speaks the Anthropic messages API,
+  // whatever the configured provider's wire; it takes the output limit
+  // from the configured model the same way (fitted, or the fallback).
   final gateway = environment['TINA_LLM_ENDPOINT']?.trim();
   if (gateway != null && gateway.isNotEmpty) {
-    return (model) => AnthropicProvider(
-      model: model,
-      endpoint: endpointFor(gateway),
-      environment: AppIoEnvironmentPort(defaultAppIo()),
-    );
+    return (model) {
+      final current = live();
+      return AnthropicProvider(
+        model: model,
+        endpoint: endpointFor(gateway),
+        generation: outputGenerationFor(current, providerOf(current), model),
+        environment: AppIoEnvironmentPort(defaultAppIo()),
+      );
+    };
   }
 
-  final id =
-      config.providerId ??
-      (config.providers.length == 1
-          ? config.providers.keys.single
-          : 'anthropic');
   // During discovery the host removes the selected provider's inline key
   // from the snapshot and passes it in TINA_LLM_TOKEN.
-  final env = Map.of(environment);
-  final token = env.remove('TINA_LLM_TOKEN');
-  final owner = env['TINA_LLM_TOKEN_PROVIDER'];
-  if (token != null && token.isNotEmpty && (owner == null || owner == id)) {
-    env[id == 'anthropic'
-            ? 'TINA_LLM_TOKEN'
-            : '${providerEnvPrefix(id)}_AUTH_TOKEN'] =
-        token;
-  }
-  return (model) => configuredProvider(
-    config,
-    model,
-    providerId: id,
-    environment: env,
-    endpointFor: endpointFor,
-  );
+  return (model) {
+    final current = live();
+    final id = providerOf(current);
+    final env = Map.of(environment);
+    final token = env.remove('TINA_LLM_TOKEN');
+    final owner = env['TINA_LLM_TOKEN_PROVIDER'];
+    if (token != null && token.isNotEmpty && (owner == null || owner == id)) {
+      env[id == 'anthropic'
+              ? 'TINA_LLM_TOKEN'
+              : '${providerEnvPrefix(id)}_AUTH_TOKEN'] =
+          token;
+    }
+    return configuredProvider(
+      current,
+      model,
+      providerId: id,
+      environment: env,
+      endpointFor: endpointFor,
+    );
+  };
 }
 
 /// Known model restrictions shared by the UI and request construction.
@@ -217,10 +232,11 @@ GenerationOptions generationFor(TinaConfig config, String id, String model) {
   final budget = localEffort != null
       ? null
       : localBudget ?? (chosenEffort == 'auto' ? null : config.thinkingBudget);
-  // The global value is a fallback, not a ceiling on provider/model settings.
-  final maxOutput = settings?.maxOutput ??
-      descriptor.models[model]?.maxOutput ??
-      config.maxOutputTokens;
+  // One derivation for the wire and the panel (outputLimitFor). The
+  // validation below needs the number a wire that must send one sends.
+  final output = outputGenerationFor(config, id, model);
+  final maxOutput =
+      output.maxOutputTokens ?? GenerationOptions.anthropicFallbackOutputTokens;
   if (effort != null &&
       !['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
           .contains(effort))
@@ -248,7 +264,9 @@ GenerationOptions generationFor(TinaConfig config, String id, String model) {
             'Gemini accepts either thinking_budget or reasoning_effort, not both');
   }
   return GenerationOptions(
-      maxOutputTokens: maxOutput,
+      maxOutputTokens: output.maxOutputTokens,
+      fitOutputToContext: output.fitOutputToContext,
+      contextWindow: output.contextWindow,
       reasoningEffort: effort,
       thinkingBudget: descriptor.wire == ProviderWire.gemini && effort == 'none'
           ? 0
@@ -279,7 +297,12 @@ ProviderPolicyPlugin configuredPolicy(TinaConfig initialConfig,
       return [
         ProviderTarget(
             id: 'injected',
-            create: () => override(model),
+            // The WIRE model, resolved exactly as the configured path
+            // below resolves it. The embedded factory was handed the
+            // `provider/model` reference whole: it looked the catalogue
+            // up by that string — missed — and sent the prefix to the
+            // server as the model's name.
+            create: () => override(wireModel),
             minInterval: Duration(milliseconds: config.limits.minIntervalMs),
             maxConcurrent: config.limits.maxConcurrent)
       ];

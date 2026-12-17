@@ -90,12 +90,13 @@ List<Map<String, dynamic>> geminiContents(
   return out;
 }
 
-/// The full request body for a `streamGenerateContent` call.
+/// The full request body for a `streamGenerateContent` call. The output
+/// limit is not written here: the provider's [GenerationOptions.gemini]
+/// sets it, fitted — or omits it when none was derivable.
 Map<String, dynamic> geminiBody({
   required String system,
   required List<Message> messages,
   required List<ToolSchema> tools,
-  int maxOutputTokens = 8192,
   Map<String, String>? idToName,
 }) {
   final names = idToName ?? collectToolNames(messages);
@@ -122,7 +123,7 @@ Map<String, dynamic> geminiBody({
           ],
         },
       ],
-    'generationConfig': {'maxOutputTokens': maxOutputTokens},
+    'generationConfig': <String, dynamic>{},
   };
 }
 
@@ -296,18 +297,19 @@ final class GeminiProvider extends LlmProvider
     }
     final HttpResponse response;
     try {
-      final request = generation.gemini(geminiBody(
+      final body = geminiBody(
         system: system,
         messages: messages,
         tools: tools,
-        maxOutputTokens: generation.maxOutputTokens,
-      ));
+      );
       if (output != null) {
-        (request['generationConfig']
-            as Map<String, dynamic>)['responseFormat'] = {
+        (body['generationConfig'] as Map<String, dynamic>)['responseFormat'] =
+            {
           'text': {'mimeType': 'application/json', 'schema': output.schema},
         };
       }
+      // Last, over the body as it goes out: the schema counts as prompt.
+      final request = generation.gemini(body);
       response = await endpoint.post(
         geminiStreamPath(baseUrl, model),
         headers: {

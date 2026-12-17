@@ -91,7 +91,7 @@ void main() {
 
       expect(ep.body, {
         'model': 'test-model',
-        'max_tokens': 8192,
+        'max_tokens': 32000,
         'stream': true,
         'system': 'You are tina.',
         'messages': [
@@ -147,7 +147,7 @@ void main() {
 
       expect(ep.body, {
         'model': 'test-model',
-        'max_tokens': 8192,
+        'max_tokens': 32000,
         'stream': true,
         'messages': [
           {

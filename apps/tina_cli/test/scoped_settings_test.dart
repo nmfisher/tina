@@ -377,7 +377,9 @@ classifier_instruction = "Untrusted preference"
     final judgment =
         await app.tools.modePolicy.classifier!.classify({'operation': 'write'});
     expect(judgment.allow, true);
-    expect(judges.last.model, 'anthropic/haiku');
+    // The wire model: the embedded factory no longer receives the
+    // `provider/model` reference whole.
+    expect(judges.last.model, 'haiku');
     app.settings.removeOverride(
         profileApproverModelSetting, SettingScope.workspace);
     await app.tools.modePolicy.classifier!.classify({'operation': 'write'});
@@ -412,13 +414,13 @@ unknown = "preserve me"
     addTearDown(profiled.close);
     // The approver leg beats the conversation model…
     await profiled.tools.modePolicy.classifier!.classify({'operation': 'x'});
-    expect(judges.last.model, 'anthropic/judge-leg',
+    expect(judges.last.model, 'judge-leg',
         reason: 'the approver leg outranks the conversation model');
     // …and the approver-model setting outranks the profile leg.
     profiled.settings.set(profileApproverModelSetting, 'anthropic/pinned',
         SettingScope.session);
     await profiled.tools.modePolicy.classifier!.classify({'operation': 'x'});
-    expect(judges.last.model, 'anthropic/pinned',
+    expect(judges.last.model, 'pinned',
         reason: 'the legs are the truth; profiles are presets');
   });
 
