@@ -1,10 +1,15 @@
 /// The preloaded settings backend: global and workspace documents from the
 /// snapshot, an in-memory session layer, and the shared merge.
 ///
-/// It is the AppIo seam's [AppIo] interface that this needs, not the
-/// preloaded snapshot's implementation, which is why it is its own
-/// library: nothing here touches the component model, so a plain VM test
-/// can boot it, restart it over the same files and watch a toggle survive.
+/// It lives in the application because it implements the application's own
+/// settings surface ([ConfigSettingsSurface], [ConfigDocument],
+/// [mergeSettingLayers]): a library package must not reach into the app
+/// for those (the architecture policy keeps the app as the composition
+/// root). What it needs from the wasm side comes through the seams, as
+/// values: any [AppIo] (a composition root's preloaded snapshot) and, for
+/// persistence, a [WorkspaceSettingsWriter] function. Nothing here touches
+/// the component model, so a plain VM test can boot it, restart it over
+/// the same files and watch a toggle survive.
 ///
 /// Persistence (the restart gap): the snapshot holds writes in memory by
 /// design, and the user's config tree is preopened read-only, so no
@@ -13,8 +18,9 @@
 /// off after a host restart. The one file the guest can persist is the
 /// workspace's `.tina/config`, and boot already loads it. So:
 ///
-///  - a workspace-layer write is handed to [SettingsFileWriter], which
-///    replaces the file whole (temporary file, then rename);
+///  - a workspace-layer write is handed to the [WorkspaceSettingsWriter]
+///    the composition root supplies, which replaces the file whole
+///    (temporary file, then rename);
 ///  - a plugin enable toggle made for the SESSION is mirrored into that
 ///    workspace layer — both directions, and a removed override removes
 ///    the mirrored entry — because the session layer is gone at exit;
@@ -28,18 +34,24 @@ library;
 
 import 'dart:convert';
 
-import 'package:tina/src/app_io.dart';
-import 'package:tina/src/config_document.dart' show ConfigDocument;
-import 'package:tina/src/settings_catalog.dart' show mergeSettingLayers;
-import 'package:tina/src/settings_stack.dart' show GlobalDocumentSource;
-import 'package:tina/src/settings_surface.dart'
+import 'app_io.dart';
+import 'config_document.dart' show ConfigDocument;
+import 'settings_catalog.dart' show mergeSettingLayers;
+import 'settings_stack.dart' show GlobalDocumentSource;
+import 'settings_surface.dart'
     show CatalogSettingsBackend, ConfigSettingsSurface;
 import 'package:tina_settings/tina_settings.dart';
 import 'package:tina_tools/portable_tools.dart'
     show CommandApprovalScope, ToolCommandApprovals;
 import 'package:toml/toml.dart' as toml;
 
-import 'settings_file_writer.dart';
+/// Replaces a settings file with [contents], whole, so the next boot's
+/// preload reads it back: the new content goes to a temporary file beside
+/// the target first, then one rename replaces it. Under wasm the guest can
+/// persist exactly one settings file — the workspace's `.tina/config` (the
+/// user's config tree is preopened read-only) — and the composition root
+/// supplies this over its filesystem port.
+typedef WorkspaceSettingsWriter = Future<void> Function(String path, String contents);
 
 
 /// The preloaded settings backend: global and workspace documents from
@@ -54,7 +66,7 @@ final class PreloadedSettingsBackend
     this._io, {
     required this.globalPath,
     required this.workspacePath,
-    SettingsFileWriter? workspaceWriter,
+    WorkspaceSettingsWriter? workspaceWriter,
     void Function(Object error)? onPersistError,
   })  : _workspaceWriter = workspaceWriter,
         _onPersistError = onPersistError {
@@ -66,7 +78,7 @@ final class PreloadedSettingsBackend
   final AppIo _io;
   final String globalPath;
   final String workspacePath;
-  final SettingsFileWriter? _workspaceWriter;
+  final WorkspaceSettingsWriter? _workspaceWriter;
   final void Function(Object error)? _onPersistError;
   String? _workspaceOnDisk;
   String? _workspaceQueued;
@@ -87,7 +99,7 @@ final class PreloadedSettingsBackend
       return;
     }
     _workspaceQueued = text;
-    _workspaceWrites = _workspaceWrites.then((_) => writer.replace(workspacePath, text)).then((_) {
+    _workspaceWrites = _workspaceWrites.then((_) => writer(workspacePath, text)).then((_) {
       _workspaceOnDisk = text;
       if (_workspaceQueued == text) _workspaceQueued = null;
     }, onError: (Object error) {

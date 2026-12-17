@@ -18,6 +18,7 @@ import 'dart:typed_data';
 import 'package:wasm_components/wasm_components.dart' as cm;
 
 import 'package:tina/src/app_io.dart';
+import 'package:tina/session.dart' show PreloadedSettingsBackend;
 import 'package:tina/src/assembly.dart';
 import 'package:tina/src/persistence_seam.dart';
 import 'package:tina/src/pipes.dart';
@@ -111,7 +112,8 @@ final class _TestedModule implements tests.TestedModule {
     final backend = PreloadedSettingsBackend(
       appIo, globalPath: configPath, workspacePath: '.tina/config',
       workspaceWriter: WasiSettingsFileWriter(
-          WasiToolFileSystem(workspace, _imports.filesystemTypes)),
+              WasiToolFileSystem(workspace, _imports.filesystemTypes))
+          .replace,
       onPersistError: (error) => _imports.cliStderr.writeViaStream(
           data: Stream.value(utf8.encode(
               'tina: could not save the workspace settings: $error\n'))),

@@ -1,11 +1,12 @@
 /// The wasm engine's [AppIo] (the app assembly's synchronous seam): a
 /// snapshot preloaded from the preopened config tree and the workspace's
 /// `.tina` directory before the synchronous assembly boots, with the
-/// snapshot's own writes held in memory. The settings backend beside it
-/// (preloaded_settings_backend.dart) persists the one file the guest can —
-/// the workspace's `.tina/config` — through a SettingsFileWriter, so a
-/// change made in Settings survives a host restart; everything else is as
-/// the instance leaves it.
+/// snapshot's own writes held in memory. The settings backend the
+/// composition root builds OVER this seam (the app's
+/// preloaded_settings_backend.dart) persists the one file the guest can —
+/// the workspace's `.tina/config`, through a writer function the root
+/// supplies — so a change made in Settings survives a host restart;
+/// everything else is as the instance leaves it.
 ///
 /// The snapshot is BOUNDED, on purpose: booting in a workspace whose
 /// `.tina` holds large files (a long-lived session store, an exported
@@ -36,8 +37,6 @@ import 'package:wasm_components/wasm_components.dart' as cm;
 import 'package:tina_wasm/src/components/wasi_filesystem.dart' as fs;
 import 'package:tina_wasm/src/preload_budget.dart';
 import 'package:tina_wasm/src/wasm_file_system_port.dart';
-
-export 'preloaded_settings_backend.dart';
 
 /// One preloaded [AppIo].
 final class PreloadedAppIo implements AppIo {

@@ -6,15 +6,14 @@
 //
 // These tests boot the real PreloadedSettingsBackend and ScopedSettings
 // twice over the same "disk": a snapshot AppIo that copies the disk at
-// boot and keeps its own writes (what PreloadedAppIo does), and a
-// SettingsFileWriter that writes the disk back. They run on the plain VM
-// because the backend no longer lives in the component-model library; what
-// they cannot cover is the WASI writer itself (write + rename-at on the
-// host filesystem) and the component boot — CI's.
+// boot and keeps its own writes (what the wasm composition root's
+// PreloadedAppIo does), and a writer function that writes the disk back.
+// They run on the plain VM, in the app's own suite; what they cannot cover
+// is the WASI writer itself (write + rename-at on the host filesystem) and
+// the component boot — CI's.
 import 'package:tina/src/app_io.dart';
+import 'package:tina/src/preloaded_settings_backend.dart';
 import 'package:tina_settings/tina_settings.dart';
-import 'package:tina_wasm/src/preloaded_settings_backend.dart';
-import 'package:tina_wasm/src/settings_file_writer.dart';
 import 'package:test/test.dart';
 
 const globalPath = '/tina-config/config';
@@ -102,12 +101,11 @@ final class SnapshotAppIo implements AppIo {
 }
 
 /// The writer as a filesystem would behave: temporary file, then rename.
-final class DiskWriter implements SettingsFileWriter {
+final class DiskWriter {
   DiskWriter(this.disk);
   final Disk disk;
   final writes = <String>[];
   Object? failWith;
-  @override
   Future<void> replace(String path, String contents) async {
     if (failWith case final error?) throw error;
     writes.add(contents);
@@ -134,7 +132,7 @@ void main() {
     final backend = PreloadedSettingsBackend(SnapshotAppIo(disk),
         globalPath: globalPath,
         workspacePath: workspacePath,
-        workspaceWriter: writer,
+        workspaceWriter: writer.replace,
         onPersistError: (error) => fail('the writer failed: $error'));
     final catalog = SettingCatalog()
       ..register(toggle)
@@ -261,7 +259,7 @@ void main() {
     final backend = PreloadedSettingsBackend(SnapshotAppIo(disk),
         globalPath: globalPath,
         workspacePath: workspacePath,
-        workspaceWriter: writer,
+        workspaceWriter: writer.replace,
         onPersistError: (error) => reported = error);
     final catalog = SettingCatalog()
       ..register(toggle)

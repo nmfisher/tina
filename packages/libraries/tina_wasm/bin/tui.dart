@@ -23,6 +23,7 @@ import 'dart:convert' show utf8;
 import 'package:wasm_components/wasm_components.dart' as cm;
 
 import 'package:tina/src/app_io.dart';
+import 'package:tina/session.dart' show PreloadedSettingsBackend;
 import 'package:tina/src/assembly.dart';
 import 'package:tina/src/persistence_seam.dart';
 import 'package:tina/src/tools_factory.dart';
@@ -147,7 +148,8 @@ final class _TuiRun implements wasi_cli.Run {
     final backend = PreloadedSettingsBackend(
       appIo, globalPath: configPath, workspacePath: '.tina/config',
       workspaceWriter: WasiSettingsFileWriter(
-          WasiToolFileSystem(workspace, imports.filesystemTypes)),
+              WasiToolFileSystem(workspace, imports.filesystemTypes))
+          .replace,
       onPersistError: (error) => _imports?.cliStderr.writeViaStream(
           data: Stream.value(utf8.encode(
               '\rtina: could not save the workspace settings: $error\r\n'))),
