@@ -20,6 +20,63 @@ main `cf3f4a39`. Nothing pushed.
     HTTP 422: Failed to deserialize the JSON body into the target type:
     tools[22].type: unknown variant 'web_search', expected 'function'
 
+## Confirmed root cause — TWO bugs (supersedes the single-cause traces below)
+
+Nick's hypothesis, verified in code and reproduced by a test. His session:
+config `zai-coding-plan/glm-5.3-flash`, then a mid-session switch to
+`deepseek-flash` (the stale zai banner in the paste was real after all).
+
+**Bug A — the model switch never switched the provider.**
+`host.dart:574-589` `switchModel(model)` calls `providerFactory(model)` and
+replaces the loop's provider: only the model string moves. On the embedded
+(wasm) leg the factory (`configured_provider.dart`, `configuredEmbeddedProvider`)
+built the provider for `providerOf(current)` — the session's ORIGINAL
+config provider — and never looked at the reference's prefix; 07fba06f had
+the policy strip the prefix and hand over the bare wire model, which fixed
+the catalogue lookup and made a provider switch impossible by construction.
+So `/model deepseek/deepseek-flash` on a zai-coding-plan session kept the
+zai route with model `deepseek-flash`; `generationFor` resolved against the
+zai descriptor — web search on (Nick's explicit `web_search` for GLM on that
+plan) — and `openAi()` appended the GLM-shaped entry; the gateway's
+DeepSeek backend accepts `function` tools only → the exact 422.
+
+**Bug B — web search on the coding-plan route.**
+`builtin_descriptors.dart:230` `supportsWebSearch: true` is verified for the
+bigmodel chat-completions endpoint only, and the gate
+(`configured_provider.dart`, `generationFor`) applied the descriptor flag on
+every non-official-DeepSeek route. Fixed in `31455cf4`: `supportsWebSearchOn(
+url)` holds the claim to the verified routes (`/api/paas/v4` on
+open.bigmodel.cn / api.z.ai); an explicit `web_search` setting is the user's
+call on any route — the confirmed brief's option 1. For a configured
+`zai-coding-plan` the descriptor flag mirrors its own `web_search` key
+(`provider_config.dart:186`, no builtin to inherit), so without the key
+nothing ever rides there, with it the entry rides for every model on that
+provider by the user's choice.
+
+**Fix A.** One resolver, `resolveModelReference(config, reference)`
+(`configured_provider.dart`), used by the scheduling policy AND the embedded
+factory. Semantics: a `provider/model` reference whose prefix names a known
+provider moves BOTH the provider and the model — the rebuilt provider
+re-derives its generation options from the NEW provider's descriptor (wire,
+base URL, web-search shape); an unqualified reference stays on the session's
+provider; a slash-name whose first segment is not a provider (OpenRouter-style
+ids) stays whole. The policy hands the factory the reference whole (the
+prefix carries the provider); the Wasm gateway override takes the resolved
+wire model.
+
+Tests: `apps/tina_cli/test/embedded_model_switch_test.dart` (new, 5), each
+request through the real policy and factory: GLM on the coding plan
+(`web_search` on, as Nick had it) → `deepseek/deepseek-flash` lands on
+`api.deepseek.com` with model `deepseek-flash` and `['function']` only; with
+deepseek search enabled → `deepseek_web_search` (the new provider's
+dialect); an unqualified reference stays on the session provider; a
+non-provider slash-name stays whole; a coding-plan route carries no entry for
+any model unless enabled explicitly. Negative control: without the factory
+change the switched request still posts to
+`https://api.z.ai/api/coding/paas/v4/chat/completions`. The two tests that
+record what a fake factory is handed assert the reference again (they had
+pinned the bare wire model since 07fba06f).
+
 ## Trace
 
 The error is DeepSeek's own deserializer: its chat-completions endpoint
