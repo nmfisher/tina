@@ -186,7 +186,11 @@ final class GenerationForm {
         members = List.unmodifiable(members);
   final String provider, output;
   final bool exists;
-  final int automaticOutput, selected;
+  /// The limit an unset field means: the model's catalogue limit, or the
+  /// fallback a wire that must send one uses; null when the wire omits
+  /// the field (the server's default).
+  final int? automaticOutput;
+  final int selected;
   final int? budget;
   final List<String> efforts, labels, members;
 }

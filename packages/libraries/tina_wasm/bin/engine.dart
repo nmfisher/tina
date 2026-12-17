@@ -36,6 +36,7 @@ import 'package:tina_wasm/src/wit_registry_port.dart';
 import 'package:tina_wasm/src/wit_component_runtime.dart';
 import 'package:tina_wasm/src/remote_prompt_plugin.dart';
 import 'package:tina_wasm/src/wasm_prompt_bridge.dart';
+import 'package:tina_wasm/src/wasi_settings_file_writer.dart';
 import 'package:tina_wasm/src/wasm_persistence_plugin.dart';
 import 'package:tina_wasm/src/wasi_session_store.dart';
 import 'package:tina_wasm/src/wasi_tool_file_system.dart';
@@ -103,8 +104,17 @@ final class _TestedModule implements tests.TestedModule {
       home: configRoot,
     );
     injectedAppIo = appIo;
+    // The one settings file the guest can persist: plugin toggles made
+    // for the session are mirrored into the workspace layer and written
+    // here, so they survive a host restart (the config tree is read-only
+    // and the session layer ends with the instance).
     final backend = PreloadedSettingsBackend(
       appIo, globalPath: configPath, workspacePath: '.tina/config',
+      workspaceWriter: WasiSettingsFileWriter(
+          WasiToolFileSystem(workspace, _imports.filesystemTypes)),
+      onPersistError: (error) => _imports.cliStderr.writeViaStream(
+          data: Stream.value(utf8.encode(
+              'tina: could not save the workspace settings: $error\n'))),
     );
 
     // 2. The portable tools plugin over the WASI filesystem, with the
@@ -241,7 +251,9 @@ final class _TestedModule implements tests.TestedModule {
       await assembly.shutdown();
       // The session store's writes are buffered memory until this flush:
       // the component's export has not returned yet, so the host's event
-      // loop still drives the WASI streams.
+      // loop still drives the WASI streams — a workspace settings write
+      // still in flight lands the same way.
+      await backend.flushWorkspace();
       await persistencePlugin?.flush();
       injectedPersistenceWiring = null;
     }

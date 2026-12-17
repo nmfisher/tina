@@ -148,18 +148,19 @@ final class AnthropicProvider extends LlmProvider
       return;
     }
 
-    final request = generation.anthropic(requestBody(
+    final plain = requestBody(
       model: model,
       system: system,
       messages: messages,
       tools: tools,
-    ));
+    );
     if (output != null) {
-      request['output_config'] = {
-        ...?request['output_config'] as Map<String, dynamic>?,
+      plain['output_config'] = {
         'format': {'type': 'json_schema', 'schema': output.schema},
       };
     }
+    // Last, over the body as it goes out: the schema counts as prompt.
+    final request = generation.anthropic(plain);
     final body = encodeBody(request);
 
     HttpResponse response;

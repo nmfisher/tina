@@ -532,11 +532,19 @@ final class ConfigSettingsManagement implements SettingsManagement {
         selected = labels.length - 1;
       }
     }
+    // The number the request starts from — the same derivation the wire
+    // uses (outputLimitFor), read for the panel. A wire that must send a
+    // limit falls back to 32 000 when nothing is derivable; a wire that
+    // omits it shows no number. (A derived limit is then fitted to each
+    // request's prompt; the panel shows the starting point.)
+    final automatic = outputLimitFor(config, id, model) ??
+        (descriptor?.wire == ProviderWire.anthropic
+            ? GenerationOptions.anthropicFallbackOutputTokens
+            : null);
     return GenerationForm(
         provider: id,
         exists: draft.exists && descriptor != null,
-        automaticOutput:
-            descriptor?.models[model]?.maxOutput ?? config.maxOutputTokens,
+        automaticOutput: automatic,
         output: local?.maxOutput?.toString() ?? '',
         budget: budget,
         selected: selected,

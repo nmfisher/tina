@@ -1,8 +1,11 @@
 /// The wasm engine's [AppIo] (the app assembly's synchronous seam): a
 /// snapshot preloaded from the preopened config tree and the workspace's
-/// `.tina` directory before the synchronous assembly boots, with writes
-/// held in memory (the exit-test session writes no configuration; the
-/// deviation is recorded in the stage-5 notes).
+/// `.tina` directory before the synchronous assembly boots, with the
+/// snapshot's own writes held in memory. The settings backend beside it
+/// (preloaded_settings_backend.dart) persists the one file the guest can —
+/// the workspace's `.tina/config` — through a SettingsFileWriter, so a
+/// change made in Settings survives a host restart; everything else is as
+/// the instance leaves it.
 ///
 /// The snapshot is BOUNDED, on purpose: booting in a workspace whose
 /// `.tina` holds large files (a long-lived session store, an exported
@@ -28,22 +31,13 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:tina/src/app_io.dart';
-import 'package:tina/src/config_document.dart' show ConfigDocument;
-import 'package:tina/src/settings_catalog.dart' show mergeSettingLayers;
-import 'package:tina/src/settings_stack.dart' show GlobalDocumentSource;
-import 'package:tina/src/settings_surface.dart'
-    show CatalogSettingsBackend, ConfigSettingsSurface;
-import 'package:tina_settings/tina_settings.dart';
-import 'package:tina_tools/portable_tools.dart'
-    show CommandApprovalScope, ToolCommandApprovals;
-import 'package:toml/toml.dart' as toml;
 import 'package:wasm_components/wasm_components.dart' as cm;
 
 import 'package:tina_wasm/src/components/wasi_filesystem.dart' as fs;
 import 'package:tina_wasm/src/preload_budget.dart';
 import 'package:tina_wasm/src/wasm_file_system_port.dart';
 
-part 'preloaded_settings_backend.dart';
+export 'preloaded_settings_backend.dart';
 
 /// One preloaded [AppIo].
 final class PreloadedAppIo implements AppIo {

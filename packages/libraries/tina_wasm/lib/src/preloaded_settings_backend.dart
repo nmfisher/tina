@@ -1,4 +1,46 @@
-part of 'preloaded_app_io.dart';
+/// The preloaded settings backend: global and workspace documents from the
+/// snapshot, an in-memory session layer, and the shared merge.
+///
+/// It is the AppIo seam's [AppIo] interface that this needs, not the
+/// preloaded snapshot's implementation, which is why it is its own
+/// library: nothing here touches the component model, so a plain VM test
+/// can boot it, restart it over the same files and watch a toggle survive.
+///
+/// Persistence (the restart gap): the snapshot holds writes in memory by
+/// design, and the user's config tree is preopened read-only, so no
+/// settings write used to outlive the instance — a plugin toggled on in
+/// Settings > Plugins (the panel's default scope is the session) came back
+/// off after a host restart. The one file the guest can persist is the
+/// workspace's `.tina/config`, and boot already loads it. So:
+///
+///  - a workspace-layer write is handed to [SettingsFileWriter], which
+///    replaces the file whole (temporary file, then rename);
+///  - a plugin enable toggle made for the SESSION is mirrored into that
+///    workspace layer — both directions, and a removed override removes
+///    the mirrored entry — because the session layer is gone at exit;
+///  - a write is handed over only when the file's text would change
+///    ([_persistWorkspace]): nothing is rewritten per tick, per turn, or
+///    when a resumed session re-applies the settings it already saved.
+///
+/// Global-layer writes still land in the snapshot only: that tree cannot
+/// be written from here.
+library;
+
+import 'dart:convert';
+
+import 'package:tina/src/app_io.dart';
+import 'package:tina/src/config_document.dart' show ConfigDocument;
+import 'package:tina/src/settings_catalog.dart' show mergeSettingLayers;
+import 'package:tina/src/settings_stack.dart' show GlobalDocumentSource;
+import 'package:tina/src/settings_surface.dart'
+    show CatalogSettingsBackend, ConfigSettingsSurface;
+import 'package:tina_settings/tina_settings.dart';
+import 'package:tina_tools/portable_tools.dart'
+    show CommandApprovalScope, ToolCommandApprovals;
+import 'package:toml/toml.dart' as toml;
+
+import 'settings_file_writer.dart';
+
 
 /// The preloaded settings backend: global and workspace documents from
 /// the snapshot, an in-memory session layer, and the shared merge.
@@ -12,11 +54,73 @@ final class PreloadedSettingsBackend
     this._io, {
     required this.globalPath,
     required this.workspacePath,
-  });
+    SettingsFileWriter? workspaceWriter,
+    void Function(Object error)? onPersistError,
+  })  : _workspaceWriter = workspaceWriter,
+        _onPersistError = onPersistError {
+    // What boot found on disk: a workspace write is handed over only when
+    // its text differs from this (and from what is already queued).
+    _workspaceOnDisk = _io.readTextIfExists(workspacePath);
+  }
 
   final AppIo _io;
   final String globalPath;
   final String workspacePath;
+  final SettingsFileWriter? _workspaceWriter;
+  final void Function(Object error)? _onPersistError;
+  String? _workspaceOnDisk;
+  String? _workspaceQueued;
+  Future<void> _workspaceWrites = Future<void>.value();
+
+  /// The workspace write still in flight, if any — awaited by a clean
+  /// shutdown and by tests before the "restart".
+  Future<void> flushWorkspace() => _workspaceWrites;
+
+  /// Hand [text] for the workspace file to the writer unless it is what
+  /// boot loaded or what is already queued: change-gated, serialized
+  /// (a later write never overtakes an earlier one), and never thrown
+  /// into the caller — the snapshot is already updated; the error is
+  /// reported through [onPersistError].
+  void _persistWorkspace(String text) {
+    final writer = _workspaceWriter;
+    if (writer == null || text == _workspaceOnDisk || text == _workspaceQueued) {
+      return;
+    }
+    _workspaceQueued = text;
+    _workspaceWrites = _workspaceWrites.then((_) => writer.replace(workspacePath, text)).then((_) {
+      _workspaceOnDisk = text;
+      if (_workspaceQueued == text) _workspaceQueued = null;
+    }, onError: (Object error) {
+      if (_workspaceQueued == text) _workspaceQueued = null;
+      _onPersistError?.call(error);
+    });
+  }
+
+  /// A plugin enable toggle made for the session is written into the
+  /// workspace layer too, so it survives the restart the session layer
+  /// does not: a changed value is set there, a removed override removes
+  /// the mirrored entry (inheritance is restored on both layers).
+  void _mirrorPluginToggles(
+      Map<String, Object?> before, Map<String, Object?> after) {
+    final workspace = read(SettingScope.workspace);
+    var changed = false;
+    for (final definition in _definitions(SettingScope.session)) {
+      if (!definition.id.endsWith('/enabled') ||
+          definition.configPath.first != 'plugins') {
+        continue;
+      }
+      final id = definition.id;
+      if (jsonEncode(after[id]) == jsonEncode(before[id])) continue;
+      final value = after[id];
+      if (value == null) {
+        changed = workspace.remove(id) != null || changed;
+      } else {
+        workspace[id] = value;
+        changed = true;
+      }
+    }
+    if (changed && !_sameFile) write(SettingScope.workspace, workspace);
+  }
 
   @override
   bool get persistsConfiguration => false;
@@ -76,9 +180,11 @@ final class PreloadedSettingsBackend
   @override
   void write(SettingScope scope, Map<String, Object?> values) {
     if (scope == SettingScope.session) {
+      final before = Map<String, Object?>.of(_session);
       _session
         ..clear()
         ..addAll(values);
+      _mirrorPluginToggles(before, _session);
       return;
     }
     if (scope == SettingScope.workspace && _sameFile) {
@@ -89,7 +195,10 @@ final class PreloadedSettingsBackend
       _writeValue(output, definition, values[definition.id]);
     }
     final path = scope == SettingScope.global ? globalPath : workspacePath;
-    _io.writeText(path, toml.TomlDocument.fromMap(output).toString());
+    final text = toml.TomlDocument.fromMap(output).toString();
+    _io.writeText(path, text);
+    // The snapshot always; the file when it changed and can be written.
+    if (scope == SettingScope.workspace) _persistWorkspace(text);
   }
 
   void _writeValue(
@@ -137,10 +246,9 @@ final class PreloadedSettingsBackend
 
   // ---- ConfigSettingsSurface ------------------------------------------------
   //
-  // The preloaded backend is session-only: nothing touches the host
-  // beyond the snapshot (the stage-5 contract), so the surface members
-  // answer from memory — the permission store is empty, plugin toggles
-  // land in the session layer, and documents/drafts view the snapshot.
+  // Beyond the workspace settings file (above), nothing touches the
+  // host: the permission store is empty, global writes land in the
+  // snapshot, and documents/drafts view the snapshot.
 
   @override
   ToolCommandApprovals get permissionStore => const _NoCommandApprovals();

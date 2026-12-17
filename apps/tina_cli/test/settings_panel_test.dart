@@ -932,7 +932,8 @@ enabled = []
     final loaded =
         loadTinaConfig(path: config.path, descriptors: descriptors).config;
     expect(loaded.providers['custom']!.maxOutput, isNull);
-    expect(generationFor(loaded, 'custom', 'original').maxOutputTokens, 8192);
+    expect(generationFor(loaded, 'custom', 'original').maxOutputTokens, isNull,
+        reason: 'nothing derivable: the wire omits max_tokens');
   });
 
   test('Escape closes settings after accepted edits have saved', () async {

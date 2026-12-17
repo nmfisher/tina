@@ -2,6 +2,8 @@
 /// the legacy TOML shape; no legacy application code is imported here.
 library;
 
+import 'dart:math' as math;
+
 import 'app_io.dart';
 import 'package:tina_llm/tina_llm.dart';
 import 'package:tina_core/tina_core.dart' show validatePluginId;
@@ -80,7 +82,7 @@ final class TinaConfig {
     this.theme = const {},
     this.reasoningEffort,
     this.thinkingBudget,
-    this.maxOutputTokens = 8192,
+    this.maxOutputTokens,
     this.providerId,
     required this.model,
     this.profile = 'default',
@@ -132,7 +134,12 @@ final class TinaConfig {
   final Map<String, dynamic> theme;
   final String? reasoningEffort;
   final int? thinkingBudget;
-  final int maxOutputTokens;
+
+  /// The config's explicit top-level `max_tokens`, or null when unset. An
+  /// explicit value is a user's choice (sent as set, like a provider's
+  /// `max_output`); it is never a default standing in for the catalogue —
+  /// unset means the model's own limit, or the server's.
+  final int? maxOutputTokens;
 
   /// An explicit list replaces the default feature plugins.
   final List<String> plugins;
@@ -461,7 +468,7 @@ TinaConfigResult parseTinaConfig(
     return value as int?;
   }
 
-  final maxOutput = integer('max_tokens') ?? 8192;
+  final maxOutput = integer('max_tokens');
   if (maxOutput == 0)
     throw FormatException('default.max_tokens must be positive');
   final effort = section['reasoning_effort'];
@@ -642,6 +649,46 @@ ProviderDescriptor? descriptorByIdFor(
   }
   return null;
 }
+
+/// The output limit a request for [model] on provider [id] starts from —
+/// ONE derivation, read by the wire (configuredProvider, in
+/// configured_provider.dart) and by the Generation panel's "Automatic (N)":
+///
+///  1. the provider's explicit `max_output` — sent as set;
+///  2. else the catalogue-corrected descriptor's output limit for the
+///     model, capped at [GenerationOptions.catalogueOutputCap] and fitted
+///     by each wire to the room the prompt leaves in the model's context;
+///  3. else the config's explicit top-level `max_tokens` — a fallback, not
+///     a ceiling on provider/model settings, sent as set;
+///  4. else null — nothing derivable, and no wire guesses a number (the
+///     OpenAI-compatible and Gemini wires omit the field, the Anthropic
+///     wire sends its fallback).
+///
+/// The 8192 that used to end this chain is what a discovered model with a
+/// 1 048 560 limit got on the wire while the panel showed
+/// "Automatic (1,048,560)".
+int? outputLimitFor(TinaConfig config, String id, String model) =>
+    outputGenerationFor(config, id, model).maxOutputTokens;
+
+/// The output half of the request's generation settings: [outputLimitFor],
+/// marked to-be-fitted only when it came from the catalogue (step 2), with
+/// the model's context window.
+GenerationOptions outputGenerationFor(TinaConfig config, String id, String model) {
+  final explicit = config.providers[id]?.maxOutput;
+  if (explicit != null) {
+    return GenerationOptions(maxOutputTokens: explicit);
+  }
+  final info = descriptorByIdFor(id, config.descriptors)?.models[model];
+  final catalogue = info?.maxOutput;
+  if (catalogue == null) {
+    return GenerationOptions(maxOutputTokens: config.maxOutputTokens);
+  }
+  return GenerationOptions(
+      maxOutputTokens: math.min(catalogue, GenerationOptions.catalogueOutputCap),
+      fitOutputToContext: true,
+      contextWindow: info!.contextWindow);
+}
+
 
 String defaultConfigPath([Map<String, String> environment = const {}]) {
   final home = environment['HOME'] ?? defaultAppIo().env('HOME');

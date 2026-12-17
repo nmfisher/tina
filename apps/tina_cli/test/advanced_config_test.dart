@@ -91,7 +91,14 @@ void main() {
       (null, 32768, 8192, 32768),
       (null, 2048, 8192, 2048),
       (null, null, 12000, 12000),
-      (null, null, null, 8192),
+      // Nothing derivable: null — the OpenAI wire omits the field, the
+      // Anthropic wire sends its 32 000 fallback. No wire guesses 8192.
+      (null, null, null, null),
+      // The catalogue's number is capped: 1 048 560 (the reported model)
+      // starts at 256 000.
+      (null, 1048560, null, 256000),
+      // An explicit provider setting is not capped.
+      (400000, 1048560, null, 400000),
     ]) {
       final config = parseTinaConfig({
         'default': {

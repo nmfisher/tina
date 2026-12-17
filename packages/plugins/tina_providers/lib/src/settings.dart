@@ -29,7 +29,7 @@ final providerLimitSettings = <SettingDefinition<int>>[
 ];
 
 List<SettingDefinition<Object>> providerGenerationSettings(String provider,
-        {int defaultOutput = 8192}) =>
+        {required int defaultOutput}) =>
     [
       SettingDefinition<int>(
           id: 'tina/providers/$provider/max_output',

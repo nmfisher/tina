@@ -364,6 +364,10 @@ final class SessionAssembly {
         resolved,
         environment: providerTransport.environment,
         endpointFor: providerTransport.endpointFor,
+        // Every request resolves against the effective configuration as it
+        // stands then (workspace and session layers included, and later
+        // edits), the way the configured path does.
+        currentConfig: () => resolved,
       );
     }
     var model = options.model ??

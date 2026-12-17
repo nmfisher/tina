@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:tina_llm/tina_llm.dart';
 import 'package:tina_settings/tina_settings.dart';
 import 'package:tina_host/tina_host.dart';
 import 'package:tina_providers/tina_providers.dart';
@@ -73,8 +74,11 @@ void refreshProviderDefinitions(SettingCatalog catalog, TinaConfig config) {
     final descriptor = config.descriptors.where((d) => d.id == id).firstOrNull;
     if (descriptor == null) continue;
     for (final definition in providerGenerationSettings(id,
-        defaultOutput: descriptor.models[config.model]?.maxOutput ??
-            config.maxOutputTokens)) {
+        // The same derivation the wire and the Generation panel use; the
+        // number a wire that must send a limit sends when nothing is
+        // derivable.
+        defaultOutput: outputLimitFor(config, id, config.model) ??
+            GenerationOptions.anthropicFallbackOutputTokens)) {
       catalog.replace(definition);
     }
   }
