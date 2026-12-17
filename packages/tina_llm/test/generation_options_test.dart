@@ -15,7 +15,7 @@ void main() {
       'the fallback on the Anthropic wire', () {
     const generation = GenerationOptions();
     expect(generation.openAi({...prompt}).containsKey('max_tokens'), isFalse);
-    expect(generation.gemini({...prompt, 'generationConfig': <String, dynamic>{}})!
+    expect(generation.gemini({...prompt, 'generationConfig': <String, dynamic>{}})
         ['generationConfig'],
         isNot(contains('maxOutputTokens')));
     expect(generation.anthropic(prompt)['max_tokens'], 32000);
@@ -26,7 +26,7 @@ void main() {
         maxOutputTokens: 12345, contextWindow: 2000);
     expect(generation.openAi(prompt)['max_tokens'], 12345);
     expect(generation.anthropic(prompt)['max_tokens'], 12345);
-    final gemini = generation.gemini({...prompt, 'generationConfig': <String, dynamic>{}})!;
+    final gemini = generation.gemini({...prompt, 'generationConfig': <String, dynamic>{}});
     expect((gemini['generationConfig'] as Map)['maxOutputTokens'], 12345);
   });
 
