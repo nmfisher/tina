@@ -130,10 +130,22 @@ final class CompactionPlugin extends AgentPlugin {
   @override
   final String id;
 
-  /// Run after most plugins, so a turn's outcome is settled before the
-  /// size check reads the derived view.
+  /// Before the working-context projection (`tina/context`, order 800)
+  /// and after everything else that shapes a request's size.
+  ///
+  /// The projection matters: when it serves a boundary splice — it owns
+  /// the view the request is built from — the request must be rebuilt
+  /// from its refreshed view, which only its own `beforeModelCall` does;
+  /// running after it, this plugin's post-compaction refresh would hand
+  /// the request the raw core derive instead (the native composition
+  /// never met this: compaction is paused while agent-managed context is
+  /// active; the wasm composition mounts the context plugin without the
+  /// mirror and compacts through it). The context budget's estimate is
+  /// then computed on the compacted request — the right order for it
+  /// too. A projection that serves boundary compactions must run after
+  /// this plugin.
   @override
-  int get order => 900;
+  int get order => 700;
 
   final CompactionConfig config;
   final Terminal? terminal;
@@ -167,6 +179,13 @@ final class CompactionPlugin extends AgentPlugin {
               if (!(canCompact?.call() ?? true)) {
                 terminal?.writeln('Compaction is paused while agent-managed '
                     'context is active. Edit the context file instead.');
+                return;
+              }
+              if (_projectionServed) {
+                terminal?.writeln('Compaction stands down: the working '
+                    'context already served one compaction this session and '
+                    'cannot take another. Start a new session and carry the '
+                    'task over when the context fills.');
                 return;
               }
               final loop = _loop;
@@ -232,6 +251,18 @@ final class CompactionPlugin extends AgentPlugin {
   /// of waiting for the old, larger level.
   double _nextTrigger = 0;
 
+  /// A [MessageProjection] served a compaction this session: the view
+  /// the request is built from is projection-owned (the wasm
+  /// composition mounts `tina/context` on every session), and by the
+  /// projection contract it serves ONE splice — its view has diverged
+  /// from the core derive ever after, so a later splice is refused and
+  /// the between-turns trigger would address positions it no longer
+  /// holds. Both triggers stand down for the rest of the session; a
+  /// request that still cannot fit is the policy's to refuse, loudly.
+  /// (Natively this never arises: compaction is paused while
+  /// agent-managed context is active.)
+  bool _projectionServed = false;
+
   /// The threshold the current [_nextTrigger] was derived from —
   /// change detection for the live window/override reads.
   double? _triggerBase;
@@ -285,6 +316,7 @@ final class CompactionPlugin extends AgentPlugin {
     if (!(readOverflowEnabled?.call() ?? true)) return;
     if (_baseThreshold() <= 0) return;
     if (!(canCompact?.call() ?? true)) return;
+    if (_projectionServed) return; // a projection-owned view: served once
     final window = readContextWindow?.call();
     if (window == null || window <= 0) return;
     final estimate = estimateInputTokens(c.promptSections.join('\n\n'), [
@@ -295,14 +327,21 @@ final class CompactionPlugin extends AgentPlugin {
     final view = loop.derive();
     final split = _splitAtTokenBoundary(view.messages, _keepTokens());
     if (split == null) return; // nothing to summarize: the policy refuses
+    var served = false;
     final cancel = _summaryCancel = CancelToken();
     unawaited(c.whenCancelled.then((_) => cancel.cancel('turn cancelled')));
     try {
-      await _compact(loop, view.messages, split, cancel);
+      served = await _compact(loop, view.messages, split, cancel);
     } finally {
       if (identical(_summaryCancel, cancel)) _summaryCancel = null;
     }
     if (c.cancelled || cancel.cancelled || _loop != loop) return;
+    // A projection served the splice: it owns the view the request is
+    // built from, and its own `beforeModelCall` — after this one, by
+    // the order contract — rebuilds the request from it. The core
+    // derive is not that view; overwriting with it would send the
+    // uncompacted history.
+    if (served) return;
     // The request is built from the context's copy: give it the view as
     // the derive now splices it, summary in place of the old half.
     c.messages = List.of(loop.derive().messages);
@@ -321,6 +360,7 @@ final class CompactionPlugin extends AgentPlugin {
       _lastRequest = (loop.provider, outcome.modelRequests.last);
     }
     if (!(canCompact?.call() ?? true)) return;
+    if (_projectionServed) return; // a projection-owned view: served once
     // Resolve the trigger LIVE: the window follows a `/model` switch and
     // the override follows a settings write, both without a restart.
     final base = _baseThreshold();
@@ -435,13 +475,22 @@ final class CompactionPlugin extends AgentPlugin {
     return snapped == null ? _Split(split.from, to) : _Split(split.from, snapped - 1);
   }
 
-  Future<void> _compact(AgentLoop loop, List<Message> messages, _Split split,
+  /// One compaction: the summary request for the (budget-fitted) range,
+  /// then the splice. Returns whether a [MessageProjection] served it —
+  /// false when the loop appended the [CompactedEntry], or when nothing
+  /// was summarized (cancelled, failed, or the loop changed under it).
+  /// A projection serving it is remembered: both triggers stand down
+  /// from then on (see [_projectionServed]).
+  Future<bool> _compact(AgentLoop loop, List<Message> messages, _Split split,
       CancelToken cancel) async {
     split = _fitSummaryBudget(messages, split);
     final history = messages.sublist(split.from, split.to + 1);
     final summary = await _summarize(loop, history, cancel, closeWithPrompt: true);
-    if (_loop != loop || cancel.cancelled || summary == null) return;
-    loop.compact(split.from, split.to, '$compactionSummaryMarker$summary');
+    if (_loop != loop || cancel.cancelled || summary == null) return false;
+    final served =
+        loop.compact(split.from, split.to, '$compactionSummaryMarker$summary');
+    if (served) _projectionServed = true;
+    return served;
   }
 
   /// The derived-view indexes that start a turn: a real (non-synthetic)

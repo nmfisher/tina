@@ -58,6 +58,39 @@ Future<({AgentLoop loop, ScriptedProvider provider, CompactionPlugin plugin})>
 int chars(List<Message> messages) => messages
     .fold(0, (n, m) => n + m.content.whereType<TextBlock>().fold(0, (k, b) => k + b.text.length));
 
+/// Stands in for the working-context projection (`tina/context`): owns
+/// the view the request is built from, serves every splice itself, and
+/// rebuilds the request from its view in its own `beforeModelCall`. The
+/// splice's positions address the core derive, which only grows by
+/// appending, so the view is the derive with the range replaced.
+final class _Projection extends AgentPlugin implements MessageProjection {
+  @override
+  String get id => 'test/projection';
+  @override
+  int get order => 800;
+  AgentLoop? _loop;
+  final splices = <MessageSplice>[];
+  @override
+  void mountOn(AgentLoop loop) => _loop = loop;
+  @override
+  void beforeModelCall(TurnContext c) {
+    final derive = _loop!.derive().messages;
+    final splice = splices.lastOrNull;
+    if (splice == null) return;
+    c.messages = [
+      ...derive.sublist(0, splice.from),
+      Message(role: Role.user, content: [TextBlock(splice.summary)], isSynthetic: true),
+      ...derive.sublist(splice.to + 1),
+    ];
+  }
+
+  @override
+  bool applyCompaction(MessageSplice splice) {
+    splices.add(splice);
+    return true;
+  }
+}
+
 void main() {
   test('a request that would not fit the window is compacted at the '
       'boundary and goes out compacted; the turn completes', () async {
@@ -145,6 +178,55 @@ void main() {
     expect(summaryHistoryBudget(null), isNull);
     expect(summaryHistoryBudget(0), isNull);
     expect(summaryHistoryBudget(60000), 48000);
+  });
+
+  test(
+      'a projection that serves the splice keeps the request on its own '
+      'view: compaction runs before it and never overwrites with the '
+      'core derive', () async {
+    // The wasm composition's shape: tina/context (order 800) owns the
+    // request's view and serves every splice itself; compaction must
+    // run before it, so its post-splice view is what the request is
+    // built from — the core derive still holds the uncompacted history.
+    final projection = _Projection();
+    final provider = ScriptedProvider([
+      scriptedReply('SUMMARY: the earlier work'),
+      scriptedReply('done'),
+      scriptedReply('done again'),
+    ]);
+    final plugin = CompactionPlugin(readContextWindow: () => window);
+    expect(plugin.order, lessThan(projection.order),
+        reason: 'the order contract: a projection that serves boundary '
+            'compactions runs after the compaction plugin');
+    final loop = AgentLoop(provider: provider, plugins: [plugin, projection],
+        seedLog: await fatHistory());
+    loop.mountPlugin(plugin);
+    loop.mountPlugin(projection);
+    await loop.runTurn(const Input('continue', id: 'now'));
+
+    expect(provider.callCount, 2, reason: 'the summary request, then the real one');
+    expect(projection.splices, hasLength(1), reason: 'the projection served it');
+    expect(loop.log.whereType<CompactedEntry>(), isEmpty,
+        reason: 'the loop appended nothing: the projection recorded it');
+    final sent = provider.requests.last.messages;
+    expect(chars(sent), lessThan(130000),
+        reason: 'built from the projection — its compacted view, not the '
+            'raw derive (${chars(sent)} chars)');
+    expect(sent.expand((m) => m.content.whereType<TextBlock>().map((b) => b.text)).join(),
+        contains('SUMMARY: the earlier work'));
+    expect(sent.expand((m) => m.content.whereType<TextBlock>().map((b) => b.text)).join(),
+        contains('question 6'));
+    expect(loop.log.whereType<TurnEndedEntry>().last.reason, TurnStopReason.complete);
+
+    // From here the plugin stands down for the session: a projection
+    // that served one splice refuses the next (its view has diverged),
+    // and the between-turns trigger would address positions it no
+    // longer holds — so neither trigger asks for a summary again; the
+    // policy is what refuses a request that cannot fit.
+    await loop.runTurn(const Input('more', id: 'again'));
+    expect(provider.callCount, 3, reason: 'the real request only');
+    expect(projection.splices, hasLength(1));
+    expect(loop.hookFailures, isEmpty);
   });
 
   test('the setting: on by default, toggle kind, next request', () {

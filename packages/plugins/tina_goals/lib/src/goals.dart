@@ -232,6 +232,21 @@ String goalSection(SessionGoal? goal) {
   return buffer.toString();
 }
 
+/// What a stalled turn gets instead of the generic continuation: a
+/// complete turn with no reply and no tool result did nothing the judge
+/// could see, so the next input says so and asks for action — once.
+const emptyTurnContinuation =
+    'You produced no output and ran no tool on the last turn. Act now: '
+    'take the next step toward the goal and run it, or state exactly what '
+    'blocks you.';
+
+/// A complete turn that did nothing: no reply text and no tool result.
+bool isEmptyTurn(Outcome outcome) =>
+    outcome.stopReason == StopReason.complete &&
+    outcome.detail.trim().isEmpty &&
+    !outcome.messages
+        .any((m) => m.content.any((b) => b is ToolResultBlock));
+
 /// How a headless goal run ([GoalsPlugin.runToGoal]) ended — one value per
 /// thing a caller must tell apart. The operation carries it on the result
 /// as a `SessionResult.reason` key and the CLI gives each its exit code,
@@ -385,6 +400,14 @@ final class GoalsPlugin extends AgentPlugin {
   /// session stopping the run) is the run's cancellation, any other early
   /// end is the turn's failure, and the judge is only consulted after a
   /// complete turn.
+  ///
+  /// A stalled turn — complete, but with no reply and no tool result —
+  /// is not judged on its first occurrence: the run sends one explicit
+  /// "act now" continuation instead ([emptyTurnContinuation]), bounded so
+  /// the next consecutive stall is judged like any other turn and the
+  /// verdict decides. The provider layer already retries and fails a
+  /// truly empty completion loudly (#127); this is the goal loop's
+  /// backstop for a turn that simply did nothing.
   Future<GoalRunResult> runToGoal(
       {required String text,
       required Future<Outcome> Function(String) send,
@@ -408,6 +431,8 @@ final class GoalsPlugin extends AgentPlugin {
     _judgeCancel?.cancel('goal replaced');
     try {
       _writer!(GoalChangedEntry(text: text.trim()));
+      var next = text;
+      var stalls = 0;
       for (var turn = 0;
           !_closed &&
               !cancel.cancelled &&
@@ -417,9 +442,7 @@ final class GoalsPlugin extends AgentPlugin {
         // says so; a judgment left over from an earlier turn or run must
         // not be read as this turn's.
         _pendingJudgment = null;
-        final outcome = await send(turn == 0
-            ? text
-            : 'Continue working toward the current goal. Last assessment: ${goal?.evidence ?? "not yet achieved"}');
+        final outcome = await send(next);
         if (cancel.cancelled) return cancelled();
         turns++;
         onTurn?.call(outcome);
@@ -438,17 +461,27 @@ final class GoalsPlugin extends AgentPlugin {
         // was cleared or replaced under the run.
         final judgment = await (_pendingJudgment ??
             Future<_Judgment>.value(_Judgment.superseded));
-        if (judgment == _Judgment.failed) {
-          return GoalRunResult(GoalRunOutcome.judgeFailed,
-              turns: turns,
-              detail: 'The goal judge failed or gave no verdict, so nothing '
-                  'was judged. Retry once the provider is available.');
-        }
         if (judgment == _Judgment.superseded ||
             _closed ||
             cancel.cancelled ||
             goal?.text != text.trim()) {
           return cancelled();
+        }
+        stalls = isEmptyTurn(outcome) ? stalls + 1 : 0;
+        next = 'Continue working toward the current goal. Last assessment: '
+            '${goal?.evidence ?? "not yet achieved"}';
+        if (stalls == 1) {
+          // The first of two consecutive empty turns: the verdict is
+          // left unread — an empty turn gave the judge nothing — and
+          // the next input asks for action instead.
+          next = emptyTurnContinuation;
+          continue;
+        }
+        if (judgment == _Judgment.failed) {
+          return GoalRunResult(GoalRunOutcome.judgeFailed,
+              turns: turns,
+              detail: 'The goal judge failed or gave no verdict, so nothing '
+                  'was judged. Retry once the provider is available.');
         }
         final verdict = goal?.verdict, evidence = goal?.evidence ?? '';
         if (verdict == GoalVerdict.achieved) {

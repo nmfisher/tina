@@ -23,6 +23,8 @@ dependencies:
     path: ../../../packages/plugins/tina_grok_guard
   tina_chat:
     path: ../../../packages/plugins/tina_chat
+  tina_compaction:
+    path: ../../../packages/plugins/tina_compaction
   tina_console:
     path: ../../tina_console
   tina_core:

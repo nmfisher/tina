@@ -784,6 +784,13 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
+  tina_turn_policy:
+    dependency: "direct main"
+    description:
+      path: "../../packages/plugins/tina_turn_policy"
+      relative: true
+    source: path
+    version: "0.1.0"
   tina_web_search:
     dependency: "direct main"
     description:

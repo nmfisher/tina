@@ -500,7 +500,7 @@ packages:
       path: "../../../apps/tina_cli"
       relative: true
     source: path
-    version: "0.10.26"
+    version: "0.10.38"
   tina_activity:
     dependency: "direct main"
     description:
@@ -572,7 +572,7 @@ packages:
     source: path
     version: "0.1.0"
   tina_compaction:
-    dependency: transitive
+    dependency: "direct main"
     description:
       path: "../../plugins/tina_compaction"
       relative: true
@@ -820,6 +820,13 @@ packages:
     dependency: "direct main"
     description:
       path: "../../tina_tui"
+      relative: true
+    source: path
+    version: "0.1.0"
+  tina_turn_policy:
+    dependency: transitive
+    description:
+      path: "../../plugins/tina_turn_policy"
       relative: true
     source: path
     version: "0.1.0"

@@ -248,6 +248,10 @@ final class _TuiRun implements wasi_cli.Run {
           'tina/tasks',
           'tina/context',
           'tina/context-tui',
+          // Compaction, as the native default set mounts it: the
+          // pre-ceiling behavior (#131) over the same provider and
+          // settings.
+          'tina/auto-compact',
           if (store != null) 'tina/persistence',
           // The remote-prompt extension stays opt-in; the plugin admin
           // mounts on every wasm session (owner ruling, v0.10.12).

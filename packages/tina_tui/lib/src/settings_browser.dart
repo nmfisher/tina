@@ -68,6 +68,7 @@ final class _SettingsBrowser {
         'tina/mcp' => 'MCP servers',
         'tina/mode' || 'tina/tools' || 'tina/approvals' => 'Permissions',
         'tina/step-limit' ||
+        'tina/turn-policy' ||
         'tina/subagents' ||
         'tina/goals' ||
         'tina/context' ||

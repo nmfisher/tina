@@ -30,7 +30,7 @@ code is decided in one place: `cli.dart:435-438` maps the request state —
 
 | # | Complaint | Owner on main | Fix shape | Size | Risk | Interacts with |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | Empty turns | `goals.dart:353-366` | detect a `complete` turn with no reply and no tool result; send one bounded "act now" continuation before judging | S | low | 5, 12 |
+| 1 | **done** Empty turns | `goals.dart:353-366` | detect a `complete` turn with no reply and no tool result; send one bounded "act now" continuation before judging | S | low | 5, 12 |
 | 2 | **done** No steering while running | `cli.dart:400-428` (nothing reads stdin after submit); mechanism exists: `host.dart:462` `offerInput`, `loop.dart:375-377`, consumed at `908-948` | read stdin lines after the prompt and `offerInput` them; `--steer-file` polled between steps | M | med | 3, 12 |
 | 3 | **done** Invisible in headless | `operations.dart:26-33` (only each turn's reply is written); `session_observation.dart` has the stream | append-only event file + `tina status <session>` | M | low | 2, 4; parity review (append-only, capped) |
 | 4 | **done** Stop observable only by polling | `cli.dart:435-446` (return code only) | `<store>.status` file at exit + `--on-exit <cmd>` | S | low | 3, 5 |
@@ -41,7 +41,7 @@ code is decided in one place: `cli.dart:435-438` maps the request state —
 | 9 | 680 zombies | image (PID 1 is a plain `sleep`); `sandbox_layout.dart:260-261` (`--unshare-pid --die-with-parent`); `process_launcher.dart:28-41` (`setsid`) | real init in the image; optional subreaper in tina | S (image) / M (subreaper) | low / med | 10 — without bwrap nothing is in a pid namespace |
 | 10 | bwrap warning spam | `os_sandbox_runner.dart:856-872` `_warnOnce` is **never called**; `describeEnvironment` (`814-824`) feeds the prompt section (`tools_plugin.dart:264,631`) | install bwrap in the image; wire `_warnOnce`; shorten the prompt sentence | S | low | 9 |
 | 11 | Job handles lost on resume | `process_jobs.dart:11-38` (in-memory `_jobs`); `process_launcher.dart` (`setsid`: children survive a SIGKILL of tina) | persist a job manifest (PluginStateEntry) + append-only per-job output; resume lists and re-attaches | M–L | med | parity review F4/F8 (append-only, byte cap) |
-| 12 | Mid-turn nudge | hook points: `TurnContext.promptSections`/`requestStop` (`loop.dart` `beforeModelCall`), `host.dart:521-534` (notices steer mid-turn), `tina_step_limit` (stops, off by default) | a time/tool-budget nudge plugin: inject a prompt section or a steering notice, then stop after a grace | M | med | 1, 2 |
+| 12 | **done** Mid-turn nudge | hook points: `TurnContext.promptSections`/`requestStop` (`loop.dart` `beforeModelCall`), `host.dart:521-534` (notices steer mid-turn), `tina_step_limit` (stops, off by default) | a time/tool-budget nudge plugin: inject a prompt section or a steering notice, then stop after a grace | M | med | 1, 2 |
 
 ## The items
 
@@ -422,6 +422,48 @@ recovery, resume), providers 95/95 (empty-completion, web-search), llm
 108/108, mode 68/68, engine 120/120; the full `tina_cli` suite and what
 CI must confirm live are in tin-hobs.
 
+## Items 1 + 12 — done (`asb/turn-policy`, tin-tp0l)
+
+One mechanism as the order above framed it — a bounded self-message at a
+model-call boundary — with two triggers, on main `29d9c96d` (#131):
+
+- `723f65f1` **item 12**: `packages/plugins/tina_turn_policy` —
+  `TurnPolicyPlugin` (order -400, default on, Settings → Limits). The
+  budget is model CALLS in the turn (`model_calls_per_turn`, 60; 0 off),
+  not wall time — the same on every machine and model, and a healthy turn
+  in one long build is never a runaway. The notice is the engine's own
+  boundary seam, `c.requestTail` (the context budget's), carried in one
+  request after the tool results and counted like any user input — never
+  `offerInput`, which would end the turn and reset the budget. Once per
+  turn; `second_nudge` adds a final one at twice the budget; at three
+  times the budget the turn ends as a FAILURE through a new engine seam,
+  `requestStop(failure: true)` → `StopReason.error` with the diagnostic
+  (calls, time, what the notices said, what to do), attributed
+  `tina/turn-policy` / `turn_policy` and marked `failure: true` on the
+  `turn_ended` entry — the status file's `last_error`, the `error`
+  event, `goal/turn-failed`. `aggressive` (off): failure at the budget.
+  Steering preempts: a stop or a queued steer at the same boundary means
+  the request under construction is never sent — no call counted, no
+  notice spent; the steered turn starts at zero. Tests
+  `turn_policy_test` (12), `apps/tina_cli/test/turn_policy_test.dart` (4,
+  the real assembly), engine `policy_hooks_test` (+1).
+- `723f65f1` **item 1**: `runToGoal` — a complete turn with no reply and
+  no tool result is a stall; the first of two consecutive stalls sends
+  `emptyTurnContinuation` ("You produced no output and ran no tool… Act
+  now, or state exactly what blocks you.") as the next input, the judge's
+  verdict for the empty turn left unread; the second is judged and the
+  verdict decides. #127 already fails a truly empty provider completion
+  loudly; this is the loop's backstop. Tests `operations_test` (+2).
+- `8512a5fd` (the `tin-ctxf` follow-up, same branch): the wasm engine
+  mounts `tina/auto-compact`; what it exposed — compaction must run
+  before the context projection and leave a projection-served view alone;
+  a projection-owned view takes one splice per session, then the plugin
+  stands down — is in tin-tp0l.
+
+Still open from this list: 7, 8, 9 (image-side), 11. Not inherited by
+subagents (their own plugin set); not mounted in wasm (the plugin is
+pure Dart — a registry definition away).
+
 ## What worked well and must not break
 
 - **Resume**: 14 terminations, the store never corrupted. That is the
@@ -442,7 +484,13 @@ CI must confirm live are in tin-hobs.
   file (3) must be a *view* of that order, never a second writer.
 - **Uncapped turn length**: the step limit is off by default; 12's nudge
   must not become a cap by accident (the stop after grace is the only hard
-  edge, and it is opt-in).
+  edge, and it is opt-in). *Amended by tin-tp0l (brief-approved): the turn
+  policy's ceiling — three times its budget, 180 calls by default — IS a
+  cap, deliberately and on by default ("never an infinite loop"); it is
+  loud, attributed and resumable, and `model_calls_per_turn = 0` removes
+  it. The step limit stays the per-round opt-in. The decision is recorded
+  in tin-tp0l with the one-line change that would make the ceiling
+  follow `second_nudge` instead.*
 - **`--yolo` never blocking**: `cli.dart:89,450-455` → `AssemblyOptions.
   yolo`; headless uses the stream approval channel (`cli.dart:383`), so
   every approval in a headless run is auto-granted under yolo and would

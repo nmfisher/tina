@@ -540,7 +540,12 @@ final class AgentLoop {
   /// moment where the derived view is settled enough to compact.
   bool _atModelCallBoundary = false;
 
-  void compact(int from, int to, String summary) {
+  /// Returns whether a [MessageProjection] served the splice: true when
+  /// one did (its own view changed, nothing appended by the loop), false
+  /// when the [CompactedEntry] was. A caller that rebuilds a request
+  /// from [derive] after a compaction must not do so when a projection
+  /// served it — the core derive does not carry the projection's view.
+  bool compact(int from, int to, String summary) {
     if (_inTurn && !_atModelCallBoundary) {
       throw StateError(
           'compact between turns or at a model-call boundary, not mid-turn');
@@ -554,11 +559,12 @@ final class AgentLoop {
       if (plugin case MessageProjection projection
           when projection
               .applyCompaction((from: from, to: to, summary: summary))) {
-        return;
+        return true;
       }
     }
     _append(CompactedEntry(
         replacedFrom: from, replacedTo: to, summary: summary, at: _now()));
+    return false;
   }
 
   /// Record one piece of plugin orchestration state in the log — the
@@ -693,8 +699,8 @@ final class AgentLoop {
       }
       if (!observational && copy.stopRequest != null) {
         final stop = copy.stopRequest!;
-        _stopRequest ??=
-            StopRequest(pluginId: p.id, code: stop.code, detail: stop.detail);
+        _stopRequest ??= StopRequest(
+            pluginId: p.id, code: stop.code, detail: stop.detail, failure: stop.failure);
       }
       if (!observational && _cancel.cancelled) {
         // The hook was abandoned mid-await, not completed: its writes are
@@ -846,7 +852,15 @@ final class AgentLoop {
     Future<Outcome> finish(StopReason reason, String detail,
         {MessageAppendedEntry? finalReply}) async {
       final stop = _stopRequest;
-      if (stop != null && reason == StopReason.cancelled) detail = stop.detail;
+      if (stop != null && reason == StopReason.cancelled) {
+        detail = stop.detail;
+        // A stop its plugin marked as the turn's failure — a policy's
+        // ceiling — is recorded as an error, not a cancellation: the
+        // status view, the event stream and the goal loop all read a
+        // failed turn from the reason, and a cancelled one as the
+        // operator's doing.
+        if (stop.failure) reason = StopReason.error;
+      }
       // A turn that did not complete records WHY in the log itself — the
       // loud-failure diagnostic a provider error carries, a cancellation's
       // reason — so a resume, a status view or an event consumer reads it
