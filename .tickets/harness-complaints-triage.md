@@ -31,9 +31,9 @@ code is decided in one place: `cli.dart:435-438` maps the request state —
 | # | Complaint | Owner on main | Fix shape | Size | Risk | Interacts with |
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | Empty turns | `goals.dart:353-366` | detect a `complete` turn with no reply and no tool result; send one bounded "act now" continuation before judging | S | low | 5, 12 |
-| 2 | No steering while running | `cli.dart:400-428` (nothing reads stdin after submit); mechanism exists: `host.dart:462` `offerInput`, `loop.dart:375-377`, consumed at `908-948` | read stdin lines after the prompt and `offerInput` them; `--steer-file` polled between steps | M | med | 3, 12 |
-| 3 | Invisible in headless | `operations.dart:26-33` (only each turn's reply is written); `session_observation.dart` has the stream | append-only event file + `tina status <session>` | M | low | 2, 4; parity review (append-only, capped) |
-| 4 | Stop observable only by polling | `cli.dart:435-446` (return code only) | `<store>.status` file at exit + `--on-exit <cmd>` | S | low | 3, 5 |
+| 2 | **done** No steering while running | `cli.dart:400-428` (nothing reads stdin after submit); mechanism exists: `host.dart:462` `offerInput`, `loop.dart:375-377`, consumed at `908-948` | read stdin lines after the prompt and `offerInput` them; `--steer-file` polled between steps | M | med | 3, 12 |
+| 3 | **done** Invisible in headless | `operations.dart:26-33` (only each turn's reply is written); `session_observation.dart` has the stream | append-only event file + `tina status <session>` | M | low | 2, 4; parity review (append-only, capped) |
+| 4 | **done** Stop observable only by polling | `cli.dart:435-446` (return code only) | `<store>.status` file at exit + `--on-exit <cmd>` | S | low | 3, 5 |
 | 5 | Exit code 1 ambiguous | `operations.dart:39-50` → `cli.dart:438` | distinct `StopReason`+detail per outcome → distinct sysexit codes; verdict text only for genuine verdicts | S | low | 1, 4 |
 | 6 | 500-char goal limit silent | `goals/cli.dart:15-19`, `cli.dart:79-82` and `265-267` | one-line reason without the full help dump; `--goal @file` (stdin form exists: `--goal -`) | S | low | — |
 | 7 | Pipeline exit-code warning | not in tina's code; `bash_tool.dart:38-47` runs `/bin/sh -c` | `pipefail` in the tool shell (bash, or a `set -o pipefail` prologue where the shell has it) | S–M | med | approval parsing (`read_only_commands.dart:123,469`, `command_approval_store.dart:26`) |
@@ -371,6 +371,56 @@ needs the approval-parsing care), 9's subreaper (M, only if the image
 cannot get a real init — it can, so likely never).
 
 **Image-side, no code, today:** bwrap (10) and a real init (9).
+
+## Workstream 2 + 3 + 4 — done (`asb/headless-observability`, tin-hobs)
+
+One design, as the brief set it: **the session log is the only writer;
+every other artifact — the `--pipes` event stream, the status file — is a
+view of it.** Commits, each standing alone, on main `5211b90c`:
+
+- `e52c7ab6` log: three facts the log dropped at its edge — the model per
+  turn (`session_log.dart:297`, written `loop.dart:821`), why a turn that
+  did not complete ended (`session_log.dart:529`, written `loop.dart:857`),
+  a tool result's elapsed ms (`message.dart:113`, written `loop.dart:1322`).
+- `1ef79228` item 3: `session_events.dart` — `SessionEventProjector`
+  (`:84`) turns each entry into bounded events on its seq (turn_started,
+  input, reply, tool_call with an argument digest, tool_result with name,
+  outcome, elapsed, exit code, model_response, turn_ended, error,
+  recovery, goal, mode, compaction/cut, state); `pipes.dart` `events` op
+  (`:621`, `:711`) pages it and streams it live filtered by `kinds`, with
+  `nextAfterSeq` as the resume cursor; live `event`s beside `entry`s
+  (`:301`), only after the op. Tests `session_events_test.dart` (5),
+  `pipes_events_test.dart` (1, real process).
+- `276ba1a0` loop: `input_rewritten` names only the plugin that rewrote
+  (found on the way — every later plugin was logged as an author).
+- `d0313f95` item 2: `steering_plugin.dart` — `<store>.steer`, read once
+  at each boundary and consumed: `onInput` (`:139`, a turn's start: a
+  rewrite), `beforeToolCall`/`beforeModelCall` (`:158-161`, `_atBoundary`
+  `:163`): `steer:` → `loop.offerInput` (`:179`), `stop:` →
+  `requestStop('steering', detail)` (`:144`, `:168`). The loop's seams it
+  rides: the yield at `loop.dart:940/967/1106/1157`, remaining calls
+  refused at `:1178/:1240`, a cancelled phase broken at `:690` (a stop at
+  a guard prevents the approval ask), the queue drained at `:770` (the
+  steered turn runs inside the same send, so a goal loop carries on).
+  Registered `plugin_catalog.dart`, default in `assembly_config.dart`;
+  README "Headless runs". Tests `steering_plugin_test.dart` (12).
+- `881df34c` item 4: `run_status_view.dart` — `liveRunStatus` (`:118`)
+  derives phase / model / spend / last tool / last error / steer pending
+  from the log plus the live question; `RunStatusFile` (`:246`) is
+  change-gated, atomic, and serializes every write through one queue so
+  the exit record (`finish`, `:295`) is the file's last content; wired in
+  `cli.dart` (`:456-490`: on every notification, a directory watch for the
+  steer file, closed before the exit record). The file's contract, stated
+  in `run_status.dart`: it exists from the run's start; a record without
+  `exit_code` is the live view, the record with it is the end. Tests
+  `run_status_view_test.dart` (10), `headless_status_test.dart` (1, real
+  process).
+
+Anchors re-verified on the branch: persistence 91/91 (lease, prefix
+recovery, resume), providers 95/95 (empty-completion, web-search), llm
+78/78, goals 27/27 (goal before first send), step_limit 12/12, host
+108/108, mode 68/68, engine 120/120; the full `tina_cli` suite and what
+CI must confirm live are in tin-hobs.
 
 ## What worked well and must not break
 

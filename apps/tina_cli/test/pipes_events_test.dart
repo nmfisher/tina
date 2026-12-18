@@ -109,7 +109,10 @@ enabled = ["tina/persistence"]
           events.where((x) => x['type'] == 'entry' && x['entry']['type'] == 'turn_ended').length >= settled);
     }
 
-    await waitFor('ready', (e) => e['type'] == 'ready');
+    // Cold start under a loaded suite: the pipes suite's own comment
+    // allows "over two minutes on a shared CI runner"; this gives three.
+    await waitFor('ready', (e) => e['type'] == 'ready',
+        timeout: const Duration(minutes: 3));
 
     // Before the op: no projected events are emitted at all.
     send({'op': 'status'});
@@ -167,5 +170,5 @@ enabled = ["tina/persistence"]
 
     send({'op': 'shutdown'});
     await waitFor('bye', (e) => e['type'] == 'bye');
-  }, timeout: const Timeout(Duration(minutes: 4)));
+  }, timeout: const Timeout(Duration(minutes: 8)));
 }

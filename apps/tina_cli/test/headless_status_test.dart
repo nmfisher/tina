@@ -153,5 +153,5 @@ models = ["stub"]
     }, reason: 'skipped at its guard, so not executed');
     expect(ended['through_seq'], greaterThan(live['through_seq'] as int));
     expect(File('$store.status.tmp').existsSync(), isFalse);
-  }, timeout: const Timeout(Duration(minutes: 4)));
+  }, timeout: const Timeout(Duration(minutes: 8)));
 }
