@@ -164,9 +164,14 @@ final class TurnContext {
   ///
   /// Interrupts pending work like cancellation, with structured attribution.
   /// The engine assigns the invoking plugin ID when accepting the request.
-  void requestStop(String code, {String detail = ''}) {
+  ///
+  /// [failure] marks the stop as the turn's failure (a policy's ceiling)
+  /// rather than its cancellation: the turn ends on `StopReason.error`
+  /// with [detail] as its recorded diagnostic. Same mechanics otherwise —
+  /// the tool in flight finishes, nothing else is sent.
+  void requestStop(String code, {String detail = '', bool failure = false}) {
     if (stopRequest != null || _cancel.cancelled) return;
-    _stopRequest = StopRequest(pluginId: '', code: code, detail: detail);
+    _stopRequest = StopRequest(pluginId: '', code: code, detail: detail, failure: failure);
     _cancel.cancel('plugin stop: ${stopRequest!}');
   }
 

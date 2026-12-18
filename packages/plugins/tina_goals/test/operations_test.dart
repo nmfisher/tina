@@ -371,4 +371,53 @@ void main() {
     expect(done.result!.reason, isNull);
     expect(provider.calls, hasLength(3), reason: 'no judge was called');
   });
+
+  test('an empty turn gets one explicit "act now" continuation before any '
+      'verdict is read; the turn after it is judged', () async {
+    final request = run('empty-once');
+    await _until(() => provider.calls.length == 1);
+    provider.answer(''); // turn 1: no reply, no tool
+    await _until(() => provider.calls.length == 2);
+    // A verdict that would end the run as not-achieved — unread for an
+    // empty turn, which gave the judge nothing to see.
+    provider.answer('VERDICT: unclear — the turn shows no work');
+    await _until(() => provider.calls.length == 3);
+    provider.answer('ran the tests; they pass');
+    await _until(() => provider.calls.length == 4);
+    provider.answer('VERDICT: yes — the tests pass');
+    final done = await request.completed.timeout(const Duration(seconds: 3));
+    expect(done.state, SessionRequestState.completed);
+    expect(goals.goal!.verdict, GoalVerdict.achieved);
+    expect(
+        host.session.loop.log
+            .whereType<InputRecordedEntry>()
+            .map((e) => e.text)
+            .toList(),
+        ['finish', emptyTurnContinuation],
+        reason: 'the continuation is the next input, in the log like any '
+            'other; not a side channel');
+  });
+
+  test('two empty turns in a row: the second is judged and the verdict '
+      'decides; one continuation only', () async {
+    final request = run('empty-twice');
+    for (var i = 0; i < 2; i++) {
+      await _until(() => provider.calls.length == 2 * i + 1);
+      provider.answer('');
+      await _until(() => provider.calls.length == 2 * i + 2);
+      provider.answer(i == 0
+          ? 'VERDICT: no — nothing was done'
+          : 'VERDICT: unclear — still nothing');
+    }
+    final done = await request.completed.timeout(const Duration(seconds: 3));
+    expect(done.state, SessionRequestState.failed);
+    expect(done.result!.reason, 'goal/not-achieved');
+    expect(provider.calls, hasLength(4), reason: 'no third turn');
+    expect(
+        host.session.loop.log
+            .whereType<InputRecordedEntry>()
+            .map((e) => e.text)
+            .toList(),
+        ['finish', emptyTurnContinuation]);
+  });
 }

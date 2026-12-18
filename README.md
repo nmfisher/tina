@@ -270,6 +270,33 @@ the task over, or enable compaction — and a provider that refuses a
 too-large prompt is reported the same way. "Continue" cannot recover a full
 context; nothing retries it.
 
+### Turn policy
+
+A turn can run away — loop in tool calls for hours — and a headless
+operator had nothing between watching and killing the run. The
+`tina/turn-policy` plugin (on by default) nudges the turn itself: after
+`model_calls_per_turn` model requests without completing (default 60,
+`/settings` → Limits), one fixed notice goes out with the next request —
+"wrap up, or state plainly what is blocking" — as a user-role message
+after the history and the tool results, counted like any input and never
+sent while a tool is in flight. **Send a second notice** (off) adds a
+final one at twice the budget. A turn still running at three times the
+budget is ended as a failure: the `turn_ended` entry carries the stop
+attributed to the plugin (`failure: true`) and a diagnostic with the call
+count, the time spent and what the notices said; the status file shows it
+as `last_error`, a goal run exits `goal/turn-failed`. Nothing is
+truncated — every call is in the log and the next message continues from
+there. **End the turn at the budget, no notices** (off) is the aggressive
+variant: failure at the budget itself. A budget of 0 turns the policy
+off.
+
+An operator's `steer:` or `stop:` at the same boundary wins: the request
+that boundary was building is never sent, no notice is spent, and the
+steered turn starts with a fresh budget. The same policy runs in the
+TUI, under `--yolo` and headless; subagents do not inherit it. A config
+with an explicit `[plugins] enabled = […]` list must name
+`tina/turn-policy`.
+
 ### Headless runs
 
 `tina run "prompt"` (or `--goal "…"`) runs a session to completion with no
@@ -311,6 +338,13 @@ harness reads is a view of it.
   written just before a crash is read by the next run's first turn. The plugin
   is on by default; a config with an explicit `[plugins] enabled = […]` list
   must name `tina/steering`.
+- **Turn policy**: a turn that has run 60 model calls without completing
+  gets one notice to wrap up, and at 180 it is ended — `ended by turn
+  policy: the turn made 180 model calls over 3h 12m …` — in the `error`
+  event, the status file's `last_error` and the exit record's `detail`;
+  a goal run then exits 69 (`goal/turn-failed`). An empty turn — no
+  reply, no tool — gets one explicit "act now" continuation before the
+  goal verdict is read. See [Turn policy](#turn-policy).
 
 `/update` checks for a release. `/update install` downloads, requires a matching
 SHA-256 checksum, validates the archive, then requests approval through the

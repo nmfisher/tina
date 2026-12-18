@@ -43,6 +43,7 @@ import 'package:tina_subagents/tina_subagents.dart';
 import 'package:tina_file_resources/tina_file_resources.dart';
 import 'package:tina_settings/tina_settings.dart';
 import 'package:tina_step_limit/tina_step_limit.dart';
+import 'package:tina_turn_policy/tina_turn_policy.dart';
 import 'package:tina_plans/tina_plans.dart';
 import 'package:tina_tasks/tina_tasks.dart';
 import 'package:tina_browser/tina_browser.dart';
@@ -249,6 +250,20 @@ PluginRegistry<SessionPluginContext> firstPartyPlugins() => PluginRegistry(
       settings: [stepLimitSetting],
       description:
           'Optionally limits foreground model rounds per turn. Multiple tool calls in one response count as one round. Zero means unlimited.',
+      live: true,
+    ),
+    PluginDefinition<SessionPluginContext>(
+      'tina/turn-policy',
+      // The policy reads its three knobs at each turn's start; no
+      // settings stack keeps the defaults (on, 60 calls, one notice).
+      (c) => TurnPolicyPlugin.configured(settings: c.settings),
+      settings: [
+        turnPolicyBudgetSetting,
+        turnPolicySecondNudgeSetting,
+        turnPolicyAggressiveSetting,
+      ],
+      description:
+          'Nudges a turn that has run too many model calls without completing: one fixed notice at the next model-call boundary to wrap up or state what blocks, and a loud failure at three times the budget. Steering preempts. Zero turns it off.',
       live: true,
     ),
     grokGuardDefinition<SessionPluginContext>(),

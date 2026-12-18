@@ -1,0 +1,13 @@
+name: tina_turn_policy
+description: The turn policy plugin for tina — a bounded self-nudge when a turn runs too long.
+publish_to: none
+version: 0.1.0
+environment:
+  sdk: ^3.6.0
+dependencies:
+  tina_settings:
+    path: ../../libraries/tina_settings
+  tina_engine_2:
+    path: ../../tina_engine_2
+dev_dependencies:
+  test: ^1.25.0

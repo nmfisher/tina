@@ -693,8 +693,8 @@ final class AgentLoop {
       }
       if (!observational && copy.stopRequest != null) {
         final stop = copy.stopRequest!;
-        _stopRequest ??=
-            StopRequest(pluginId: p.id, code: stop.code, detail: stop.detail);
+        _stopRequest ??= StopRequest(
+            pluginId: p.id, code: stop.code, detail: stop.detail, failure: stop.failure);
       }
       if (!observational && _cancel.cancelled) {
         // The hook was abandoned mid-await, not completed: its writes are
@@ -846,7 +846,15 @@ final class AgentLoop {
     Future<Outcome> finish(StopReason reason, String detail,
         {MessageAppendedEntry? finalReply}) async {
       final stop = _stopRequest;
-      if (stop != null && reason == StopReason.cancelled) detail = stop.detail;
+      if (stop != null && reason == StopReason.cancelled) {
+        detail = stop.detail;
+        // A stop its plugin marked as the turn's failure — a policy's
+        // ceiling — is recorded as an error, not a cancellation: the
+        // status view, the event stream and the goal loop all read a
+        // failed turn from the reason, and a cancelled one as the
+        // operator's doing.
+        if (stop.failure) reason = StopReason.error;
+      }
       // A turn that did not complete records WHY in the log itself — the
       // loud-failure diagnostic a provider error carries, a cancellation's
       // reason — so a resume, a status view or an event consumer reads it

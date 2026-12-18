@@ -44,6 +44,51 @@ void main() {
     expect((SessionEntry.fromJson(legacy) as TurnEndedEntry).stop, isNull);
   });
 
+  test(
+      'a stop marked as the turn\'s failure ends the turn as an error, '
+      'attributed, recorded and replayed', () async {
+    final provider = ScriptedProvider([
+      scriptedReply('', calls: [
+        ToolUseBlock(id: 'a', name: 'echo', input: {}),
+      ]),
+      scriptedReply('never sent'),
+    ]);
+    final loop = AgentLoop(provider: provider, plugins: [
+      Hook('test/a', before: (c) {
+        if (provider.callCount == 1) {
+          c.requestStop('ceiling', detail: 'ran 60 calls', failure: true);
+        }
+      })
+    ]);
+    loop.registerExecutor('echo', (_) async => const ToolResult('ok'));
+    final outcome = await loop.runTurn(const Input('go', id: 'one'));
+    // The first request went out and its tool paired; the boundary after
+    // it stopped the turn before the second request was built.
+    expect(provider.callCount, 1);
+    expect(outcome.messages.expand((m) => m.content).whereType<ToolResultBlock>(),
+        hasLength(1));
+    expect(outcome.stopReason, StopReason.error,
+        reason: 'a failure, not a cancellation: the status view and the '
+            'event stream key the loud-failure shape on the reason');
+    expect(outcome.detail, 'ran 60 calls');
+    expect(outcome.stopRequest!.pluginId, 'test/a');
+    expect(outcome.stopRequest!.failure, isTrue);
+    final ended = loop.log.whereType<TurnEndedEntry>().single;
+    expect(ended.reason, TurnStopReason.error);
+    expect(ended.detail, 'ran 60 calls');
+    expect(ended.stop, {
+      'plugin_id': 'test/a',
+      'code': 'ceiling',
+      'detail': 'ran 60 calls',
+      'failure': true,
+    });
+    final decoded = SessionEntry.fromJson(ended.toJson()) as TurnEndedEntry;
+    expect(decoded.stop!['failure'], isTrue);
+    // A stop recorded before the flag reads as a plain stop.
+    final legacy = Map<String, dynamic>.from(ended.stop!)..remove('failure');
+    expect(StopRequest.fromJson(legacy)!.failure, isFalse);
+  });
+
   test('async guard failure prevents the entire tool batch', () async {
     var executed = 0;
     final loop = AgentLoop(

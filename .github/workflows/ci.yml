@@ -1424,6 +1424,23 @@ jobs:
       - run: dart test -j 4
         working-directory: packages/plugins/tina_step_limit
 
+  tina_turn_policy:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.packages), 'tina_turn_policy')
+    name: tina_turn_policy (packages/plugins/tina_turn_policy)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: stable
+      - run: dart pub get
+        working-directory: packages/plugins/tina_turn_policy
+      - run: dart analyze
+        working-directory: packages/plugins/tina_turn_policy
+      - run: dart test -j 4
+        working-directory: packages/plugins/tina_turn_policy
+
   tina_mode:
     needs: changes
     if: contains(fromJSON(needs.changes.outputs.packages), 'tina_mode')

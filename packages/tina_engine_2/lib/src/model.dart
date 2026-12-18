@@ -69,6 +69,7 @@ final class StopRequest {
     required this.pluginId,
     required this.code,
     this.detail = '',
+    this.failure = false,
   });
 
   /// The plugin that asked to stop.
@@ -80,10 +81,19 @@ final class StopRequest {
   /// Optional human- and model-readable context, e.g. `16 of 16 steps`.
   final String detail;
 
+  /// Whether the stop is the turn's FAILURE rather than its cancellation:
+  /// the loop ends the turn on `StopReason.error` instead of `cancelled`,
+  /// with [detail] as the diagnostic, so a status view or an event
+  /// consumer reads it as the loud failure it is. A policy that bounds a
+  /// turn and finds it still running past its ceiling stops it this way;
+  /// a step allowance a user chose to spend stops it the other way.
+  final bool failure;
+
   Map<String, dynamic> toJson() => {
         'plugin_id': pluginId,
         'code': code,
         if (detail.isNotEmpty) 'detail': detail,
+        if (failure) 'failure': true,
       };
 
   static StopRequest? fromJson(Map<String, dynamic>? j) => j == null
@@ -92,6 +102,7 @@ final class StopRequest {
           pluginId: j['plugin_id'] as String,
           code: j['code'] as String,
           detail: j['detail'] as String? ?? '',
+          failure: j['failure'] == true,
         );
 
   @override
