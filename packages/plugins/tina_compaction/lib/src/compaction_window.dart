@@ -27,6 +27,25 @@ const double compactionWindowTriggerFraction = 0.80;
 /// meaningful recent tail instead of a fixed sliver.
 const double compactionWindowKeepRecentFraction = 0.10;
 
+/// The summary request may carry at most this fraction of the window in
+/// history — the trigger's own headroom, for the summary prompt, the
+/// summary itself and the estimator's error. The request summarizes the
+/// history it sends, so a history already past the window could never be
+/// summarized whole: it would be refused exactly like the request it is
+/// meant to rescue. Within the budget the oldest portion is summarized
+/// instead; what does not fit stays verbatim for a later compaction, so
+/// an over-full session is brought back under its window progressively.
+const double compactionSummaryBudgetFraction =
+    compactionWindowTriggerFraction;
+
+/// The history budget for one summary request against a known window, in
+/// estimated input tokens; null when the window is unknown (no cap — the
+/// turn-end fallback keeps its historical behavior).
+int? summaryHistoryBudget(int? contextWindow) => contextWindow == null ||
+        contextWindow <= 0
+    ? null
+    : (contextWindow * compactionSummaryBudgetFraction).round();
+
 /// The automatic trigger for a known window, in estimated input tokens.
 int windowCompactionThreshold(int contextWindow) =>
     (contextWindow * compactionWindowTriggerFraction).round();

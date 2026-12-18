@@ -669,10 +669,14 @@ PluginRegistry<SessionPluginContext> firstPartyPlugins() => PluginRegistry(
           final read = settings.read(compactionThresholdSetting);
           return read.source == null ? null : read.value;
         },
+        // On by default: a request that would not fit the window is
+        // compacted at the model-call boundary before it is sent.
+        readOverflowEnabled: () =>
+            c.settings?.read(compactionOverflowSetting).value ?? true,
       ),
-      settings: [compactionThresholdSetting],
+      settings: [compactionThresholdSetting, compactionOverflowSetting],
       description:
-          'Summarizes older conversation history when context grows large to make room for more work. The trigger follows the active model\'s context window (80% by default) and can be overridden in settings.',
+          'Summarizes older conversation history when context grows large to make room for more work. The trigger follows the active model\'s context window (80% by default) and can be overridden in settings; a request that would not fit the window is compacted before it is sent.',
       live: true,
     ),
     PluginDefinition.dependingOn<SessionPluginContext, ToolSessionSource>(

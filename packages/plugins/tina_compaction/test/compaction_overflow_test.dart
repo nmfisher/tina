@@ -1,0 +1,154 @@
+/// Compaction before the ceiling: when the next request would not fit the
+/// model's window, the plugin compacts at the model-call boundary and the
+/// request goes out compacted — inside the turn, where the turn-end
+/// trigger never runs. Off, or with nothing to summarize, or against an
+/// unknown window, it stands down and the policy's guard is what fails
+/// the request.
+library;
+
+import 'package:test/test.dart';
+import 'package:tina_engine_2/tina_engine_2.dart';
+import 'package:tina_compaction/tina_compaction.dart';
+
+/// Seven earlier exchanges of ~10000 estimated tokens each (~70000
+/// total), as a real loop writes them — proper seqs, the shape a resume
+/// derives from.
+Future<List<SessionEntry>> fatHistory() async {
+  final provider = ScriptedProvider([
+    for (var i = 0; i < 7; i++)
+      scriptedReply('answer $i ${'a' * 20000}')
+  ]);
+  final loop = AgentLoop(provider: provider, plugins: const []);
+  for (var i = 0; i < 7; i++) {
+    await loop.runTurn(Input('question $i ${'q' * 20000}', id: 'old-$i'));
+  }
+  return loop.log;
+}
+
+/// Window 60000: the 70000-token history projects past it, the kept tail
+/// is the newest exchange (the 15000 floor), and the old half (60000)
+/// exceeds the summary budget (48000) — so the boundary compaction
+/// summarizes the oldest four exchanges and the request goes out with
+/// the summary and the two latest exchanges (~20000), well under the
+/// window, and under the turn-end trigger (48000) too.
+const window = 60000;
+
+Future<({AgentLoop loop, ScriptedProvider provider, CompactionPlugin plugin})>
+    build({
+  int? contextWindow = window,
+  bool enabled = true,
+  bool canCompact = true,
+  int? thresholdOverride,
+}) async {
+  final provider = ScriptedProvider([
+    scriptedReply('SUMMARY: the earlier work'),
+    scriptedReply('done'),
+  ]);
+  final plugin = CompactionPlugin(
+      readContextWindow: () => contextWindow,
+      readOverflowEnabled: () => enabled,
+      readThresholdOverride: () => thresholdOverride,
+      canCompact: () => canCompact);
+  final loop =
+      AgentLoop(provider: provider, plugins: [plugin], seedLog: await fatHistory());
+  loop.mountPlugin(plugin);
+  return (loop: loop, provider: provider, plugin: plugin);
+}
+
+int chars(List<Message> messages) => messages
+    .fold(0, (n, m) => n + m.content.whereType<TextBlock>().fold(0, (k, b) => k + b.text.length));
+
+void main() {
+  test('a request that would not fit the window is compacted at the '
+      'boundary and goes out compacted; the turn completes', () async {
+    // Window 5000 tokens: the fat history (~4500) plus the new input and
+    // prompt projects past it only with the new exchange — set it so.
+    final h = await build();
+    await h.loop.runTurn(const Input('continue', id: 'now'));
+
+    // The summary request, then the real one.
+    expect(h.provider.callCount, 2);
+    expect(h.provider.requests.first.messages.last.content
+        .whereType<TextBlock>().map((b) => b.text).join(),
+        contains('Summarize the conversation above'));
+    // The real request carried the spliced view: the summary of the
+    // oldest four exchanges and the three latest ones — under the
+    // window, where the raw history was not.
+    final sent = h.provider.requests.last.messages;
+    // ~25000 estimated tokens: under the window (60000) and the turn-end
+    // trigger (48000), where the raw history (~70000) was not.
+    expect(chars(sent), lessThan(130000), reason: 'compacted: ${chars(sent)} chars');
+    expect(sent.expand((m) => m.content.whereType<TextBlock>().map((b) => b.text)).join(),
+        contains('SUMMARY: the earlier work'));
+    expect(sent.expand((m) => m.content.whereType<TextBlock>().map((b) => b.text)).join(),
+        contains('question 6'));
+    final compacted = h.loop.log.whereType<CompactedEntry>().single;
+    expect(compacted.replacedFrom, 0);
+    expect(compacted.replacedTo, 7, reason: 'the oldest four exchanges');
+    // Eight history messages (four exchanges) plus the closing prompt.
+    expect(h.provider.requests.first.messages.length, 9,
+        reason: 'the summary request carried only what fits');
+    expect(h.loop.log.whereType<TurnEndedEntry>().last.reason,
+        TurnStopReason.complete);
+  });
+
+  test('under the window nothing compacts; the request carries the history',
+      () async {
+    final h = await build(contextWindow: 1000000);
+    await h.loop.runTurn(const Input('continue', id: 'now'));
+    expect(h.provider.callCount, 1);
+    expect(h.loop.log.whereType<CompactedEntry>(), isEmpty);
+    expect(chars(h.provider.requests.single.messages), greaterThan(15000));
+  });
+
+  test('off, paused, automatic compaction disabled, or an unknown window: '
+      'the boundary stands down and the request goes out first, as it stands',
+      () async {
+    for (final h in [
+      await build(enabled: false),
+      await build(canCompact: false),
+      await build(contextWindow: null),
+      await build(thresholdOverride: 0),
+    ]) {
+      await h.loop.runTurn(const Input('continue', id: 'now'));
+      // The FIRST request was the real one, uncompacted: nothing ran at
+      // the boundary. (The turn-end trigger is separate and may run
+      // after the turn at this tiny window, as it always did.)
+      expect(h.provider.requests.first.systemPrompt, isNot(contains('summarizing')));
+      expect(chars(h.provider.requests.first.messages), greaterThan(15000),
+          reason: 'the policy is what refuses it from here');
+    }
+  });
+
+  test('a failed summary leaves the request as it stands', () async {
+    // The summary attempt dies on the transport: nothing is spliced and
+    // the real request still goes out, uncompacted. (The turn-end trigger
+    // then runs at this tiny window, as it always did.)
+    final provider = ScriptedProvider([
+      [const StreamError('summary transport failed', transient: true)],
+      scriptedReply('done'),
+    ]);
+    final plugin = CompactionPlugin(readContextWindow: () => 1000);
+    final loop =
+        AgentLoop(provider: provider, plugins: [plugin], seedLog: await fatHistory());
+    loop.mountPlugin(plugin);
+    await loop.runTurn(const Input('continue', id: 'now'));
+    expect(provider.requests.first.systemPrompt, contains('summarizing'));
+    final real = provider.requests[1].messages;
+    expect(chars(real), greaterThan(15000));
+    expect(real.expand((m) => m.content.whereType<TextBlock>().map((b) => b.text)).join(),
+        contains('question 0'));
+  });
+
+  test('the summary budget: a history past the budget is summarized in '
+      'portions, never whole', () {
+    expect(summaryHistoryBudget(null), isNull);
+    expect(summaryHistoryBudget(0), isNull);
+    expect(summaryHistoryBudget(60000), 48000);
+  });
+
+  test('the setting: on by default, toggle kind, next request', () {
+    expect(compactionOverflowSetting.id, 'tina/auto-compact/compact_on_overflow');
+    expect(compactionOverflowSetting.defaultValue, isTrue);
+  });
+}

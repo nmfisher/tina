@@ -330,15 +330,17 @@ GenerationOptions generationFor(TinaConfig config, String id, String model,
 ProviderPolicyPlugin configuredPolicy(TinaConfig initialConfig,
     {LlmProvider Function(String)? override,
     TinaConfig Function()? currentConfig}) {
+  // The provider and wire model a reference resolves to against the
+  // live configuration: a provider-qualified reference moves both.
+  (String, String) resolve(String model) {
+    final config = currentConfig?.call() ?? initialConfig;
+    final (switched, wire) = resolveModelReference(config, model);
+    return (switched ?? config.providerId ?? 'anthropic', wire);
+  }
+
   List<ProviderTarget> targets(String model) {
     final config = currentConfig?.call() ?? initialConfig;
-    var selected = config.providerId ?? 'anthropic';
-    var wireModel = model;
-    final (switched, wire) = resolveModelReference(config, model);
-    if (switched != null) {
-      selected = switched;
-      wireModel = wire;
-    }
+    final (selected, wireModel) = resolve(model);
     if (override != null)
       return [
         ProviderTarget(
@@ -362,7 +364,23 @@ ProviderPolicyPlugin configuredPolicy(TinaConfig initialConfig,
 
   // Validate the selected pool's generation settings before opening resources.
   targets(initialConfig.model);
-  return ProviderPolicyPlugin(targets: targets, limits: initialConfig.limits);
+  // The window seam for the policy's pre-request overflow guard: the
+  // resolved model's descriptor window, read live (a /model switch moves
+  // it); null when the model is unknown to the descriptors, which leaves
+  // the guard off and the provider's own 400 to say so.
+  int? contextWindowOf(String model) {
+    final (selected, wireModel) = resolve(model);
+    final config = currentConfig?.call() ?? initialConfig;
+    final window = descriptorByIdFor(selected, config.descriptors)
+        ?.models[wireModel]
+        ?.contextWindow;
+    return window == null || window <= 0 ? null : window;
+  }
+
+  return ProviderPolicyPlugin(
+      targets: targets,
+      limits: initialConfig.limits,
+      contextWindowOf: contextWindowOf);
 }
 
 ProviderTarget _target(TinaConfig config, String member, String fallbackModel) {

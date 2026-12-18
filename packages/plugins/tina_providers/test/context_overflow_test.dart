@@ -1,6 +1,7 @@
 /// A context overflow is terminal in every budget: the provider's typed
-/// 400 is never failed over and never retried, and no notice announces a
-/// retry that will not come.
+/// 400 is never failed over and never retried, and a request the policy
+/// projects past the model's window is refused before any round-trip —
+/// with the same actionable message. Normal-size requests are untouched.
 library;
 
 import 'package:test/test.dart';
@@ -34,12 +35,14 @@ const overflow = StreamError(
     requiresUserAction: true,
     statusCode: 400);
 
-ProviderPolicyPlugin policy(List<ProviderTarget> targets) =>
+ProviderPolicyPlugin policy(List<ProviderTarget> targets,
+        {int? Function(String)? window, RequestLimits limits = const RequestLimits()}) =>
     ProviderPolicyPlugin(
         targets: (_) => targets,
+        limits: limits,
+        contextWindowOf: window,
         transportWait: (delay, aborted) async => true,
         transportJitter: () => 1.0);
-
 
 Future<List<StreamEvent>> run(LlmProvider p, {String system = 'sys'}) =>
     p.send(system: system, messages: const [], tools: const []).toList();
@@ -61,4 +64,55 @@ void main() {
     expect(events.whereType<StreamNotice>(), isEmpty);
   });
 
+  test('a request projected past the window is refused before any '
+      'round-trip, with the numbers and what to do', () async {
+    final member = Stub(() => Stream.value(answer));
+    final p = policy([ProviderTarget(id: 'a', create: () => member)],
+        window: (_) => 1000);
+    addTearDown(p.closeSession);
+
+    final events = await run(p.mainProvider('x'),
+        system: 'x' * 8000 // ~2000 estimated tokens
+        );
+
+    final error = events.whereType<StreamError>().single;
+    expect(error.providerCode, 'context_overflow');
+    expect(error.requiresUserAction, isTrue);
+    expect(error.error, contains("The session's context is full"));
+    expect(error.error, contains('projected at about'));
+    expect(error.error, contains('context window is 1000'));
+    expect(error.error, contains('Start a new session'));
+    expect(error.error, contains('nothing was sent'));
+    expect(member.calls, 0, reason: 'no provider round-trip');
+    expect(p.sessionEstimatedTokens, 0, reason: 'a request never sent books nothing');
+  });
+
+  test('normal-size requests are untouched by the guard; an unknown window '
+      'leaves it off', () async {
+    final member = Stub(() => Stream.value(answer));
+    final guarded = policy([ProviderTarget(id: 'a', create: () => member)],
+        window: (_) => 100000);
+    addTearDown(guarded.closeSession);
+    expect(await run(guarded.mainProvider('x')), [answer]);
+    expect(member.calls, 1);
+
+    final unknown = policy([ProviderTarget(id: 'a', create: () => member)],
+        window: (_) => null);
+    addTearDown(unknown.closeSession);
+    expect(await run(unknown.mainProvider('x'), system: 'x' * 8000), [answer]);
+    expect(member.calls, 2);
+  });
+
+  test('the window follows the model it is asked about', () async {
+    final member = Stub(() => Stream.value(answer));
+    final p = policy([ProviderTarget(id: 'a', create: () => member)],
+        window: (model) => model == 'small' ? 500 : 100000);
+    addTearDown(p.closeSession);
+    final provider = p.mainProvider('small');
+    final events = await provider
+        .send(system: 'x' * 4000, messages: const [], tools: const [])
+        .toList();
+    expect(events.whereType<StreamError>().single.providerCode, 'context_overflow');
+    expect(member.calls, 0);
+  });
 }

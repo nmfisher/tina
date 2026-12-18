@@ -127,6 +127,7 @@ final class ProviderPolicyPlugin extends AgentPlugin implements ModelAccess {
   ProviderPolicyPlugin(
       {required this.targets,
       this.limits = const RequestLimits(),
+      this.contextWindowOf,
       this.transportWait = _realTransportWait,
       this.transportJitter})
       : _globalGate = LaunchGate(
@@ -137,6 +138,16 @@ final class ProviderPolicyPlugin extends AgentPlugin implements ModelAccess {
             maxConcurrent: 0);
   final List<ProviderTarget> Function(String model) targets;
   RequestLimits limits;
+
+  /// The active model's context window in tokens, or null when the
+  /// composition cannot resolve it. A request whose estimated size
+  /// exceeds it is refused BEFORE any round-trip, as the same typed
+  /// overflow failure a provider's too-large 400 becomes: the session's
+  /// context is full either way, and no retry can fix it. The compaction
+  /// plugin, when mounted, gets its chance first — it compacts at the
+  /// model-call boundary — so this guard sees only requests nothing
+  /// could shrink.
+  final int? Function(String model)? contextWindowOf;
 
   /// Backoff waits (tests inject a fake clock so nothing really
   /// sleeps) and the jitter source (uniform in [0,1); null uses a
@@ -518,6 +529,22 @@ final class _PolicyProvider extends LlmProvider
             final refusal = policy._refusal(spend, child, estimate);
             if (refusal != null) {
               output.add(StreamError(refusal, requiresUserAction: true));
+              return;
+            }
+            // Projected overflow: the request cannot fit the model's
+            // window, so it is not sent. Terminal like the provider's
+            // own 400 — never failed over, never retried.
+            final window = policy.contextWindowOf?.call(model);
+            if (window != null && window > 0 && estimate > window) {
+              output.add(StreamError(
+                  contextOverflowMessage(
+                      promptTokens: estimate,
+                      windowTokens: window,
+                      estimated: true,
+                      source: 'projected before sending: about $estimate '
+                          'tokens against a window of $window; nothing was sent'),
+                  providerCode: contextOverflowCode,
+                  requiresUserAction: true));
               return;
             }
             final done = Completer<void>();

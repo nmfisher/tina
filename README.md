@@ -252,6 +252,24 @@ and network confinement still follow `--no-sandbox`. Run
 `tina --yolo --no-sandbox` for a fully unconfined session. A prominent warning
 is printed at launch. Meant for trusted, disposable environments.
 
+### Context window and overflow
+
+Every model has a context window (`/settings` → Models shows it). The
+`tina/auto-compact` plugin summarizes older history when a turn ends above
+80% of the window, and — on by default — at the moment a request would not
+fit the window, before that request is sent, so a long tool-looping turn
+does not grow past the ceiling between turn ends
+(`/settings` → the auto-compact plugin: **Compact before the context
+overflows** turns the second trigger off; **Auto-compaction threshold** set
+to 0 turns both off). A summary request carries at most 80% of the window
+in history, so a session already past its window is brought back under it
+progressively — the oldest portion that fits is summarized, `/compact`
+again for the rest. When a request still cannot fit, it fails before any
+round-trip with the numbers and what to do — start a new session and carry
+the task over, or enable compaction — and a provider that refuses a
+too-large prompt is reported the same way. "Continue" cannot recover a full
+context; nothing retries it.
+
 ### Headless runs
 
 `tina run "prompt"` (or `--goal "…"`) runs a session to completion with no

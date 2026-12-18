@@ -24,3 +24,21 @@ final compactionThresholdSetting = SettingDefinition<int>(
     kind: SettingKind.integer,
     minimum: 0,
     applyAt: ApplyAt.nextRequest);
+
+/// Whether a request that would not fit the model's context window is
+/// compacted at the model-call boundary, before it is sent — the
+/// last-chance compaction inside a turn, where the between-turns
+/// trigger never runs (a tool-looping turn grows with every round).
+/// Default on. Off leaves only the between-turns trigger, and a request
+/// that projects past the window fails before it is sent.
+final compactionOverflowSetting = SettingDefinition<bool>(
+    id: 'tina/auto-compact/compact_on_overflow',
+    label: 'Compact before the context overflows',
+    description:
+        'When the next request would not fit the model\'s context window, '
+        'summarize older history at that boundary so it fits, instead of '
+        'letting the request fail. On by default. Off keeps only the '
+        'turn-end trigger.',
+    defaultValue: true,
+    kind: SettingKind.toggle,
+    applyAt: ApplyAt.nextRequest);
