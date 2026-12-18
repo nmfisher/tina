@@ -41,6 +41,7 @@ sealed class ContentBlock {
               ContentBlock.fromJson(Map<String, dynamic>.from(image as Map))
                   as ImageBlock,
           ],
+          elapsedMs: (j['elapsed_ms'] as num?)?.toInt(),
         );
       default:
         throw FormatException('Unknown content block type: $type');
@@ -103,12 +104,21 @@ class ToolResultBlock extends ContentBlock {
   final List<ImageBlock> images;
   /// Tool names activated by this result, retained for provider replay.
   final List<String> loadedTools;
+
+  /// How long the tool took, in milliseconds, when the tool measured it.
+  /// Recorded so the log alone tells a reader what a tool cost — a status
+  /// view or an event consumer reads it without timing the live stream.
+  /// Absent on results recorded before the field, and for results the tool
+  /// did not time.
+  final int? elapsedMs;
+
   const ToolResultBlock({
     required this.toolUseId,
     required this.content,
     this.isError = false,
     this.images = const [],
     this.loadedTools = const [],
+    this.elapsedMs,
   });
 
   @override
@@ -120,6 +130,7 @@ class ToolResultBlock extends ContentBlock {
         if (images.isNotEmpty)
           'images': [for (final image in images) image.toJson()],
         if (loadedTools.isNotEmpty) 'loaded_tools': loadedTools,
+        if (elapsedMs != null) 'elapsed_ms': elapsedMs,
       };
 }
 

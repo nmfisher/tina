@@ -17,6 +17,7 @@ import 'package:tina/tui.dart';
 import 'shell_completion.dart';
 import 'restart.dart';
 import 'run_status.dart';
+import 'run_status_view.dart';
 import 'session_selection.dart';
 import 'tui_remote.dart';
 
@@ -442,6 +443,55 @@ Future<int> runCli(
       final statusPath = runStatusPath(
           storePath: storePath, workingDirectory: workingDirectory);
       clearRunStatus(statusPath);
+      // The same file, alive: a view of the log, rewritten on change
+      // (never per tick), change-gated and atomic, so a loop can tell
+      // from it alone whether the run lives, what it last did, and
+      // whether a steer is waiting. At exit the record below lands in it.
+      final statusFile = RunStatusFile(statusPath,
+          onWriteFailure: (message) => stderr.writeln('tina: $message'));
+      final steerFile = File(steeringPathForStatus(statusPath));
+      // The exit record is the file's last word: once it is written, a
+      // late notification (shutdown) must not write a live view over it.
+      var statusClosed = false;
+      LiveRunStatus? currentView() {
+        try {
+          return liveRunStatus(
+            log: assembly.host.session.loop.log,
+            approvalPending: switch (assembly.terminal) {
+              SessionTerminal(:final questions) => questions.pending.isNotEmpty,
+              _ => false,
+            },
+            steerPending: steerFile.existsSync(),
+          );
+        } catch (_) {
+          return null; // a view is never worth a run
+        }
+      }
+
+      void refreshStatus() {
+        if (statusClosed) return;
+        final view = currentView();
+        if (view == null) return;
+        unawaited(statusFile.refresh(
+            RunStatusFile.liveRecord(assembly.host.session.id, view)));
+      }
+
+      // A steer arriving is the one change the session itself does not
+      // announce: a directory watch (an event, never a tick) refreshes
+      // the view for the steer file alone.
+      StreamSubscription<FileSystemEvent>? steerWatch;
+      try {
+        steerWatch = Directory(steerFile.parent.path).watch().listen(
+          (event) {
+            if (event.path == steerFile.path) refreshStatus();
+          },
+          onError: (Object _) {},
+        );
+      } on FileSystemException {
+        // No directory watching here: the flag refreshes on the next
+        // session change instead.
+      }
+
       final connection = assembly.host.connect();
       // Session notices — the sandbox's one-time warning, a skipped plugin —
       // are how the app tells a user something; a headless run has no
@@ -483,7 +533,11 @@ Future<int> runCli(
           afterSeq = page.throughSeq;
         }
 
-        final release = connection.listen((_) => drainOutput());
+        refreshStatus();
+        final release = connection.listen((_) {
+          drainOutput();
+          refreshStatus();
+        });
         final interruption = ProcessSignal.sigint.watch().listen((_) {
           final workId = request.snapshot.workId;
           if (workId != null) connection.cancel([workId], reason: 'interrupt');
@@ -503,10 +557,12 @@ Future<int> runCli(
             _ => selected.command.exitCodes[result.result?.reason] ?? 1,
           };
           // Written after the last output line, before the process exits:
-          // a harness that sees the file has the whole run behind it.
+          // a harness that sees the file has the whole run behind it —
+          // the exit facts beside the run's last live view.
           // Marked finished BEFORE the call: were finishRun itself to
           // throw, the catch below must not run it a second time.
           finished = true;
+          statusClosed = true;
           await finishRun(
             statusPath: statusPath,
             status: RunStatus(
@@ -517,7 +573,9 @@ Future<int> runCli(
               reason: result.result?.reason,
               detail: result.result?.detail ?? '',
               turns: turnsIn(assembly.host.session.loop.log),
+              view: currentView()?.toMap(),
             ),
+            write: statusFile.finish,
             onExit: parsed[onExitOption],
             workingDirectory: workingDirectory,
           );
@@ -534,6 +592,7 @@ Future<int> runCli(
         // and the error itself propagates unchanged.
         if (!finished) {
           final detail = '$error';
+          statusClosed = true;
           await finishRun(
             statusPath: statusPath,
             status: RunStatus(
@@ -542,17 +601,20 @@ Future<int> runCli(
               state: 'failed',
               stopReason: 'error',
               reason: 'internal-error',
+              view: currentView()?.toMap(),
               detail: detail.length > 2048
                   ? '${detail.substring(0, 2047)}…'
                   : detail,
               turns: turnsIn(assembly.host.session.loop.log),
             ),
+            write: statusFile.finish,
             onExit: parsed[onExitOption],
             workingDirectory: workingDirectory,
           );
         }
         rethrow;
       } finally {
+        await steerWatch?.cancel();
         connection.close();
         await assembly.shutdown();
       }

@@ -1,10 +1,16 @@
 /// How a headless run's end is made observable without polling a process:
-/// a status file next to the session store, written once at exit, and an
-/// optional `--on-exit` hook told the same thing through its environment.
-/// Both are the CLI's. Nothing here touches the session log, which stays
-/// the record of *what happened*; this is the record of *how the run
-/// ended* — written once, never rewritten while a run is in flight (the
-/// rule the antigravity-1641 review sets for any task log).
+/// a status file next to the session store, and an optional `--on-exit`
+/// hook told the same thing through its environment. Both are the CLI's.
+///
+/// The file exists from the moment the run starts: while the run lives it
+/// carries the live view (run_status_view.dart — phase, model, spend, last
+/// tool, last error, steer pending; `state` is `running` or `idle`, and
+/// there is no `exit_code`), rewritten on change and never per tick; the
+/// record that carries `exit_code` is the run's end, written once after
+/// the last output line and never overwritten — a harness that reads
+/// `exit_code` has the whole run behind it. Nothing here touches the
+/// session log, which stays the record of *what happened*; this is the
+/// record of *how the run is going, and how it ended*.
 library;
 
 import 'dart:async';
@@ -41,7 +47,8 @@ int turnsIn(Iterable<SessionEntry> log) =>
     log.whereType<TurnEndedEntry>().length;
 
 /// The end of one headless command run, as the status file and the hook's
-/// environment both carry it.
+/// environment both carry it — the record with `exit_code`, beside the
+/// run's last live view.
 final class RunStatus {
   const RunStatus({
     required this.session,
@@ -51,7 +58,15 @@ final class RunStatus {
     this.reason,
     this.detail = '',
     required this.turns,
+    this.view,
   });
+
+  /// The live view of the run (run_status_view.dart, `LiveRunStatus.toMap`)
+  /// as it stood at exit: phase, model, spend, last tool, last error —
+  /// the same fields the file carried while the run was alive, so a
+  /// reader that learned to read one file reads the other. A map, so the
+  /// two files do not import each other.
+  final Map<String, Object?>? view;
 
   /// The session the run was in; `--resume` takes it back.
   final String session;
@@ -83,7 +98,10 @@ final class RunStatus {
   /// the operation gave one, else the stop reason, else the request state.
   String get why => reason ?? stopReason ?? state;
 
-  Map<String, Object?> toJson() => {
+  /// The record without its timestamp: what a writer compares to decide
+  /// whether anything changed.
+  Map<String, Object?> toMap() => {
+        ...?view,
         'session': session,
         'exit_code': exitCode,
         'state': state,
@@ -91,6 +109,10 @@ final class RunStatus {
         'reason': reason,
         'detail': detail,
         'turns': turns,
+      };
+
+  Map<String, Object?> toJson() => {
+        ...toMap(),
         'at': DateTime.now().toUtc().toIso8601String(),
       };
 }
@@ -127,12 +149,19 @@ Future<void> finishRun({
   required RunStatus status,
   String? onExit,
   required String workingDirectory,
+  Future<void> Function(RunStatus status)? write,
 }) async {
-  try {
-    await writeRunStatus(statusPath, status);
-  } on FileSystemException catch (e) {
-    stderr.writeln('tina: cannot write the run status $statusPath '
-        '(${e.osError?.message ?? e.message})');
+  // `write` lets the caller route the record through the live status
+  // file's write queue (run_status_view.dart); the default writes alone.
+  if (write != null) {
+    await write(status);
+  } else {
+    try {
+      await writeRunStatus(statusPath, status);
+    } on FileSystemException catch (e) {
+      stderr.writeln('tina: cannot write the run status $statusPath '
+          '(${e.osError?.message ?? e.message})');
+    }
   }
   if (onExit != null && onExit.trim().isNotEmpty) {
     await runOnExitHook(onExit,

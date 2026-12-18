@@ -595,7 +595,11 @@ final class AgentLoop {
       if (entry is TurnStartedEntry && entry.turnId == turnId) break;
     }
     final entry = TurnEndedEntry(
-        turnId: turnId, reason: TurnStopReason.error, usage: usage, at: _now());
+        turnId: turnId,
+        reason: TurnStopReason.error,
+        usage: usage,
+        at: _now(),
+        detail: 'the loop failed before the turn could end');
     try {
       _append(entry);
     } catch (_) {
@@ -814,7 +818,7 @@ final class AgentLoop {
     // try below still lands the turn's end entry when they do.
     try {
       _appendBatch([
-        TurnStartedEntry(turnId: turnId, at: _now()),
+        TurnStartedEntry(turnId: turnId, at: _now(), model: _provider.model),
         InputRecordedEntry(
             turnId: turnId, text: raw.text, human: raw.human, at: _now()),
       ]);
@@ -834,6 +838,14 @@ final class AgentLoop {
         {MessageAppendedEntry? finalReply}) async {
       final stop = _stopRequest;
       if (stop != null && reason == StopReason.cancelled) detail = stop.detail;
+      // A turn that did not complete records WHY in the log itself — the
+      // loud-failure diagnostic a provider error carries, a cancellation's
+      // reason — so a resume, a status view or an event consumer reads it
+      // from the log alone. A complete turn's reply is its message; it is
+      // not repeated here.
+      final recorded = reason == StopReason.complete || detail.isEmpty
+          ? null
+          : (detail.length > 2048 ? '${detail.substring(0, 2047)}…' : detail);
       _appendBatch([
         if (finalReply != null) finalReply,
         TurnEndedEntry(
@@ -841,7 +853,8 @@ final class AgentLoop {
             reason: _turnReason(reason),
             usage: usage,
             at: _now(),
-            stop: stop?.toJson()),
+            stop: stop?.toJson(),
+            detail: recorded),
       ]);
       final outcome = Outcome(
           stopReason: reason,
@@ -889,13 +902,17 @@ final class AgentLoop {
       // A throwing input guard is fail-closed: the turn stops before the
       // user message is recorded and before the provider is called; the
       // raw `input_recorded` entry stays in the log.
+      // The comparison is against the input as the PREVIOUS kept plugin
+      // left it, not against the phase's start: with the latter, every
+      // plugin after one that rewrote the input also read as a rewrite
+      // (its copy carried the new text) and was logged as the author.
+      var beforeInput = ctx.input;
       ctx = await _phase(
         ctx,
         'onInput',
         (p, c) => p.onInput(c),
         keep: (p, c) {
-          final before = ctx.input;
-          if (c.input.text != before.text || c.input.id != before.id) {
+          if (c.input.text != beforeInput.text || c.input.id != beforeInput.id) {
             changedBy = p.id;
             _append(InputRewrittenEntry(
                 turnId: turnId,
@@ -903,6 +920,7 @@ final class AgentLoop {
                 text: c.input.text,
                 at: _now()));
           }
+          beforeInput = c.input;
         },
       );
       if (_cancel.cancelled)
@@ -1300,7 +1318,8 @@ final class AgentLoop {
                 content: result.content,
                 images: result.images,
                 loadedTools: result.loadedTools,
-                isError: result.isError),
+                isError: result.isError,
+                elapsedMs: result.elapsed?.inMilliseconds),
           ]);
           _append(MessageAppendedEntry(
               turnId: turnId, message: message, at: _now()));

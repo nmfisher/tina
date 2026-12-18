@@ -209,7 +209,10 @@ sealed class SessionEntry {
             at: at,
             seq: stamped);
       case TurnStartedEntry.kindName:
-        return TurnStartedEntry(turnId: j['turn_id'] as String, at: at)
+        return TurnStartedEntry(
+                turnId: j['turn_id'] as String,
+                at: at,
+                model: j['model'] as String?)
             .withSeq(stamped);
       case InputRecordedEntry.kindName:
         return InputRecordedEntry(
@@ -242,6 +245,7 @@ sealed class SessionEntry {
               ? null
               : Map<String, dynamic>.from(j['stop'] as Map),
           at: at,
+          detail: j['detail'] as String?,
         ).withSeq(stamped);
       case UsageRecordedEntry.kindName:
         return UsageRecordedEntry(
@@ -286,25 +290,39 @@ final class TurnStartedEntry extends SessionEntry {
   /// When the turn started, ISO-8601 UTC. Recorded, never derived from.
   final String at;
 
-  const TurnStartedEntry({required this.turnId, this.at = '', super.seq = 0});
+  /// The model this turn's requests went to. Recorded per turn so the log
+  /// alone tells a reader which model did the work and when it changed
+  /// (a mid-session `/model` switch replaces the provider without an
+  /// entry of its own). Absent on turns recorded before the field.
+  final String? model;
+
+  const TurnStartedEntry(
+      {required this.turnId, this.at = '', this.model, super.seq = 0});
 
   @override
   TurnStartedEntry withSeq(int newSeq) =>
-      TurnStartedEntry(turnId: turnId, at: at, seq: newSeq);
+      TurnStartedEntry(turnId: turnId, at: at, model: model, seq: newSeq);
 
   @override
   String get kind => kindName;
 
   @override
-  Map<String, dynamic> toJson() =>
-      {...super.toJson(), 'turn_id': turnId, if (at.isNotEmpty) 'at': at};
+  Map<String, dynamic> toJson() => {
+        ...super.toJson(),
+        'turn_id': turnId,
+        if (at.isNotEmpty) 'at': at,
+        if (model != null) 'model': model,
+      };
 
   @override
   bool operator ==(Object other) =>
-      other is TurnStartedEntry && turnId == other.turnId && at == other.at;
+      other is TurnStartedEntry &&
+      turnId == other.turnId &&
+      at == other.at &&
+      model == other.model;
 
   @override
-  int get hashCode => Object.hash(kindName, turnId, at);
+  int get hashCode => Object.hash(kindName, turnId, at, model);
 
   @override
   String toString() => 'TurnStarted($turnId)';
@@ -502,12 +520,21 @@ final class TurnEndedEntry extends SessionEntry {
   /// the wire reason remains cancelled for backward compatibility.
   final Map<String, dynamic>? stop;
 
+  /// Why the turn ended the way it did, for a turn that did not complete:
+  /// the provider error's diagnostic, the cancellation's reason, a plugin
+  /// stop's detail. Recorded so the log alone carries the loud-failure
+  /// shape a resume, a status view or an event consumer needs; a complete
+  /// turn's reply is already in the log as its message and is not
+  /// repeated here. Absent on turns recorded before the field.
+  final String? detail;
+
   const TurnEndedEntry({
     required this.turnId,
     required this.reason,
     this.usage = const EntryUsage(),
     this.at = '',
     this.stop,
+    this.detail,
     super.seq = 0,
   });
 
@@ -518,6 +545,7 @@ final class TurnEndedEntry extends SessionEntry {
       usage: usage,
       at: at,
       stop: stop,
+      detail: detail,
       seq: newSeq);
 
   @override
@@ -531,6 +559,7 @@ final class TurnEndedEntry extends SessionEntry {
         'usage': usage.toJson(),
         if (stop != null) 'stop': stop,
         if (at.isNotEmpty) 'at': at,
+        if (detail != null) 'detail': detail,
       };
 
   @override
@@ -540,11 +569,12 @@ final class TurnEndedEntry extends SessionEntry {
       reason == other.reason &&
       usage == other.usage &&
       at == other.at &&
-      jsonEncode(stop) == jsonEncode(other.stop);
+      jsonEncode(stop) == jsonEncode(other.stop) &&
+      detail == other.detail;
 
   @override
   int get hashCode =>
-      Object.hash(kindName, turnId, reason, usage, at, jsonEncode(stop));
+      Object.hash(kindName, turnId, reason, usage, at, jsonEncode(stop), detail);
 
   @override
   String toString() => 'TurnEnded($turnId, ${reason.name})';

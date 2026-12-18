@@ -16,6 +16,7 @@ import 'package:tina_tools/tina_tools.dart';
 import 'panels_definition.dart';
 import 'permission_instructions.dart';
 import 'session_context.dart';
+import 'steering_plugin.dart';
 
 export 'session_context.dart';
 import 'package:tina_shell/tina_shell.dart';
@@ -443,6 +444,13 @@ PluginRegistry<SessionPluginContext> firstPartyPlugins() => PluginRegistry(
       description:
           'Shows running background processes in the status bar with a browsable list and live output (F5).',
       live: true,
+    ),
+    PluginDefinition<SessionPluginContext>(
+      'tina/steering',
+      (c) => SteeringPlugin(file: steeringPath(c.sessionStorePath!)),
+      description:
+          'Reads <store>.steer between tool calls and before model requests: steer: <text> becomes the next input, stop: <reason> ends the turn at the boundary.',
+      live: false,
     ),
     PluginDefinition<SessionPluginContext>(
       'tina/persistence',

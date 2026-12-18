@@ -252,6 +252,48 @@ and network confinement still follow `--no-sandbox`. Run
 `tina --yolo --no-sandbox` for a fully unconfined session. A prominent warning
 is printed at launch. Meant for trusted, disposable environments.
 
+### Headless runs
+
+`tina run "prompt"` (or `--goal "…"`) runs a session to completion with no
+terminal, and `--pipes` drives one over stdin/stdout JSON (requests in,
+events out). The session log is the record of what happened; everything a
+harness reads is a view of it.
+
+- **Events** (`--pipes`): `{"op":"events","afterSeq":-1,"kinds":["tool_call",
+  "tool_result","turn_ended","error"]}` pages the event projection of the log
+  — tool calls with an argument digest, results with outcome, elapsed time and
+  exit code, model responses with token usage, turn boundaries, errors with
+  their diagnostic, recoveries — and streams it live from then on. Every event
+  carries its source entry's `seq`, so a page's `nextAfterSeq` resumes the
+  stream after a disconnect without a gap or a repeat.
+- **Status**: `<store>.status` beside the session store
+  (`.tina/sessions.db.status`) is a compact view of the log, rewritten
+  whenever the session changes while the run lives — phase (`idle`,
+  `thinking`, `tool`, `waiting-approval`), the open turn, the model, token
+  spend, the last tool with its outcome, elapsed time and exit code, the
+  last error's diagnostic, and `steer_pending` when a steer is waiting —
+  so a loop can tell whether the run is alive and what it last did
+  without parsing the log. It is change-gated (an unchanged view is not
+  rewritten) and written atomically. At exit the same file carries
+  `exit_code`, `stop_reason`, `reason` and `detail` beside the last view,
+  and `--on-exit <cmd>` runs with the same facts in the environment.
+- **Steering**: write `<store>.steer` beside the store
+  (`.tina/sessions.db.steer`), one directive per line:
+
+      steer: Use the read-only path for the migration; skip the docs.
+      stop: enough for today
+
+  The file is read once at each boundary — before every tool call and every
+  model request, and at every turn's start — and consumed. `steer:` becomes the
+  next input: a tool in flight finishes, the turn yields at the boundary and
+  the steer runs as its own turn (at a turn's start it is applied to that
+  turn's input, logged as a rewrite by `tina/steering`). `stop:` ends the turn
+  at the boundary with the reason, recorded in the log; a goal run then exits
+  130. A steer written while nothing runs waits for the next boundary, and one
+  written just before a crash is read by the next run's first turn. The plugin
+  is on by default; a config with an explicit `[plugins] enabled = […]` list
+  must name `tina/steering`.
+
 `/update` checks for a release. `/update install` downloads, requires a matching
 SHA-256 checksum, validates the archive, then requests approval through the
 configured channel before replacing a marked private bundle. Restart afterward.
