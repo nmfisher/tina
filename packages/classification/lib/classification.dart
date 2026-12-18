@@ -8,6 +8,7 @@ export 'src/classification/evidence.dart';
 export 'src/classification/store.dart';
 export 'src/classification/orchestrator.dart';
 export 'src/shared/fingerprint.dart';
+export 'src/shared/model_json.dart' show modelJsonObject;
 export 'src/classification/planning.dart';
 export 'src/classification/judgments.dart';
 export 'src/classification/local.dart';

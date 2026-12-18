@@ -8,6 +8,9 @@
 /// `assistant.tool_calls` / `role:"tool"` messages. Deltas stream as
 /// `choices[0].delta`; reasoning-capable servers put hidden text in
 /// `delta.reasoning_content`, which maps onto the core's reasoning events.
+/// Mistral's reasoning models instead change `delta.content`'s shape — a
+/// list of typed chunks (thinking, text) while reasoning and through the
+/// transition into the answer — which `applyFrame` reads chunk by chunk.
 /// A tool call's arguments may arrive split across chunks, keyed by the
 /// call's `index`.
 library;
@@ -108,16 +111,51 @@ final class ChatCompletionsBuilder with WireBuilderState {
       if (index != 0) continue; // n>1 is not a tina turn.
       final delta = raw['delta'];
       if (delta is Map<String, dynamic>) {
-        final rc = delta['reasoning_content'];
-        if (rc is String && rc.isNotEmpty) {
+        void reasoningDelta(String piece) {
+          if (piece.isEmpty) return;
           final starts = reasoning.isEmpty;
-          reasoning.write(rc);
-          out.add(ReasoningDelta(rc, startsBlock: starts));
+          reasoning.write(piece);
+          out.add(ReasoningDelta(piece, startsBlock: starts));
         }
-        final content = delta['content'];
-        if (content is String && content.isNotEmpty) {
-          text.write(content);
-          out.add(TextDelta(content));
+
+        void textDelta(String piece) {
+          if (piece.isEmpty) return;
+          text.write(piece);
+          out.add(TextDelta(piece));
+        }
+
+        final rc = delta['reasoning_content'];
+        if (rc is String) reasoningDelta(rc);
+        // Mistral's reasoning models change `delta.content`'s SHAPE
+        // mid-response (docs: Reasoning → Streaming): a list holding a
+        // ThinkChunk while thinking, then ONE transition list holding
+        // the closing ThinkChunk AND the first TextChunk, then plain
+        // strings for the rest of the answer. Reading only the string
+        // form dropped the thinking and, with it, the first piece of
+        // every answer — a chopped reply, and a chopped `{"` that made
+        // every classifier decision invalid JSON.
+        switch (delta['content']) {
+          case final String piece:
+            textDelta(piece);
+          case final List chunks:
+            for (final chunk in chunks) {
+              if (chunk is! Map<String, dynamic>) continue;
+              switch (chunk['type']) {
+                case 'thinking':
+                  final inner = chunk['thinking'];
+                  if (inner is! List) break;
+                  for (final part in inner) {
+                    final piece = part is Map<String, dynamic> ? part['text'] : null;
+                    if (piece is String) reasoningDelta(piece);
+                  }
+                case 'text':
+                  if (chunk['text'] is String) textDelta(chunk['text'] as String);
+                default:
+                  break; // citations, images: not transcript content
+              }
+            }
+          default:
+            break;
         }
         final searches = delta['web_search'];
         if (searches is List) {

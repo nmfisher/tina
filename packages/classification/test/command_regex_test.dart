@@ -85,6 +85,16 @@ void main() {
       expect(provider.closed, true);
     });
   }
+  test('a suggestion wrapped in a fence or a line of prose is unwrapped',
+      () async {
+    for (final wrapper in ['```json\n', 'Here you go:\n']) {
+      final provider = Provider(completed(
+        '$wrapper${jsonEncode({'pattern': pattern, 'explanation': 'Only the line count varies.'})}\n```'));
+      final result = await CommandRegexSuggester(() => provider).suggest(command);
+      expect(result.pattern, pattern, reason: 'wrapper: $wrapper');
+      expect(result.failure, isNull);
+    }
+  });
   test(
     'partial completions and provider failures cannot yield a draft',
     () async {

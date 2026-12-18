@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:tina_core/tina_core.dart';
 import '../../judgments.dart';
+import '../shared/model_json.dart';
 import 'category_catalog.dart';
 import 'classification_trace.dart';
 
@@ -182,8 +183,11 @@ final class MainAgentCategoryLearner implements CategoryLearner {
 }
 
 CategoryProposal _decode(String text) {
-  final json = jsonDecode(text) as Map;
-  if (json.length != 2 ||
+  // One JSON object, bare or wrapped (a fence, a line of prose) — the
+  // shape checks below still decide.
+  final json = modelJsonObject(text);
+  if (json == null ||
+      json.length != 2 ||
       !json.containsKey('existing_category') ||
       !json.containsKey('category')) {
     throw const FormatException('Invalid category proposal');

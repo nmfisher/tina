@@ -8,6 +8,7 @@ import 'src/permission_access.dart';
 export 'src/permission_access.dart';
 export 'src/permissions/precedent.dart';
 export 'src/permissions/precedent_store.dart';
+import 'src/shared/model_json.dart';
 
 final class PermissionJudgment {
   const PermissionJudgment(
@@ -335,13 +336,17 @@ const _decisionSchema = JsonOutputSchema(
 );
 
 /// Validate even schema-constrained replies: endpoints can ignore constraints
-/// and JSON mode guarantees syntax alone. Never extract a verdict from prose.
+/// and JSON mode guarantees syntax alone. A WRAPPER is tolerated — a code
+/// fence, a line of prose — provided the answer carries exactly one JSON
+/// object ([modelJsonObject]); ambiguous prose (no object, or several) is
+/// never resolved by picking, and the object still has to be the complete
+/// schema-valid decision.
 ({bool? allow, String reason, PermissionAccessAssessment assessment})? _verdict(
   String text,
 ) {
   try {
-    final value = jsonDecode(text);
-    if (value is! Map<String, dynamic> ||
+    final value = modelJsonObject(text);
+    if (value == null ||
         !{2, 5}.contains(value.length) ||
         value['reason'] is! String)
       return null;
