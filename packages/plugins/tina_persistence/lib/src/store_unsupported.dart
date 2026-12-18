@@ -74,6 +74,12 @@ final class SessionStore implements SessionStoreApi {
   List<StoreGap> checkGaps(String sessionId) => _refuse();
 
   @override
+  SliceCheck checkSlice(String sessionId) => _refuse();
+
+  @override
+  SliceRecovery? recoverSlice(String sessionId) => _refuse();
+
+  @override
   SessionDetails readDetails(String sessionId) => _refuse();
 
   @override

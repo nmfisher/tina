@@ -56,6 +56,11 @@ final class PersistencePlugin extends AgentPlugin {
   LeaseHolder? _reclaimed;
   LeaseHolder? get reclaimedLease => _reclaimed;
 
+  /// The slice recovery this resume performed, if any. Recorded into
+  /// the session log at mount.
+  SliceRecovery? _recovered;
+  SliceRecovery? get recoveredSlice => _recovered;
+
   /// One recovery fact, as the plugin's own opaque state: the log's
   /// record of what resume repaired, readable back by a later resume.
   void _recordRecovery(AgentLoop loop, Map<String, Object?> value) {
@@ -87,11 +92,23 @@ final class PersistencePlugin extends AgentPlugin {
           'writer lease was reclaimed.');
     }
     if (session.resuming) {
+      // An irregular slice (a gap, or duplicate seqs from two writers)
+      // recovers to its longest clean prefix instead of refusing: the
+      // store records what it dropped, the user is told, the log keeps
+      // the record. Only a slice with no clean prefix at all refuses.
+      final recovery = store.recoverSlice(session.id);
       final log = store.readEntries(session.id);
-      final gaps = store.checkGaps(session.id);
-      if (gaps.isNotEmpty) {
-        throw SessionStoreException(
-            'session ${session.id} is corrupt: ${gaps.join('; ')}');
+      if (recovery != null) {
+        _recovered = recovery;
+        terminal?.writeln('session ${session.id}: recovered from '
+            '${recovery.kind == SliceState.duplicate
+                ? 'duplicate sequence numbers (two writers appended to '
+                    'one session)'
+                : 'a gap in the sequence (entries missing)'} — dropped '
+            '${recovery.droppedRows} '
+            '${recovery.droppedRows == 1 ? 'entry' : 'entries'} from row '
+            '${recovery.fromRowId} on; resumed from ${log.length} clean '
+            '${log.length == 1 ? 'entry' : 'entries'}.');
       }
       final details = store.readDetails(session.id);
       _lastDetails = jsonEncode(details.toJson());
@@ -137,12 +154,22 @@ final class PersistencePlugin extends AgentPlugin {
       if (event != LogEvent.appended) return;
       _saveEntries(entries);
     });
-    // After the subscription, so the record itself persists.
+    // After the subscription, so the records themselves persist.
     final reclaimed = _reclaimed;
     if (reclaimed != null) {
       _recordRecovery(loop, {
         'kind': 'writer_lease_reclaimed',
         'lease': reclaimed.toJson(),
+      });
+    }
+    final recovered = _recovered;
+    if (recovered != null) {
+      _recordRecovery(loop, {
+        'kind': 'slice_recovered',
+        // The marker's own fields, under their names; its `kind` is the
+        // irregularity, which this record names separately.
+        'irregularity': recovered.kind.name,
+        ...recovered.toJson()..remove('kind'),
       });
     }
   }

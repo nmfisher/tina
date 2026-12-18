@@ -81,15 +81,18 @@ final class StoredSession {
       '${title == null ? '' : ', $title'})';
 }
 
-/// The Wasm store uses file order for its row keys.
+/// The Wasm store uses file order for its row keys. A recovery line
+/// (`t: recovery`) is a slice's recovery marker: rows of that session
+/// from `from` up to the marker are dropped.
 List<Map<String, Object?>> decodeWasmSessionLog(String text) {
   final rows = <Map<String, Object?>>[];
   for (final (index, line) in const LineSplitter().convert(text).indexed) {
     if (line.trim().isEmpty) continue;
     try {
       final row = jsonDecode(line);
-      if (row is! Map<String, Object?> || row['id'] is! String ||
-          !{'marker', 'entry', 'details'}.contains(row['t'])) {
+      if (row is! Map<String, Object?> ||
+          row['id'] is! String ||
+          !{'marker', 'entry', 'details', 'recovery'}.contains(row['t'])) {
         throw const FormatException('invalid session row');
       }
       rows.add({...row, '_key': rows.length + 1});
@@ -98,6 +101,38 @@ List<Map<String, Object?>> decodeWasmSessionLog(String text) {
     }
   }
   return rows;
+}
+
+/// The Wasm store's dropped ranges for [sessionId]: every recovery
+/// marker's `from` (inclusive) up to the marker's own key (exclusive).
+/// Rows of the session inside any range are not part of its slice.
+List<(int, int)> wasmDroppedRanges(
+    Iterable<Map<String, Object?>> rows, String sessionId) => [
+      for (final row in rows)
+        if (row['t'] == 'recovery' &&
+            row['id'] == sessionId &&
+            row['from'] is int)
+          (row['from'] as int, (row['_key'] as num).toInt()),
+    ];
+
+/// Whether [key] falls in one of the dropped [ranges].
+bool isDroppedRow(int key, List<(int, int)> ranges) =>
+    ranges.any((range) => key >= range.$1 && key < range.$2);
+
+/// The Wasm rows a reader of the store should see: every marker,
+/// details and recovery line, and only the entry lines no recovery
+/// marker of their session dropped.
+List<Map<String, Object?>> liveWasmRows(List<Map<String, Object?>> rows) {
+  final ranges = <String, List<(int, int)>>{};
+  return [
+    for (final row in rows)
+      if (row['t'] != 'entry' ||
+          !isDroppedRow(
+              (row['_key'] as num).toInt(),
+              ranges.putIfAbsent('${row['id']}',
+                  () => wasmDroppedRanges(rows, row['id'] as String))))
+        row,
+  ];
 }
 
 List<StoredSession> listWasmSessions(List<Map<String, Object?>> rows) {
@@ -147,6 +182,114 @@ final class StoreGap {
 
   @override
   String toString() => 'gap: no rows between $afterId and $beforeId';
+}
+
+/// What a session's `seq` run looks like in store order: intact, or
+/// irregular from one row on. A slice's rows must read 0, 1, 2, … — a
+/// row that jumps AHEAD of the run means rows are missing (a gap); one
+/// that repeats or goes BACK means two writers appended their own
+/// counters (a duplicate). Both used to be reported as one "gap".
+enum SliceState { clean, gap, duplicate }
+
+/// The verdict on one session's slice: its state and, when irregular,
+/// where the longest clean prefix ends — the first irregular row ends
+/// it, and everything from there on is what a recovery drops.
+final class SliceCheck {
+  const SliceCheck({
+    required this.state,
+    required this.cleanRows,
+    this.irregularRowId,
+    this.afterRowId,
+    this.irregularSeq,
+    this.expectedSeq,
+  });
+
+  final SliceState state;
+
+  /// Rows in the clean prefix: every row when clean.
+  final int cleanRows;
+
+  /// The first irregular row's store key (rowid, line key); null when
+  /// clean.
+  final int? irregularRowId;
+
+  /// The clean prefix's last row key; null when the prefix is empty.
+  final int? afterRowId;
+
+  /// The irregular row's `seq`, and the one the run expected there.
+  final int? irregularSeq;
+  final int? expectedSeq;
+
+  /// Whether a recovery has anything to keep: a clean slice, or one
+  /// whose irregularity is not its very first row.
+  bool get hasCleanPrefix => state == SliceState.clean || cleanRows > 0;
+
+  @override
+  String toString() => switch (state) {
+        SliceState.clean => 'clean ($cleanRows rows)',
+        SliceState.gap => 'gap at row $irregularRowId: seq $irregularSeq '
+            'where $expectedSeq was expected; $cleanRows clean rows before it',
+        SliceState.duplicate => 'duplicate at row $irregularRowId: seq '
+            '$irregularSeq where $expectedSeq was expected; $cleanRows clean '
+            'rows before it',
+      };
+}
+
+/// Walks a slice's rows in store order ([key]: the store's own row
+/// identity; [seq]: the row's payload `seq`, null read as 0, as the
+/// stores always have). The verdict is the FIRST irregularity — the
+/// longest clean prefix ends right before it — or clean. Shared by every
+/// store: the slice semantics are the contract's, not the medium's.
+SliceCheck classifySeqRun(List<({int key, int? seq})> rows) {
+  for (var i = 0; i < rows.length; i++) {
+    final seq = rows[i].seq ?? 0;
+    if (seq != i) {
+      return SliceCheck(
+        state: seq > i ? SliceState.gap : SliceState.duplicate,
+        cleanRows: i,
+        irregularRowId: rows[i].key,
+        afterRowId: i == 0 ? null : rows[i - 1].key,
+        irregularSeq: seq,
+        expectedSeq: i,
+      );
+    }
+  }
+  return SliceCheck(state: SliceState.clean, cleanRows: rows.length);
+}
+
+/// What a slice recovery did: kept the longest clean prefix, dropped
+/// the rest. The store records it as a recovery marker — the log's own
+/// account of what resume repaired.
+final class SliceRecovery {
+  const SliceRecovery({
+    required this.kind,
+    required this.afterRowId,
+    required this.fromRowId,
+    required this.droppedRows,
+    required this.at,
+  });
+
+  /// What the first dropped row was: a missing-seq run or a repeated one.
+  final SliceState kind;
+
+  /// The last kept row's store key; the prefix ends here.
+  final int afterRowId;
+
+  /// The first dropped row's store key.
+  final int fromRowId;
+
+  /// How many rows the recovery dropped.
+  final int droppedRows;
+
+  final DateTime at;
+
+  Map<String, Object?> toJson() => {
+        'kind': kind.name,
+        'after_rowid': afterRowId,
+        'from_rowid': fromRowId,
+        'dropped': droppedRows,
+        'at': at.toUtc().toIso8601String(),
+      };
 }
 
 /// Who holds a store's writer lease: the facts a refusal names and a
@@ -272,8 +415,21 @@ abstract interface class SessionStoreApi {
   /// The session's entries in order.
   List<SessionEntry> readEntries(String sessionId);
 
-  /// Holes in the session's slice — corruption, by construction.
+  /// Holes in the session's slice — corruption, by construction. Every
+  /// irregularity of the live rows (a recovered slice reads clean).
   List<StoreGap> checkGaps(String sessionId);
+
+  /// The slice's verdict: clean, or where its first gap / duplicate
+  /// sits and how long the clean prefix is.
+  SliceCheck checkSlice(String sessionId);
+
+  /// Recovery of an irregular slice: keeps the longest clean prefix and
+  /// drops everything from the first irregular row on — the log is
+  /// insert-only, so "drops" means a recovery marker every reader
+  /// honors, never a delete; the rows stay for an auditor. Returns what
+  /// was dropped, null when the slice is already clean. Throws when
+  /// there is no clean prefix to keep: refusal is the last resort.
+  SliceRecovery? recoverSlice(String sessionId);
 
   /// The session's stored details.
   SessionDetails readDetails(String sessionId);

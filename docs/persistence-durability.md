@@ -127,6 +127,30 @@ the whole log at open and flushes it at shutdown, so its two-writer
 failure is a whole-file clobber rather than duplicate rows — a lease
 there is the follow-up in `tin-lse2`'s ticket, writing the same file.
 
+## Slice recovery (gaps and duplicates)
+
+A session's rows must read `seq` 0, 1, 2, … in store order. A row that
+jumps **ahead** is a gap (entries missing); one that repeats or goes
+**back** is a duplicate (two writers appended their own counters — the
+case the lease above now prevents). Resume no longer refuses either.
+`checkSlice` names the state and the first irregularity; everything from
+that row on is dropped and the longest clean prefix is kept:
+`recoverSlice` appends **one** recovery marker row (`tina.recovery`: the
+session, the first dropped rowid, how many, which kind) in one
+transaction, and every reader — `readEntries`, `checkGaps`, `list`'s
+entry counts, the wasm line reader — honors it. Nothing is deleted: the
+log stays insert-only, the dropped rows stay for an auditor (a reader
+that does not know the marker still sees them and refuses, which is the
+safe direction), and a crash during recovery leaves either the
+irregular slice intact (the next open recovers again) or the recovered
+one — never half. New entries continue the prefix's run after the marker.
+The persistence plugin records the recovery as a session notice and as
+a `recovery` state entry in the session's own log. Refusal is the last
+resort: a slice whose **first** row is already irregular has no clean
+prefix and the resume fails, naming it. The history search reads rows
+directly and does not know markers: a dropped row can still surface in a
+search result, as the real (if disowned) history it is.
+
 ## Commit boundaries
 
 | Boundary | One FULL transaction contains |

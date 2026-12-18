@@ -15,6 +15,10 @@
 ///   {"t":"marker","at":...,"id":...,"title":...,"model":...,"details":...}
 ///   {"t":"entry","at":...,"id":...,"seq":n,"entry":{...}}
 ///   {"t":"details","at":...,"id":...,"model":...,"details":{...}}
+///   {"t":"recovery","at":...,"id":...,"from":key,"dropped":n,"kind":...}
+/// A recovery line marks the session's rows from `from` up to the line
+/// itself as dropped by a resume's recovery ([recoverSlice]); readers
+/// honor it, the rows stay for an auditor.
 library;
 
 import 'dart:convert';
@@ -153,17 +157,26 @@ final class WasiSessionStore implements SessionStoreApi {
   @override
   List<StoredSession> list() {
     _checkOpen();
-    return listWasmSessions(_lines);
+    return listWasmSessions(liveWasmRows(_lines));
+  }
+
+  /// The session's entry lines no recovery marker of its own dropped,
+  /// in file order.
+  Iterable<Map<String, Object?>> _liveEntries(String sessionId) {
+    final dropped = wasmDroppedRanges(_lines, sessionId);
+    return _lines.where((line) =>
+        line['t'] == 'entry' &&
+        line['id'] == sessionId &&
+        !isDroppedRow((line['_key'] as num).toInt(), dropped));
   }
 
   @override
   List<SessionEntry> readEntries(String sessionId) {
     _checkOpen();
     return [
-      for (final line in _lines)
-        if (line['t'] == 'entry' && line['id'] == sessionId)
-          decodePersistedEntry(
-              Map<String, Object?>.from(line['entry'] as Map)),
+      for (final line in _liveEntries(sessionId))
+        decodePersistedEntry(
+            Map<String, Object?>.from(line['entry'] as Map)),
     ];
   }
 
@@ -173,8 +186,7 @@ final class WasiSessionStore implements SessionStoreApi {
     final gaps = <StoreGap>[];
     int? previousKey;
     var expectedSeq = 0;
-    for (final line in _lines) {
-      if (line['t'] != 'entry' || line['id'] != sessionId) continue;
+    for (final line in _liveEntries(sessionId)) {
       final key = (line['_key'] as num).toInt();
       final seq = (line['seq'] as num).toInt();
       if (seq != expectedSeq) {
@@ -184,6 +196,46 @@ final class WasiSessionStore implements SessionStoreApi {
       previousKey = key;
     }
     return gaps;
+  }
+
+  @override
+  SliceCheck checkSlice(String sessionId) {
+    _checkOpen();
+    return classifySeqRun([
+      for (final line in _liveEntries(sessionId))
+        (key: (line['_key'] as num).toInt(), seq: (line['seq'] as num?)?.toInt()),
+    ]);
+  }
+
+  /// One recovery line, in memory like every write; the composition
+  /// root's flush makes it durable with the rest of the log.
+  @override
+  SliceRecovery? recoverSlice(String sessionId) {
+    _checkOpen();
+    final check = checkSlice(sessionId);
+    if (check.state == SliceState.clean) return null;
+    if (!check.hasCleanPrefix) {
+      throw SessionStoreException(
+          'session $sessionId is corrupt beyond recovery: $check. The '
+          'first entry already breaks the sequence, so there is no clean '
+          'prefix to resume from; refusing rather than starting over.');
+    }
+    final recovery = SliceRecovery(
+        kind: check.state,
+        afterRowId: check.afterRowId!,
+        fromRowId: check.irregularRowId!,
+        droppedRows: _liveEntries(sessionId).length - check.cleanRows,
+        at: DateTime.now().toUtc());
+    _lines.add({
+      ..._at(),
+      't': 'recovery',
+      'id': sessionId,
+      'from': recovery.fromRowId,
+      'after': recovery.afterRowId,
+      'dropped': recovery.droppedRows,
+      'kind': recovery.kind.name,
+    });
+    return recovery;
   }
 
   @override
