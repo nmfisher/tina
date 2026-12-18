@@ -41,6 +41,17 @@
 /// `TinaSynchronous`, and the matrix in docs/persistence-durability.md);
 /// every other store (grants, settings, channel checkpoints, memory)
 /// keeps FULL.
+///
+/// Single writer: a writable open takes the store's writer lease
+/// (`writer_lease.dart`, a sidecar file holding pid, start, host and a
+/// heartbeat), so a second PROCESS is refused with the holder's facts
+/// instead of appending with its own sequence counter — the cause
+/// behind a session whose log carried duplicate `seq`s after two agents
+/// shared it. Readers (`readOnly: true`) take no lease. The lease is
+/// per process: a child session's connection joins the one its parent
+/// took. A lease whose holder died is reclaimed by the next open and
+/// named by [SessionStore.reclaimedLease]; a holder deposed while its
+/// heartbeat lapsed finds out on the next beat and its link is poisoned.
 library;
 
 import '../session_store_api.dart';
@@ -51,10 +62,15 @@ import 'package:sqlite3/sqlite3.dart' show Database;
 import 'package:tina_core/tina_core.dart';
 import 'package:tina_sqlite/tina_sqlite.dart';
 
+// The lease is the native store's own; the wasm stub exports nothing
+// of it (store.dart's conditional export carries this file only natively).
+import 'writer_lease.dart';
+export 'writer_lease.dart';
+
 /// The link. Each persistence plugin owns its connection; [open] and
 /// [close] bracket it. Parent and child connections can share a file.
 final class SessionStore implements SessionStoreApi {
-  SessionStore._(this.file, this._db, this._log);
+  SessionStore._(this.file, this._db, this._log, [this._writer, this._reclaimed]);
 
   /// The store file's path.
   final String file;
@@ -62,8 +78,22 @@ final class SessionStore implements SessionStoreApi {
   final Database _db;
   final TinaEntryLog _log;
 
+  /// The process's writer lease on this file, for a writable open of a
+  /// file-backed store; null for a read-only open and for `:memory:`.
+  final WriterLease? _writer;
+
+  /// The holder whose stale lease this open reclaimed, when it did and
+  /// this is the first store on that lease.
+  final LeaseHolder? _reclaimed;
+
   /// The registry row's payload type.
   static const _markerType = 'tina.session';
+
+  /// A slice recovery marker's payload type: names the session, the first
+  /// dropped row and how many — the log's own account of what a resume
+  /// repaired. The rows it drops stay in the file for an auditor; every
+  /// reader honors the marker instead.
+  static const _recoveryType = 'tina.recovery';
 
   /// The store file's schema version. Bump when the layout changes; the
   /// open step refuses anything newer than this code knows. Version 2:
@@ -79,7 +109,18 @@ final class SessionStore implements SessionStoreApi {
 
   /// Open (or create) the store at [path]. Never silently degrades: a
   /// file from a newer schema throws before anything is written.
-  static SessionStore open(String path) {
+  ///
+  /// A writable open (the default) takes the store's single-writer
+  /// lease (`writer_lease.dart`): a second PROCESS is refused with the
+  /// holder's facts and the way forward, a stale lease is reclaimed and
+  /// named by [reclaimedLease]; other connections in this process — a
+  /// child session's — join the lease this process already holds.
+  /// [readOnly] takes none: listing, picking and replaying never write
+  /// session rows and must work while a tina runs. An in-memory store
+  /// has no second process and no lease.
+  static SessionStore open(String path,
+      {bool readOnly = false,
+      WriterLeaseIdentity lease = const WriterLeaseIdentity()}) {
     final Database db;
     try {
       db = openTinaDatabase(
@@ -91,9 +132,34 @@ final class SessionStore implements SessionStoreApi {
     } on Object catch (e) {
       throw SessionStoreException('cannot open session store $path', e);
     }
+    WriterLease? writer;
+    LeaseHolder? reclaimed;
+    if (!readOnly && path != ':memory:') {
+      try {
+        writer = WriterLease.acquire(path, identity: lease);
+      } on Object {
+        // Refused: this connection must not outlive the refusal.
+        db.close();
+        rethrow;
+      }
+      // The first store on a reclaimed lease carries the fact; the
+      // child sessions that join it do not.
+      reclaimed = writer.takeReclaimed();
+      // A heartbeat that finds the lease taken away poisons the link:
+      // the deposed run's next write fails instead of becoming a second
+      // writer — the same loud stop a broken store gets.
+      final log = TinaEntryLog.attach(db, table: 'log_registry');
+      writer.onLost((holder) => log.poison(StateError(
+          'writer lease lost to pid ${holder.pid} '
+          '(${holder.host}) while this run held the store')));
+      return SessionStore._(path, db, log, writer, reclaimed);
+    }
     return SessionStore._(
-        path, db, TinaEntryLog.attach(db, table: 'log_registry'));
+        path, db, TinaEntryLog.attach(db, table: 'log_registry'), writer);
   }
+
+  @override
+  LeaseHolder? get reclaimedLease => _reclaimed;
 
   Never _fail(String doing, Object e) =>
       throw SessionStoreException('session store $file failed while $doing', e);
@@ -258,14 +324,18 @@ final class SessionStore implements SessionStoreApi {
 
   /// One row per session, with latest metadata and entries counted by slice.
   /// Metadata updates and interleaved children do not create extra sessions.
+  /// Rows a recovery marker dropped are not entries any more; the marker
+  /// itself is the session's latest activity, like a details update.
   List<StoredSession> list() {
     try {
+      final rows = _log.readAll();
+      final dropped = _droppedRanges(rows);
       final sessions = <String, StoredSession>{};
       final counts = <String, int>{};
       final latest = <String, int>{};
       final savedAt = <String, DateTime?>{};
       final summaries = <String, String>{};
-      for (final row in _log.readAll()) {
+      for (final row in rows) {
         final payload = row.payload;
         if (_isMarker(payload)) {
           final id = payload['session_id'] as String;
@@ -283,8 +353,8 @@ final class SessionStore implements SessionStoreApi {
                 ? SessionDetails.fromJson(Map<String, Object?>.of(details))
                 : previous?.details,
           );
-        } else {
-          final id = payload['slice'] as String;
+        } else if (payload['slice'] case final String id) {
+          if (isDroppedRow(row.id, dropped[id] ?? const [])) continue;
           latest[id] = row.id;
           savedAt[id] = DateTime.tryParse(row.at);
           counts[id] = (counts[id] ?? 0) + 1;
@@ -309,6 +379,11 @@ final class SessionStore implements SessionStoreApi {
               summaries[id] = String.fromCharCodes(summary.runes.take(160));
             }
           }
+        } else if (_isRecovery(payload)) {
+          // A recovery is activity for the session it repaired.
+          final id = payload['session_id'] as String;
+          latest[id] = row.id;
+          savedAt[id] = DateTime.tryParse(row.at);
         }
       }
       return [
@@ -330,6 +405,23 @@ final class SessionStore implements SessionStoreApi {
     }
   }
 
+  bool _isRecovery(Map<String, Object?> payload) =>
+      payload['type'] == _recoveryType;
+
+  /// Every recovery marker's dropped range, per session: from the first
+  /// dropped row (inclusive) up to the marker's own rowid (exclusive) —
+  /// rows the log appended after the recovery are live again.
+  static Map<String, List<(int, int)>> _droppedRanges(
+      Iterable<TinaLogEntry> rows) {
+    final out = <String, List<(int, int)>>{};
+    for (final row in rows) {
+      final p = row.payload;
+      if (p['type'] != _recoveryType || p['from_rowid'] is! int) continue;
+      out.putIfAbsent('${p['session_id']}', () => []).add((p['from_rowid'] as int, row.id));
+    }
+    return out;
+  }
+
   /// The id of the registry row that begins [sessionId]'s slice.
   int _registryKey(String sessionId) {
     for (final row in _log.readAll()) {
@@ -343,14 +435,20 @@ final class SessionStore implements SessionStoreApi {
   /// The raw rows of one session's slice, oldest first — the registry
   /// row itself plus every entry row that names the session. Rows sit
   /// wherever interleaved writers put them; attribution, not contiguity,
-  /// assembles the slice. A resume or an auditor starts here.
+  /// assembles the slice. A resume or an auditor starts here. Rows a
+  /// recovery marker dropped are not part of the slice.
   List<TinaLogEntry> readLog(String sessionId) {
     try {
+      final rows = _log.readAll();
       final start = _registryKey(sessionId);
+      final dropped = _droppedRanges(rows)['$sessionId'] ?? const <(int, int)>[];
       return [
-        for (final row in _log.since(start - 1))
-          if (row.id == start ||
-              (!_isMarker(row.payload) && row.payload['slice'] == sessionId))
+        for (final row in rows)
+          if (row.id >= start &&
+              (row.id == start ||
+                  (!_isMarker(row.payload) &&
+                      row.payload['slice'] == sessionId &&
+                      !isDroppedRow(row.id, dropped))))
             row,
       ];
     } on Object catch (e) {
@@ -399,10 +497,70 @@ final class SessionStore implements SessionStoreApi {
     return out;
   }
 
+  /// The live rows of one session's slice, as the shared classifier sees
+  /// them: the store's rowid and the payload `seq`.
+  List<({int key, int? seq})> _seqRun(String sessionId) => [
+        for (final row in readLog(sessionId))
+          if (!_isMarker(row.payload))
+            (key: row.id, seq: (row.payload['seq'] as num?)?.toInt()),
+      ];
+
+  @override
+  SliceCheck checkSlice(String sessionId) {
+    try {
+      return classifySeqRun(_seqRun(sessionId));
+    } on SessionStoreException {
+      rethrow;
+    } on Object catch (e) {
+      _fail('checking session $sessionId', e);
+    }
+  }
+
+  /// Recovery appends ONE marker row in ONE transaction — atomic, so a
+  /// crash during recovery leaves either the unrecovered slice intact
+  /// (the next open recovers again) or the recovered one; never half.
+  @override
+  SliceRecovery? recoverSlice(String sessionId) {
+    final check = checkSlice(sessionId);
+    if (check.state == SliceState.clean) return null;
+    if (!check.hasCleanPrefix) {
+      throw SessionStoreException(
+          'session $sessionId is corrupt beyond recovery: $check. The '
+          'first entry already breaks the sequence, so there is no clean '
+          'prefix to resume from; refusing rather than starting over.');
+    }
+    final live = _seqRun(sessionId);
+    final recovery = SliceRecovery(
+        kind: check.state,
+        afterRowId: check.afterRowId!,
+        fromRowId: check.irregularRowId!,
+        droppedRows: live.length - check.cleanRows,
+        at: DateTime.now().toUtc());
+    try {
+      _log.append({
+        'type': _recoveryType,
+        'session_id': sessionId,
+        'from_rowid': recovery.fromRowId,
+        'after_rowid': recovery.afterRowId,
+        'dropped': recovery.droppedRows,
+        'kind': recovery.kind.name,
+        'at': recovery.at.toIso8601String(),
+      });
+    } on Object catch (e) {
+      _fail('recovering session $sessionId', e);
+    }
+    return recovery;
+  }
+
   /// Close the link. Every later call throws through the poison pill.
+  /// A writable link releases its hold on the writer lease; the last
+  /// store in this process on this file releases the lease itself.
   void close() {
     try {
-      _db.close();
+      _writer?.release();
+      // A poisoned link closed its own handle when it died; closing it
+      // again is not an error, it is over.
+      if (!_log.isBroken) _db.close();
     } on Object catch (e) {
       _fail('closing', e);
     }

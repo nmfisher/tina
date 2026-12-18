@@ -12,9 +12,12 @@ List<StoredSession> resumableSessions(String path, {bool wasm = false}) {
       all.where((s) => (s.details?.depth ?? 0) == 0).toList()
         ..sort((a, b) => b.lastActivityKey.compareTo(a.lastActivityKey));
   if (wasm) {
-    return mainSessions(listWasmSessions(decodeWasmSessionLog(File(path).readAsStringSync())));
+    return mainSessions(listWasmSessions(
+        liveWasmRows(decodeWasmSessionLog(File(path).readAsStringSync()))));
   }
-  final store = SessionStore.open(path);
+  // A reader: the picker never takes the store's writer lease, so it
+  // lists sessions while a tina is running on the store.
+  final store = SessionStore.open(path, readOnly: true);
   try {
     return mainSessions(store.list());
   } finally {

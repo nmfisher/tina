@@ -137,7 +137,8 @@ Object _resolveStore(String workspace, String? dbFlag, String? sessionFlag) {
         'has no session store ($sessionsPath). Start a session, or pass '
         '--session ID or --db FILE.');
   }
-  final sessions = SessionStore.open(sessionsPath);
+  // A reader beside a possibly running session: no writer lease.
+  final sessions = SessionStore.open(sessionsPath, readOnly: true);
   final List<StoredSession> listed;
   try {
     listed = sessions.list();

@@ -10,9 +10,13 @@ import 'history_tools.dart';
 
 /// Owns the session store and its log subscription. The application assembly
 /// supplies an opener for the chosen location, including :memory: in tests.
+/// [terminal], when the assembly has one, receives the session notices a
+/// resume must show — a reclaimed writer lease, a recovered slice.
 final class PersistencePlugin extends AgentPlugin {
-  PersistencePlugin({required this.openStore, this.settings, this.history});
+  PersistencePlugin(
+      {required this.openStore, this.settings, this.history, this.terminal});
   final SessionHistoryTools? history;
+  final Terminal? terminal;
 
   @override
   List<ToolSchema> get tools => history?.tools ?? const [];
@@ -47,6 +51,27 @@ final class PersistencePlugin extends AgentPlugin {
   bool _saved = false;
   (Object, StackTrace)? _saveFailure;
 
+  /// The writer lease this open reclaimed, if any — a previous run that
+  /// died holding the store. Recorded into the session log at mount.
+  LeaseHolder? _reclaimed;
+  LeaseHolder? get reclaimedLease => _reclaimed;
+
+  /// The slice recovery this resume performed, if any. Recorded into
+  /// the session log at mount.
+  SliceRecovery? _recovered;
+  SliceRecovery? get recoveredSlice => _recovered;
+
+  /// One recovery fact, as the plugin's own opaque state: the log's
+  /// record of what resume repaired, readable back by a later resume.
+  void _recordRecovery(AgentLoop loop, Map<String, Object?> value) {
+    loop.stateWriter(id)(PluginStateEntry.snapshot(
+        pluginId: id,
+        stateKey: 'recovery',
+        schemaVersion: 1,
+        value: value,
+        at: DateTime.now().toUtc().toIso8601String()));
+  }
+
   @override
   SessionSeed? openSession(PluginSession session) {
     if (_session != null) throw StateError('persistence plugin already opened');
@@ -54,12 +79,36 @@ final class PersistencePlugin extends AgentPlugin {
     _store = openStore();
     history?.currentSessionId = session.id;
     history?.registerStore();
+    // A lease this open reclaimed belonged to a run that died holding
+    // the store. Say so where the user looks; the session's own log
+    // gets the record once the loop is mounted (mountOn), so a later
+    // resume knows the run before it ended abruptly.
+    final reclaimed = store.reclaimedLease;
+    if (reclaimed != null) {
+      _reclaimed = reclaimed;
+      terminal?.writeln('session store ${store.file}: the previous run '
+          '(pid ${reclaimed.pid}, on ${reclaimed.host} since '
+          '${reclaimed.started.toIso8601String()}) is gone; its stale '
+          'writer lease was reclaimed.');
+    }
     if (session.resuming) {
+      // An irregular slice (a gap, or duplicate seqs from two writers)
+      // recovers to its longest clean prefix instead of refusing: the
+      // store records what it dropped, the user is told, the log keeps
+      // the record. Only a slice with no clean prefix at all refuses.
+      final recovery = store.recoverSlice(session.id);
       final log = store.readEntries(session.id);
-      final gaps = store.checkGaps(session.id);
-      if (gaps.isNotEmpty) {
-        throw SessionStoreException(
-            'session ${session.id} is corrupt: ${gaps.join('; ')}');
+      if (recovery != null) {
+        _recovered = recovery;
+        terminal?.writeln('session ${session.id}: recovered from '
+            '${recovery.kind == SliceState.duplicate
+                ? 'duplicate sequence numbers (two writers appended to '
+                    'one session)'
+                : 'a gap in the sequence (entries missing)'} — dropped '
+            '${recovery.droppedRows} '
+            '${recovery.droppedRows == 1 ? 'entry' : 'entries'} from row '
+            '${recovery.fromRowId} on; resumed from ${log.length} clean '
+            '${log.length == 1 ? 'entry' : 'entries'}.');
       }
       final details = store.readDetails(session.id);
       _lastDetails = jsonEncode(details.toJson());
@@ -105,6 +154,24 @@ final class PersistencePlugin extends AgentPlugin {
       if (event != LogEvent.appended) return;
       _saveEntries(entries);
     });
+    // After the subscription, so the records themselves persist.
+    final reclaimed = _reclaimed;
+    if (reclaimed != null) {
+      _recordRecovery(loop, {
+        'kind': 'writer_lease_reclaimed',
+        'lease': reclaimed.toJson(),
+      });
+    }
+    final recovered = _recovered;
+    if (recovered != null) {
+      _recordRecovery(loop, {
+        'kind': 'slice_recovered',
+        // The marker's own fields, under their names; its `kind` is the
+        // irregularity, which this record names separately.
+        'irregularity': recovered.kind.name,
+        ...recovered.toJson()..remove('kind'),
+      });
+    }
   }
 
   void _checkSaveFailure() {

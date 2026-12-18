@@ -97,4 +97,11 @@ mixin PoisonPillStore {
       // Closing a broken handle is best effort; the pill is already set.
     }
   }
+
+  /// Kills the link from outside a call: the handle closes and every
+  /// later call reports [cause], exactly as a failed call would. For a
+  /// wrapper that learns its right to write is gone (the session
+  /// store's writer lease, taken away while its heartbeat lapsed) — a
+  /// deposed writer must fail on its next write, not append.
+  void poison(Object cause) => _die(cause);
 }

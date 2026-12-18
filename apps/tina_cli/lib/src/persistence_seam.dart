@@ -17,11 +17,17 @@ class PersistenceWiring {
     required this.openStore,
     required this.restoreSessionSettings,
     required this.storedSessionModel,
+    this.openStoreReadOnly,
     this.closeStore,
   });
 
-  /// Opens (creating parents) the session store at [path].
+  /// Opens (creating parents) the session store at [path] for writing.
   final Object Function(String path) openStore;
+
+  /// Opens the store at [path] for reading only — never a lease, never a
+  /// session row; defaults to [openStore] for compositions without a
+  /// lease to take.
+  final Object Function(String path)? openStoreReadOnly;
 
   /// Replays a stored session's settings into the live settings.
   final void Function(Object settings, Object store, String sessionId)
@@ -40,9 +46,15 @@ PersistenceWiring? _injected;
 /// default (sqlite natively, none under wasm).
 set injectedPersistenceWiring(PersistenceWiring? wiring) => _injected = wiring;
 
-/// Opens (creating parents) the session store at [path].
-Object persistenceOpenStore(String path) =>
-    _injected?.openStore(path) ?? nativePersistenceOpenStore(path);
+/// Opens (creating parents) the session store at [path]: a writer by
+/// default (the store's single-writer lease is taken; a second process
+/// is refused), read-only with [readOnly] (no lease — for the reads a
+/// start performs beside its writer).
+Object persistenceOpenStore(String path, {bool readOnly = false}) {
+  final wiring = _injected;
+  if (wiring == null) return nativePersistenceOpenStore(path, readOnly: readOnly);
+  return readOnly ? (wiring.openStoreReadOnly ?? wiring.openStore)(path) : wiring.openStore(path);
+}
 
 /// Throws the store's "no such store" error (the session-listing path).
 Never persistenceNoStore(String storePath) => nativePersistenceNoStore(storePath);

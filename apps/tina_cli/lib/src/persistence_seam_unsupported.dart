@@ -1,7 +1,8 @@
 /// The no-`dart:ffi` persistence: none exists under wasm; reaching it is
 /// a wiring bug (the config must not select persistence there).
-Object nativePersistenceOpenStore(String path) => throw UnsupportedError(
-    'no sqlite persistence on this platform: the config must not select it');
+Object nativePersistenceOpenStore(String path, {bool readOnly = false}) =>
+    throw UnsupportedError(
+        'no sqlite persistence on this platform: the config must not select it');
 
 Never nativePersistenceNoStore(String storePath) => throw UnsupportedError(
     'no sqlite persistence on this platform: nothing to list');

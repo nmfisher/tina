@@ -106,6 +106,7 @@ PluginRegistry<SessionPluginContext> wasmEngineRegistry({
             final plugin = WasmPersistencePlugin(
               store: persistenceStore,
               settings: c.settings,
+              terminal: c.terminal,
             );
             onPersistence?.call(plugin);
             return plugin;

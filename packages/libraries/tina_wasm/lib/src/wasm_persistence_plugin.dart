@@ -19,7 +19,8 @@ final class WasmPersistencePlugin extends AgentPlugin {
   /// [store] is the already-loaded store (the composition root awaits
   /// the WASI preload before the assembly boots, so the plugin's
   /// synchronous lifecycle never waits on a stream).
-  WasmPersistencePlugin({required WasiSessionStore store, this.settings})
+  WasmPersistencePlugin(
+      {required WasiSessionStore store, this.settings, this.terminal})
       : _loaded = store,
         _store = store;
 
@@ -30,6 +31,10 @@ final class WasmPersistencePlugin extends AgentPlugin {
   int get order => -1000;
 
   final ScopedSettings? settings;
+
+  /// Where a resume's repairs are said (a recovered slice), as the
+  /// native plugin's notices are.
+  final Terminal? terminal;
 
   /// The loaded store handed in at construction; openSession adopts it.
   final WasiSessionStore _loaded;
@@ -51,6 +56,7 @@ final class WasmPersistencePlugin extends AgentPlugin {
   bool _saved = false;
   void Function()? _stopSettings;
   (Object, StackTrace)? _saveFailure;
+  SliceRecovery? _recovered;
 
   @override
   SessionSeed? openSession(PluginSession session) {
@@ -58,11 +64,20 @@ final class WasmPersistencePlugin extends AgentPlugin {
     _session = session;
     _store = _loaded;
     if (session.resuming) {
+      // Same recovery as the native store: keep the longest clean
+      // prefix, drop the rest with a marker, tell the user, record it.
+      final recovery = store.recoverSlice(session.id);
       final log = store.readEntries(session.id);
-      final gaps = store.checkGaps(session.id);
-      if (gaps.isNotEmpty) {
-        throw SessionStoreException(
-            'session ${session.id} is corrupt: ${gaps.join('; ')}');
+      if (recovery != null) {
+        _recovered = recovery;
+        terminal?.writeln('session ${session.id}: recovered from '
+            '${recovery.kind == SliceState.duplicate
+                ? 'duplicate sequence numbers'
+                : 'a gap in the sequence'} — dropped '
+            '${recovery.droppedRows} '
+            '${recovery.droppedRows == 1 ? 'entry' : 'entries'} from row '
+            '${recovery.fromRowId} on; resumed from ${log.length} clean '
+            '${log.length == 1 ? 'entry' : 'entries'}.');
       }
       final stored =
           store.list().where((saved) => saved.id == session.id).toList();
@@ -140,6 +155,20 @@ final class WasmPersistencePlugin extends AgentPlugin {
       if (event != LogEvent.appended) return;
       _saveEntries(entries);
     });
+    // After the subscription, so the record itself persists.
+    final recovered = _recovered;
+    if (recovered != null) {
+      loop.stateWriter(id)(PluginStateEntry.snapshot(
+          pluginId: id,
+          stateKey: 'recovery',
+          schemaVersion: 1,
+          value: {
+            'kind': 'slice_recovered',
+            'irregularity': recovered.kind.name,
+            ...recovered.toJson()..remove('kind'),
+          },
+          at: DateTime.now().toUtc().toIso8601String()));
+    }
   }
 
   @override
