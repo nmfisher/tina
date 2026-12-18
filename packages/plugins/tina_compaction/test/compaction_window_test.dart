@@ -130,15 +130,20 @@ void main() {
 
   test('a /model switch moves the trigger live, both directions', () async {
     // Start on a 1M window: 200K of history stays uncompacted. Switch
-    // to a 65K window: the SAME history is now over the 52K trigger and
-    // the next turn end compacts it. Switch back to 1M: the remaining
-    // history is under 800K again and nothing fires.
+    // to a 65K window: the SAME history is now past the window itself,
+    // so the next request's boundary compacts first (the oldest exchange
+    // that fits the small window's summary budget — the 100K-token reply
+    // alone cannot be summarized within 52K, so only the question
+    // before it goes), and the turn end, still over the 52K trigger,
+    // compacts again. Switch back to 1M: the remaining history is under
+    // 800K again and nothing fires.
     var window = 1000000;
     final provider = ScriptedProvider([
       turn('a' * 400000), // ~100K
       turn('b' * 400000), // ~200K total
-      turn('ok'), // first turn on the small window: compacts at its end
-      scriptedReply('summary after the switch'),
+      turn('ok'), // the boundary compaction's summary
+      scriptedReply('summary after the switch'), // the request itself
+      turn('ok'), // the turn-end trigger's summary
       turn('ok'), // back on the big window: nothing fires
     ]);
     final host = hostWith(
@@ -150,15 +155,17 @@ void main() {
 
     window = 65000; // the /model switch
     await host.send('three');
-    expect(provider.callCount, 4,
-        reason: 'the switch lowers the trigger; the turn end compacts');
-    expect(host.session.loop.log.whereType<CompactedEntry>(), hasLength(1));
+    expect(provider.callCount, 5,
+        reason: 'the boundary compaction, the request, the turn-end '
+            'compaction: a history past the window is brought back under '
+            'it progressively, one fitting portion at a time');
+    expect(host.session.loop.log.whereType<CompactedEntry>(), hasLength(2));
 
     window = 1000000; // switch back
     await host.send('four');
-    expect(provider.callCount, 5,
+    expect(provider.callCount, 6,
         reason: 'the remaining history is far under the big-window trigger');
-    expect(host.session.loop.log.whereType<CompactedEntry>(), hasLength(1));
+    expect(host.session.loop.log.whereType<CompactedEntry>(), hasLength(2));
   });
 
   test('an absolute override replaces the window fraction', () async {

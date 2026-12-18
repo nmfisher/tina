@@ -54,6 +54,55 @@ final class _PlanContext extends AgentPlugin {
   }
 }
 
+/// Compacts from the model-call boundary when armed.
+final class _BoundaryCompactor extends AgentPlugin {
+  bool armed = false;
+  bool refused = false;
+  AgentLoop? _loop;
+  @override
+  String get id => 'test/boundary-compactor';
+  @override
+  int get order => 900;
+  @override
+  void mountOn(AgentLoop loop) => _loop = loop;
+  @override
+  Future<void> beforeModelCall(TurnContext c) async {
+    if (!armed || _loop == null) return;
+    final view = _loop!.derive();
+    if (view.messages.length < 3) return;
+    try {
+      _loop!.compact(0, 1, 'sum');
+      c.messages = List.of(_loop!.derive().messages);
+    } on StateError {
+      refused = true;
+    }
+  }
+}
+
+/// Tries to compact from onPrompt — mid-turn, not a boundary.
+final class _MidTurnCompactor extends AgentPlugin {
+  bool armed = false;
+  bool refused = false;
+  AgentLoop? _loop;
+  @override
+  String get id => 'test/midturn-compactor';
+  @override
+  int get order => 901;
+  @override
+  void mountOn(AgentLoop loop) => _loop = loop;
+  @override
+  void onPrompt(TurnContext c) {
+    if (!armed || _loop == null) return;
+    final view = _loop!.derive();
+    if (view.messages.length < 2) return;
+    try {
+      _loop!.compact(0, 1, 'nope');
+    } on StateError {
+      refused = true;
+    }
+  }
+}
+
 void main() {
   test('session context appends after tool pairs and deduplicates on resume',
       () async {
@@ -431,7 +480,8 @@ void main() {
         isEmpty);
   });
 
-  test('compact is between-turns only and range-checked', () async {
+  test('compact is between turns or at a model-call boundary, and '
+      'range-checked', () async {
     final loop = AgentLoop(
         provider: ScriptedProvider([scriptedReply('x')]),
         plugins: [const _Echo()]);
@@ -443,6 +493,38 @@ void main() {
     // And a valid range survives:
     loop.compact(0, 1, 'sum');
     expect(loop.log.whereType<CompactedEntry>().single.summary, 'sum');
+  });
+
+  test('a plugin may compact at the model-call boundary; anywhere else '
+      'mid-turn is refused, and the boundary request carries the splice',
+      () async {
+    final compactor = _BoundaryCompactor();
+    final refusing = _MidTurnCompactor();
+    final loop = AgentLoop(
+        provider: ScriptedProvider([
+          scriptedReply('first reply'),
+          scriptedReply('second'),
+          scriptedReply('third')
+        ]),
+        plugins: [compactor, refusing]);
+    loop.mountPlugin(compactor);
+    loop.mountPlugin(refusing);
+    // Seeded with an earlier exchange so there is a range to compact.
+    await loop.runTurn(const Input('first', id: 't0'));
+    compactor.armed = true;
+    refusing.armed = true;
+    final outcome = await loop.runTurn(const Input('second', id: 't1'));
+
+    expect(outcome.stopReason, StopReason.complete);
+    expect(refusing.refused, isTrue,
+        reason: 'onPrompt is mid-turn, not a boundary');
+    expect(compactor.refused, isFalse);
+    final compacted = loop.log.whereType<CompactedEntry>().toList();
+    expect(compacted, hasLength(1));
+    expect(compacted.single.summary, 'sum');
+    // The request after the boundary was built from the spliced view.
+    final last = (loop.provider as ScriptedProvider).requests.last;
+    expect(last.messages.length, lessThan(4));
   });
 
   test('a seeded log is the resumed session: the first request carries it',

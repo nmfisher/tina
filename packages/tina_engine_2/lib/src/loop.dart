@@ -516,9 +516,13 @@ final class AgentLoop {
 
   /// Compact completed history: replace derived-message positions
   /// [from]..[to] (inclusive, as [derive] counts them today) with one
-  /// synthetic user message carrying [summary]. Between turns only — the
-  /// entry's range must address the list exactly as it stands when it is
-  /// appended, and mid-turn that list is about to grow. The dropped text
+  /// synthetic user message carrying [summary]. Between turns, or at a
+  /// model-call boundary (the `beforeModelCall` phase): the entry's
+  /// range must address the list exactly as it stands when it is
+  /// appended, and those are the moments where the list is settled —
+  /// every tool pair closed, the next request not yet built. Anywhere
+  /// else mid-turn the list is about to grow, and the call is refused.
+  /// The dropped text
   /// is gone from the derived view but the log stays append-only: the
   /// [CompactedEntry] records what was replaced.
   ///
@@ -532,9 +536,14 @@ final class AgentLoop {
   /// from the same precondition; a projection that throws propagates the
   /// error with nothing appended — one compaction, never two divergent
   /// histories.
+  /// True only during the `beforeModelCall` phase: the one mid-turn
+  /// moment where the derived view is settled enough to compact.
+  bool _atModelCallBoundary = false;
+
   void compact(int from, int to, String summary) {
-    if (_inTurn) {
-      throw StateError('compact between turns, not mid-turn');
+    if (_inTurn && !_atModelCallBoundary) {
+      throw StateError(
+          'compact between turns or at a model-call boundary, not mid-turn');
     }
     final view = derive();
     if (from < 0 || to < from || to >= view.messages.length) {
@@ -960,8 +969,18 @@ final class AgentLoop {
           ..decision = const Decision.allow();
         // A throwing request hook is fail-closed: this request is never
         // sent and the turn ends as an error before the provider call.
-        ctx = await _phase(
-            ctx, 'beforeModelCall', (p, c) => p.beforeModelCall(c));
+        // The phase is also the one point mid-turn where the transcript
+        // is as settled as between turns — every tool pair closed, the
+        // request not yet built — so compaction may run here: a request
+        // that would not fit the model's window is shrunk before it is
+        // sent (see [compact]).
+        _atModelCallBoundary = true;
+        try {
+          ctx = await _phase(
+              ctx, 'beforeModelCall', (p, c) => p.beforeModelCall(c));
+        } finally {
+          _atModelCallBoundary = false;
+        }
         if (_inputs.isNotEmpty)
           return await finish(
               StopReason.cancelled, 'continuing with new input');

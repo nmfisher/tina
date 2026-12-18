@@ -104,11 +104,16 @@ void main() {
     await app.host.send('one');
     await app.host.send('two');
     expect(app.host.session.loop.log.whereType<CompactedEntry>(), isEmpty);
-    // The switch: glm-4.6's 131072 window puts the trigger at ~104858,
-    // under the ~200K already in history. The next turn end compacts.
+    // The switch: glm-4.6's 131072 window is now BELOW the ~200K already
+    // in history, so the next request's boundary compacts first (the
+    // oldest exchange that fits the small window's summary budget), and
+    // the turn end, still over the ~104858 trigger, compacts again —
+    // progressively, one fitting portion at a time.
     app.host.switchModel('glm/glm-4.6');
     await app.host.send('three');
-    expect(app.host.session.loop.log.whereType<CompactedEntry>(), hasLength(1));
+    expect(app.host.session.loop.log.whereType<CompactedEntry>(), hasLength(2));
+    expect(app.host.session.loop.log.whereType<CompactedEntry>().first.replacedTo,
+        lessThan(3), reason: 'the boundary compaction summarized a portion');
   });
 
   test('the setting override is absolute and honored live', () async {
@@ -198,11 +203,13 @@ void main() {
     expect(app.host.session.loop.log.whereType<CompactedEntry>(), isEmpty);
     app.host.switchModel('glm/glm-4.6');
     await app.host.send('three');
-    expect(app.host.session.loop.log.whereType<CompactedEntry>(), hasLength(1));
+    // Over the window on this leg too: the boundary compacts a fitting
+    // portion and the turn end compacts another.
+    expect(app.host.session.loop.log.whereType<CompactedEntry>(), hasLength(2));
     // The setting path works on this leg too.
     app.settings.set(compactionThresholdSetting, 0, SettingScope.session);
     await app.host.send('four');
-    expect(app.host.session.loop.log.whereType<CompactedEntry>(), hasLength(1),
+    expect(app.host.session.loop.log.whereType<CompactedEntry>(), hasLength(2),
         reason: 'a written 0 disables further automatic compaction');
   });
 

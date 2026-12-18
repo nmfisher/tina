@@ -124,6 +124,7 @@ final class CompactionPlugin extends AgentPlugin {
     this.canCompact,
     this.readContextWindow,
     this.readThresholdOverride,
+    this.readOverflowEnabled,
   }) : assert(config.overThresholdMargin >= 1.0);
 
   @override
@@ -152,6 +153,10 @@ final class CompactionPlugin extends AgentPlugin {
   /// disables automatic compaction, matching the explicit config's
   /// `thresholdTokens <= 0` semantics. Read live each turn.
   final int? Function()? readThresholdOverride;
+
+  /// Whether the projected-overflow compaction is on (the
+  /// `tina/auto-compact/compact_on_overflow` setting). Defaults to on.
+  final bool Function()? readOverflowEnabled;
   @override
   List<Command> get commands => [
         Command(
@@ -171,8 +176,7 @@ final class CompactionPlugin extends AgentPlugin {
                 await loop.betweenTurns(() async {
                   if (cancel.cancelled) return;
                   final view = loop.derive();
-                  final split =
-                      _splitAtTokenBoundary(view.messages, _keepTokens());
+                  final split = _splitAtTokenBoundary(view.messages, _keepTokens());
                   if (split == null) {
                     terminal?.writeln(
                         'Nothing to compact: the transcript has no text to '
@@ -180,15 +184,28 @@ final class CompactionPlugin extends AgentPlugin {
                         'summarize once exchanges exist.');
                     return;
                   }
+                  // The manual path fits its summary request like the
+                  // automatic one: a session already past its window is
+                  // exactly when a user runs /compact, and a summary
+                  // request carrying the whole over-full history could
+                  // never be served.
+                  final fitted = _fitSummaryBudget(view.messages, split);
+                  if (fitted.to < split.to) {
+                    terminal?.writeln(
+                        'Compacting the oldest ${fitted.to - fitted.from + 1} '
+                        'messages that fit the context window; run /compact '
+                        'again for the rest.');
+                  }
                   final summary = await _summarize(loop,
-                      view.messages.sublist(split.from, split.to + 1), cancel);
+                      view.messages.sublist(fitted.from, fitted.to + 1),
+                      cancel);
                   if (_loop != loop || cancel.cancelled) return;
                   if (summary == null) {
                     terminal?.writeln('Compaction failed; history retained.');
                     return;
                   }
-                  loop.compact(
-                      split.from, split.to, '$compactionSummaryMarker$summary');
+                  loop.compact(fitted.from, fitted.to,
+                      '$compactionSummaryMarker$summary');
                   terminal?.writeln('Conversation compacted.');
                 });
               } finally {
@@ -246,6 +263,49 @@ final class CompactionPlugin extends AgentPlugin {
     final explicit = config.keepRecentTokens;
     if (explicit != null) return explicit;
     return effectiveKeptRecentTokens(contextWindow: readContextWindow?.call());
+  }
+
+  /// Before each model request: when the request as the context holds it
+  /// would not fit the model's window, compact NOW, at the boundary —
+  /// every tool pair is closed and the request is not yet built — and
+  /// hand the request the compacted view. This is the trigger the
+  /// between-turns check cannot cover: a tool-looping turn grows with
+  /// every round and never ends before the ceiling. One compaction per
+  /// boundary; a request that still does not fit afterwards is the
+  /// policy's to refuse before sending. It stands down when the
+  /// overflow knob is off, when automatic compaction is disabled outright
+  /// (a threshold of 0 — the user asked for no automatic compaction, and
+  /// gets the loud failure instead), when another context policy has the
+  /// floor, or against an unknown window (nothing to project against;
+  /// the turn-end trigger still runs on its fixed fallback).
+  @override
+  Future<void> beforeModelCall(TurnContext c) async {
+    final loop = _loop;
+    if (loop == null) return;
+    if (!(readOverflowEnabled?.call() ?? true)) return;
+    if (_baseThreshold() <= 0) return;
+    if (!(canCompact?.call() ?? true)) return;
+    final window = readContextWindow?.call();
+    if (window == null || window <= 0) return;
+    final estimate = estimateInputTokens(c.promptSections.join('\n\n'), [
+      ...c.messages,
+      ...c.requestTail,
+    ]);
+    if (estimate <= window) return;
+    final view = loop.derive();
+    final split = _splitAtTokenBoundary(view.messages, _keepTokens());
+    if (split == null) return; // nothing to summarize: the policy refuses
+    final cancel = _summaryCancel = CancelToken();
+    unawaited(c.whenCancelled.then((_) => cancel.cancel('turn cancelled')));
+    try {
+      await _compact(loop, view.messages, split, cancel);
+    } finally {
+      if (identical(_summaryCancel, cancel)) _summaryCancel = null;
+    }
+    if (c.cancelled || cancel.cancelled || _loop != loop) return;
+    // The request is built from the context's copy: give it the view as
+    // the derive now splices it, summary in place of the old half.
+    c.messages = List.of(loop.derive().messages);
   }
 
   @override
@@ -346,8 +406,38 @@ final class CompactionPlugin extends AgentPlugin {
     return _Split(0, messages.length - 1);
   }
 
+  /// Narrows [split] to the oldest portion whose estimated size fits
+  /// the summary request's budget ([summaryHistoryBudget]): the request
+  /// summarizes the history it sends, so it must itself fit the window.
+  /// At least one message is always attempted — a single message over
+  /// the budget is sent anyway and the provider's answer decides (the
+  /// policy refuses it before any round-trip when it cannot fit, and
+  /// the compaction is a silent skip, as any failed summary is).
+  _Split _fitSummaryBudget(List<Message> messages, _Split split) {
+    final budget = summaryHistoryBudget(readContextWindow?.call());
+    if (budget == null) return split;
+    var used = 0;
+    var to = split.from;
+    for (var i = split.from; i <= split.to; i++) {
+      final size = estimateTranscriptMessageChars(messages[i]) ~/ 4;
+      if (i > split.from && used + size > budget) break;
+      used += size;
+      to = i;
+    }
+    if (to == split.to) return split;
+    // Snap back to the LAST exchange boundary inside the budget, so the
+    // summary never ends on a question whose answer stays verbatim.
+    final starts = _turnStarts(messages);
+    int? snapped;
+    for (final start in starts) {
+      if (start > split.from && start <= to + 1) snapped = start;
+    }
+    return snapped == null ? _Split(split.from, to) : _Split(split.from, snapped - 1);
+  }
+
   Future<void> _compact(AgentLoop loop, List<Message> messages, _Split split,
       CancelToken cancel) async {
+    split = _fitSummaryBudget(messages, split);
     final history = messages.sublist(split.from, split.to + 1);
     final summary = await _summarize(loop, history, cancel, closeWithPrompt: true);
     if (_loop != loop || cancel.cancelled || summary == null) return;

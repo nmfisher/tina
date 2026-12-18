@@ -15,6 +15,8 @@
 library;
 
 import 'generation_options.dart';
+import 'http_error.dart';
+export 'http_error.dart' show retryAfter;
 import 'dart:async';
 import 'dart:convert';
 
@@ -214,34 +216,16 @@ final class AnthropicProvider extends LlmProvider
     if (response.statusCode != 200) {
       // The body is JSON, not SSE: an error envelope. Surface its message
       // without leaking the token — only the server's own words come
-      // through, truncated.
+      // through; a too-large prompt becomes the actionable overflow
+      // failure every wire shares (http_error.dart).
       final text = await utf8.decoder
           .bind(response.body)
           .fold(StringBuffer(), (b, c) => b..write(c))
           .then((b) => b.toString());
-      var message = 'HTTP ${response.statusCode}';
-      try {
-        final decoded = jsonDecode(text);
-        if (decoded is Map<String, dynamic>) {
-          final err = decoded['error'];
-          if (err is Map<String, dynamic> && err['message'] is String) {
-            message = '$message: ${err['message']}';
-          } else if (decoded['message'] is String) {
-            message = '$message: ${decoded['message']}';
-          }
-        }
-      } catch (_) {
-        // Non-JSON error body: the status line alone is the message.
-      }
-      final requiresUserAction =
-          response.statusCode == 401 || response.statusCode == 403;
-      yield StreamError(
-        message.length > 500 ? '${message.substring(0, 500)}…' : message,
-        statusCode: response.statusCode,
-        requiresUserAction: requiresUserAction,
-        providerCode: response.statusCode == 429 ? 'rate_limited' : null,
-        retryAfter: retryAfter(response.headers),
-      );
+      yield httpStreamError(
+          statusCode: response.statusCode,
+          text: text,
+          headers: response.headers);
       return;
     }
 
@@ -379,10 +363,3 @@ final class _Flag {
   bool stalled = false;
 }
 
-/// Parse a `Retry-After` header (seconds form only) if present.
-Duration? retryAfter(Map<String, String> headers) {
-  final v = headers['retry-after'];
-  if (v == null) return null;
-  final seconds = int.tryParse(v.trim());
-  return seconds == null ? null : Duration(seconds: seconds);
-}
