@@ -10,9 +10,13 @@ import 'history_tools.dart';
 
 /// Owns the session store and its log subscription. The application assembly
 /// supplies an opener for the chosen location, including :memory: in tests.
+/// [terminal], when the assembly has one, receives the session notices a
+/// resume must show — a reclaimed writer lease, a recovered slice.
 final class PersistencePlugin extends AgentPlugin {
-  PersistencePlugin({required this.openStore, this.settings, this.history});
+  PersistencePlugin(
+      {required this.openStore, this.settings, this.history, this.terminal});
   final SessionHistoryTools? history;
+  final Terminal? terminal;
 
   @override
   List<ToolSchema> get tools => history?.tools ?? const [];
@@ -47,6 +51,22 @@ final class PersistencePlugin extends AgentPlugin {
   bool _saved = false;
   (Object, StackTrace)? _saveFailure;
 
+  /// The writer lease this open reclaimed, if any — a previous run that
+  /// died holding the store. Recorded into the session log at mount.
+  LeaseHolder? _reclaimed;
+  LeaseHolder? get reclaimedLease => _reclaimed;
+
+  /// One recovery fact, as the plugin's own opaque state: the log's
+  /// record of what resume repaired, readable back by a later resume.
+  void _recordRecovery(AgentLoop loop, Map<String, Object?> value) {
+    loop.stateWriter(id)(PluginStateEntry.snapshot(
+        pluginId: id,
+        stateKey: 'recovery',
+        schemaVersion: 1,
+        value: value,
+        at: DateTime.now().toUtc().toIso8601String()));
+  }
+
   @override
   SessionSeed? openSession(PluginSession session) {
     if (_session != null) throw StateError('persistence plugin already opened');
@@ -54,6 +74,18 @@ final class PersistencePlugin extends AgentPlugin {
     _store = openStore();
     history?.currentSessionId = session.id;
     history?.registerStore();
+    // A lease this open reclaimed belonged to a run that died holding
+    // the store. Say so where the user looks; the session's own log
+    // gets the record once the loop is mounted (mountOn), so a later
+    // resume knows the run before it ended abruptly.
+    final reclaimed = store.reclaimedLease;
+    if (reclaimed != null) {
+      _reclaimed = reclaimed;
+      terminal?.writeln('session store ${store.file}: the previous run '
+          '(pid ${reclaimed.pid}, on ${reclaimed.host} since '
+          '${reclaimed.started.toIso8601String()}) is gone; its stale '
+          'writer lease was reclaimed.');
+    }
     if (session.resuming) {
       final log = store.readEntries(session.id);
       final gaps = store.checkGaps(session.id);
@@ -105,6 +137,14 @@ final class PersistencePlugin extends AgentPlugin {
       if (event != LogEvent.appended) return;
       _saveEntries(entries);
     });
+    // After the subscription, so the record itself persists.
+    final reclaimed = _reclaimed;
+    if (reclaimed != null) {
+      _recordRecovery(loop, {
+        'kind': 'writer_lease_reclaimed',
+        'lease': reclaimed.toJson(),
+      });
+    }
   }
 
   void _checkSaveFailure() {

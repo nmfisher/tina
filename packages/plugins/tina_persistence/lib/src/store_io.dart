@@ -41,6 +41,17 @@
 /// `TinaSynchronous`, and the matrix in docs/persistence-durability.md);
 /// every other store (grants, settings, channel checkpoints, memory)
 /// keeps FULL.
+///
+/// Single writer: a writable open takes the store's writer lease
+/// (`writer_lease.dart`, a sidecar file holding pid, start, host and a
+/// heartbeat), so a second PROCESS is refused with the holder's facts
+/// instead of appending with its own sequence counter — the cause
+/// behind a session whose log carried duplicate `seq`s after two agents
+/// shared it. Readers (`readOnly: true`) take no lease. The lease is
+/// per process: a child session's connection joins the one its parent
+/// took. A lease whose holder died is reclaimed by the next open and
+/// named by [SessionStore.reclaimedLease]; a holder deposed while its
+/// heartbeat lapsed finds out on the next beat and its link is poisoned.
 library;
 
 import '../session_store_api.dart';
@@ -51,16 +62,29 @@ import 'package:sqlite3/sqlite3.dart' show Database;
 import 'package:tina_core/tina_core.dart';
 import 'package:tina_sqlite/tina_sqlite.dart';
 
+// The lease is the native store's own; the wasm stub exports nothing
+// of it (store.dart's conditional export carries this file only natively).
+import 'writer_lease.dart';
+export 'writer_lease.dart';
+
 /// The link. Each persistence plugin owns its connection; [open] and
 /// [close] bracket it. Parent and child connections can share a file.
 final class SessionStore implements SessionStoreApi {
-  SessionStore._(this.file, this._db, this._log);
+  SessionStore._(this.file, this._db, this._log, [this._writer, this._reclaimed]);
 
   /// The store file's path.
   final String file;
 
   final Database _db;
   final TinaEntryLog _log;
+
+  /// The process's writer lease on this file, for a writable open of a
+  /// file-backed store; null for a read-only open and for `:memory:`.
+  final WriterLease? _writer;
+
+  /// The holder whose stale lease this open reclaimed, when it did and
+  /// this is the first store on that lease.
+  final LeaseHolder? _reclaimed;
 
   /// The registry row's payload type.
   static const _markerType = 'tina.session';
@@ -79,7 +103,18 @@ final class SessionStore implements SessionStoreApi {
 
   /// Open (or create) the store at [path]. Never silently degrades: a
   /// file from a newer schema throws before anything is written.
-  static SessionStore open(String path) {
+  ///
+  /// A writable open (the default) takes the store's single-writer
+  /// lease (`writer_lease.dart`): a second PROCESS is refused with the
+  /// holder's facts and the way forward, a stale lease is reclaimed and
+  /// named by [reclaimedLease]; other connections in this process — a
+  /// child session's — join the lease this process already holds.
+  /// [readOnly] takes none: listing, picking and replaying never write
+  /// session rows and must work while a tina runs. An in-memory store
+  /// has no second process and no lease.
+  static SessionStore open(String path,
+      {bool readOnly = false,
+      WriterLeaseIdentity lease = const WriterLeaseIdentity()}) {
     final Database db;
     try {
       db = openTinaDatabase(
@@ -91,9 +126,34 @@ final class SessionStore implements SessionStoreApi {
     } on Object catch (e) {
       throw SessionStoreException('cannot open session store $path', e);
     }
+    WriterLease? writer;
+    LeaseHolder? reclaimed;
+    if (!readOnly && path != ':memory:') {
+      try {
+        writer = WriterLease.acquire(path, identity: lease);
+      } on Object {
+        // Refused: this connection must not outlive the refusal.
+        db.close();
+        rethrow;
+      }
+      // The first store on a reclaimed lease carries the fact; the
+      // child sessions that join it do not.
+      reclaimed = writer.takeReclaimed();
+      // A heartbeat that finds the lease taken away poisons the link:
+      // the deposed run's next write fails instead of becoming a second
+      // writer — the same loud stop a broken store gets.
+      final log = TinaEntryLog.attach(db, table: 'log_registry');
+      writer.onLost((holder) => log.poison(StateError(
+          'writer lease lost to pid ${holder.pid} '
+          '(${holder.host}) while this run held the store')));
+      return SessionStore._(path, db, log, writer, reclaimed);
+    }
     return SessionStore._(
-        path, db, TinaEntryLog.attach(db, table: 'log_registry'));
+        path, db, TinaEntryLog.attach(db, table: 'log_registry'), writer);
   }
+
+  @override
+  LeaseHolder? get reclaimedLease => _reclaimed;
 
   Never _fail(String doing, Object e) =>
       throw SessionStoreException('session store $file failed while $doing', e);
@@ -400,9 +460,14 @@ final class SessionStore implements SessionStoreApi {
   }
 
   /// Close the link. Every later call throws through the poison pill.
+  /// A writable link releases its hold on the writer lease; the last
+  /// store in this process on this file releases the lease itself.
   void close() {
     try {
-      _db.close();
+      _writer?.release();
+      // A poisoned link closed its own handle when it died; closing it
+      // again is not an error, it is over.
+      if (!_log.isBroken) _db.close();
     } on Object catch (e) {
       _fail('closing', e);
     }

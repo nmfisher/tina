@@ -149,6 +149,92 @@ final class StoreGap {
   String toString() => 'gap: no rows between $afterId and $beforeId';
 }
 
+/// Who holds a store's writer lease: the facts a refusal names and a
+/// reclaim records. Pure data with a one-line JSON codec, so every
+/// composition that takes leases writes the same bytes beside the same
+/// store — the native sqlite store today; a wasm adopter would write
+/// the same file and the two would honor each other's lease.
+final class LeaseHolder {
+  const LeaseHolder(
+      {required this.pid,
+      required this.started,
+      required this.host,
+      required this.heartbeat});
+
+  /// The holding process.
+  final int pid;
+
+  /// When the holder took the lease (UTC).
+  final DateTime started;
+
+  /// The machine the holder runs on — a pid means nothing elsewhere.
+  final String host;
+
+  /// The holder's last heartbeat (UTC); its age is how a lease goes stale.
+  final DateTime heartbeat;
+
+  Map<String, Object?> toJson() => {
+        'pid': pid,
+        'started': started.toUtc().toIso8601String(),
+        'host': host,
+        'heartbeat': heartbeat.toUtc().toIso8601String(),
+      };
+
+  /// The lease file's whole content: one JSON line.
+  String encode() => jsonEncode({'tina_writer_lease': 1, ...toJson()});
+
+  /// Parses a lease file's content. Null when it is not a lease this
+  /// codec wrote — another format, a truncated write, junk — which a
+  /// taker treats as no lease rather than guess at a holder.
+  static LeaseHolder? tryParse(String text) {
+    try {
+      final json = jsonDecode(text);
+      if (json is! Map<String, dynamic> ||
+          json['tina_writer_lease'] != 1 ||
+          json['pid'] is! int) {
+        return null;
+      }
+      final started = DateTime.tryParse('${json['started']}');
+      final heartbeat = DateTime.tryParse('${json['heartbeat']}');
+      if (started == null || heartbeat == null) return null;
+      return LeaseHolder(
+          pid: json['pid'] as int,
+          started: started,
+          host: '${json['host']}',
+          heartbeat: heartbeat);
+    } on FormatException {
+      return null;
+    }
+  }
+}
+
+/// How a lease sees itself, the clock and liveness. Pure, so the
+/// no-`dart:io` stub stays shape-compatible; the native lease fills the
+/// nulls from the real process, and tests supply a second process's.
+final class WriterLeaseIdentity {
+  const WriterLeaseIdentity(
+      {this.pid, this.host, this.now, this.pidAlive, this.cadence});
+
+  /// This process's pid; null means the real one.
+  final int? pid;
+
+  /// This machine's name; null means the real one.
+  final String? host;
+
+  /// The clock the lease stamps and judges heartbeats by; null means
+  /// wall time.
+  final DateTime Function()? now;
+
+  /// Whether a pid is alive on this host, where that can be told. Null
+  /// means unknown: staleness by heartbeat age decides. A `false` makes
+  /// that holder stale at once; a `true` never overrides the age rule.
+  final bool Function(int pid)? pidAlive;
+
+  /// The heartbeat cadence; null means the production [writerLeaseCadence]
+  /// (5 s). A test plays a beat in milliseconds.
+  final Duration? cadence;
+}
+
 /// The store surface the persistence plugin uses. One store owns one
 /// file; [createSession] registers a session (with its first entries),
 /// [append] extends it, [updateDetails] revises its metadata, and the
@@ -158,6 +244,13 @@ final class StoreGap {
 abstract interface class SessionStoreApi {
   /// The store file's path (store-native string).
   String get file;
+
+  /// The holder whose stale lease this open reclaimed, when it did: a
+  /// run that died holding the store, and this open took over. Null on a
+  /// clean take, on a read-only open (readers take no lease) and on
+  /// stores that take none (an in-memory store; a composition without
+  /// the lease yet).
+  LeaseHolder? get reclaimedLease;
 
   /// Register [id] with its first [entries], returning the registry key.
   int createSession(String id,

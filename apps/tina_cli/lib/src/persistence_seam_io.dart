@@ -5,8 +5,14 @@ import 'package:tina_settings/tina_settings.dart';
 import 'assembly.dart' show AssemblyWriter;
 
 /// The native persistence over sqlite (see `persistence_seam.dart`).
-Object nativePersistenceOpenStore(String path) {
-  final store = SessionStore.open(path);
+///
+/// A store opened here is a WRITER unless [readOnly] is set: it takes
+/// the store's single-writer lease, and a second process is refused
+/// with the holder's facts. Readers — listing, picking, replaying a
+/// resumed session's settings — pass [readOnly] and take no lease, so
+/// they work while a tina runs.
+Object nativePersistenceOpenStore(String path, {bool readOnly = false}) {
+  final store = SessionStore.open(path, readOnly: readOnly);
   return store;
 }
 
@@ -14,7 +20,7 @@ Never nativePersistenceNoStore(String storePath) =>
     throw SessionStoreException('no session store at $storePath');
 
 void nativePersistenceListSessions(Object writer, String storePath) {
-  final store = SessionStore.open(storePath);
+  final store = SessionStore.open(storePath, readOnly: true);
   try {
     final sessions = store.list();
     if (sessions.isEmpty) {

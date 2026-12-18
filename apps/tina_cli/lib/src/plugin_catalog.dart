@@ -449,6 +449,10 @@ PluginRegistry<SessionPluginContext> firstPartyPlugins() => PluginRegistry(
       (c) => PersistencePlugin(
         openStore: c.openStore! as SessionStoreOpener,
         settings: c.settings,
+        // Resume repairs (a reclaimed writer lease, a recovered slice)
+        // are session notices: shown where the user looks, never a
+        // silent repair.
+        terminal: c.terminal,
         history: c.sessionStorePath == null
             ? null
             // The history tools ride the mode policy; a composition

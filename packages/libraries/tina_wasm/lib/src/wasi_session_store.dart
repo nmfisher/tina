@@ -45,6 +45,11 @@ final class WasiSessionStore implements SessionStoreApi {
   @override
   final String file;
 
+  /// The wasm store takes no writer lease (yet): its whole-file flush
+  /// at shutdown has no second-writer story to record.
+  @override
+  LeaseHolder? get reclaimedLease => null;
+
   final WasmPreopens _preopens;
   final fs.Types _fs;
   final List<Map<String, Object?>> _lines;

@@ -94,6 +94,39 @@ writer around COMMIT at both levels and verifies atomic recovery.
 Settings restoration before plugin construction and persistence restoration
 still read independently. There is no shared cross-plugin session loader.
 
+## Single writer
+
+A store opened for writing takes the store's **writer lease**
+(`tina_persistence/lib/src/writer_lease.dart`): a sidecar file
+`<store>.writer-lock` holding the holder's pid, start time, host and a
+heartbeat, refreshed every 5 s by one ~150-byte rewrite (temp file renamed
+over; never a store write). A second **process** opening the store for
+writing is refused with those facts and the way forward — close the other
+tina; a lease whose holder is gone is reclaimed automatically — and no
+override flag exists: a live lease is never stolen. Readers (`readOnly:
+true`: session listing, picking, settings replay before the writer opens)
+take no lease and keep working while a tina runs. Parent and child sessions
+open their own connections to one file in one process; the child joins the
+lease its parent took, and the last connection to close releases it.
+
+A lease goes stale after three cadences without a heartbeat (15 s), or at
+once when the holder's pid is provably gone on the same host (`/proc` on
+Linux; elsewhere age alone decides — a pid means nothing across hosts).
+The next open reclaims a stale lease, names the dead holder
+(`SessionStore.reclaimedLease`), and the persistence plugin records the
+reclaim in the session log and as a session notice. A holder that was
+deposed while its heartbeat lapsed (a suspended machine) finds out on its
+next beat: it never writes over the new holder, and its link is poisoned —
+its next append fails loudly instead of becoming a second writer. A killed
+holder's lease file is as durable as the store's own NORMAL-mode tail: the
+OS holds the bytes through `kill -9`, and a power loss can only make the
+lease *unreadable* (treated as no lease) or *stale*, never falsely fresh.
+
+The wasm session store (`WasiSessionStore`) takes no lease yet: it loads
+the whole log at open and flushes it at shutdown, so its two-writer
+failure is a whole-file clobber rather than duplicate rows — a lease
+there is the follow-up in `tin-lse2`'s ticket, writing the same file.
+
 ## Commit boundaries
 
 | Boundary | One FULL transaction contains |

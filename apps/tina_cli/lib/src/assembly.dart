@@ -533,7 +533,9 @@ final class SessionAssembly {
     }
 
     if (options.sessionId != null) {
-      final stored = openStore();
+      // A read: the settings replay takes no lease, so it never
+      // competes with the writer the plugin opens right after it.
+      final stored = persistenceOpenStore(path, readOnly: true);
       try {
         diagnostics?.stage?.call('settings-replay-start');
         restoreSessionSettings(

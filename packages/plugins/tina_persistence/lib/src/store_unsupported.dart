@@ -15,10 +15,14 @@ final class SessionStore implements SessionStoreApi {
   SessionStore._(this.file);
 
   /// Never succeeds under wasm: opening a store needs sqlite (dart:ffi).
-  /// The wasm composition root injects `WasiSessionStore` instead.
-  static SessionStore open(String path) => throw UnsupportedError(
-      'the sqlite session store is native-only; wasm uses the injected '
-      'WasiSessionStore seam');
+  /// The wasm composition root injects `WasiSessionStore` instead. The
+  /// signature mirrors the real store's so native call sites compile.
+  static SessionStore open(String path,
+          {bool readOnly = false,
+          WriterLeaseIdentity lease = const WriterLeaseIdentity()}) =>
+      throw UnsupportedError(
+          'the sqlite session store is native-only; wasm uses the injected '
+          'WasiSessionStore seam');
 
   /// Mirrors the real store's schema marker so a stub-typed reader keeps
   /// compiling against the same surface.
@@ -26,6 +30,9 @@ final class SessionStore implements SessionStoreApi {
 
   @override
   final String file;
+
+  @override
+  LeaseHolder? get reclaimedLease => null;
 
   Never _refuse() =>
       throw UnsupportedError('sqlite session store is native-only');
