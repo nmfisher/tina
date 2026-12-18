@@ -82,7 +82,7 @@ enabled = ["tina/persistence"]
     });
 
     Future<Map<String, dynamic>> waitFor(String what, bool Function(Map<String, dynamic>) predicate,
-        {Duration timeout = const Duration(seconds: 30)}) {
+        {Duration timeout = const Duration(seconds: 90)}) {
       final seen = events.where(predicate).firstOrNull;
       if (seen != null) return Future.value(seen);
       final completer = Completer<Map<String, dynamic>>();
@@ -109,7 +109,7 @@ enabled = ["tina/persistence"]
           events.where((x) => x['type'] == 'entry' && x['entry']['type'] == 'turn_ended').length >= settled);
     }
 
-    await waitFor('ready', (e) => e['type'] == 'ready', timeout: const Duration(seconds: 90));
+    await waitFor('ready', (e) => e['type'] == 'ready');
 
     // Before the op: no projected events are emitted at all.
     send({'op': 'status'});

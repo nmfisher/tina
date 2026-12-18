@@ -267,9 +267,16 @@ harness reads is a view of it.
   carries its source entry's `seq`, so a page's `nextAfterSeq` resumes the
   stream after a disconnect without a gap or a repeat.
 - **Status**: `<store>.status` beside the session store
-  (`.tina/sessions.db.status`) is written at exit with the exit code, stop
-  reason and detail, and `--on-exit <cmd>` runs with the same facts in the
-  environment.
+  (`.tina/sessions.db.status`) is a compact view of the log, rewritten
+  whenever the session changes while the run lives — phase (`idle`,
+  `thinking`, `tool`, `waiting-approval`), the open turn, the model, token
+  spend, the last tool with its outcome, elapsed time and exit code, the
+  last error's diagnostic, and `steer_pending` when a steer is waiting —
+  so a loop can tell whether the run is alive and what it last did
+  without parsing the log. It is change-gated (an unchanged view is not
+  rewritten) and written atomically. At exit the same file carries
+  `exit_code`, `stop_reason`, `reason` and `detail` beside the last view,
+  and `--on-exit <cmd>` runs with the same facts in the environment.
 - **Steering**: write `<store>.steer` beside the store
   (`.tina/sessions.db.steer`), one directive per line:
 
