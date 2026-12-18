@@ -902,13 +902,17 @@ final class AgentLoop {
       // A throwing input guard is fail-closed: the turn stops before the
       // user message is recorded and before the provider is called; the
       // raw `input_recorded` entry stays in the log.
+      // The comparison is against the input as the PREVIOUS kept plugin
+      // left it, not against the phase's start: with the latter, every
+      // plugin after one that rewrote the input also read as a rewrite
+      // (its copy carried the new text) and was logged as the author.
+      var beforeInput = ctx.input;
       ctx = await _phase(
         ctx,
         'onInput',
         (p, c) => p.onInput(c),
         keep: (p, c) {
-          final before = ctx.input;
-          if (c.input.text != before.text || c.input.id != before.id) {
+          if (c.input.text != beforeInput.text || c.input.id != beforeInput.id) {
             changedBy = p.id;
             _append(InputRewrittenEntry(
                 turnId: turnId,
@@ -916,6 +920,7 @@ final class AgentLoop {
                 text: c.input.text,
                 at: _now()));
           }
+          beforeInput = c.input;
         },
       );
       if (_cancel.cancelled)

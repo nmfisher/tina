@@ -27,6 +27,8 @@ final class _Echo extends AgentPlugin {
 }
 
 void main() {
+  rewriteAttributionTests();
+
   test('turn_started names the model the turn went to', () async {
     final loop = AgentLoop(
         provider: ScriptedProvider([scriptedReply('hi')], model: 'mistral-5-flash'),
@@ -147,5 +149,42 @@ void main() {
     expect(detail.length, lessThanOrEqualTo(2048));
     expect(detail, endsWith('…'));
     expect(loop.log.last, isA<TurnEndedEntry>());
+  });
+}
+
+/// One rewriter, two bystanders: only the rewriter is logged as the
+/// author of the rewrite. (The phase used to compare every plugin's copy
+/// against the phase's starting input, so each bystander's copy — which
+/// carried the rewritten text — read as a second rewrite.)
+final class _Bystander extends AgentPlugin {
+  const _Bystander(this.id);
+  @override
+  final String id;
+  @override
+  int get order => 200;
+}
+
+final class _Rewriter extends AgentPlugin {
+  const _Rewriter();
+  @override
+  String get id => 'test/rewriter';
+  @override
+  int get order => 150;
+  @override
+  void onInput(TurnContext c) {
+    c.input = c.input.withText('${c.input.text} (rewritten)');
+  }
+}
+
+void rewriteAttributionTests() {
+  test('input_rewritten names the plugin that rewrote, and only it',
+      () async {
+    final loop = AgentLoop(
+        provider: ScriptedProvider([scriptedReply('ok')]),
+        plugins: const [_Rewriter(), _Bystander('test/a'), _Bystander('test/b')]);
+    await loop.runTurn(const Input('hello', id: 'i1'));
+    final rewrites = loop.log.whereType<InputRewrittenEntry>().toList();
+    expect(rewrites.map((e) => e.pluginId), ['test/rewriter']);
+    expect(rewrites.single.text, 'hello (rewritten)');
   });
 }
