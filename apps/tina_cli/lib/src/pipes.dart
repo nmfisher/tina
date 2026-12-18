@@ -23,6 +23,13 @@
 ///   each setting's resolved value and scope, secrets masked.
 /// * `{"op":"history","afterSeq":N,"limit":M}` — page committed log
 ///   entries through the live snapshot, as a front end would.
+/// * `{"op":"events","afterSeq":N,"limit":M,"kinds":["tool_call",…]}` —
+///   page the headless event projection of the log (session_events.dart:
+///   tool calls and results, model responses, turn boundaries, errors,
+///   recoveries — every event carrying its source entry's `seq`) and
+///   subscribe this connection to the live projection, filtered by
+///   `kinds`; a page's `nextAfterSeq` resumes the stream after a
+///   disconnect without a gap or a repeat.
 /// * `{"op":"notices","afterSeq":N,"limit":M}` — page notices explicitly.
 /// * `{"op":"complete","name":"/mode","prefix":"a"}` — command completion.
 /// * `{"op":"operation","plugin":"tina/mode","operation":"set",
@@ -38,7 +45,9 @@
 /// feature projections the TUI consumes — live chat previews, plugin
 /// state — plus active tools, pending questions, the plugin list and the
 /// notice watermark), `status`, `receipt`, `entry` (one per committed log
-/// entry, JSON exactly as the session log serializes it), `notice` (and a
+/// entry, JSON exactly as the session log serializes it), `event` (one
+/// per projected headless event, after an `events` op; same `seq` as its
+/// entry), `events-page` (the `events` op's reply), `notice` (and a
 /// `notices-expired` marker when records have aged out), `cancel`,
 /// `approval` (a request awaiting an answer), `approval-result` (the
 /// answer's outcome), `question-result`, `history-page`, `notice-page`,
@@ -55,6 +64,8 @@ import 'dart:collection';
 import 'dart:convert';
 
 import 'pipes_stdio.dart';
+
+import 'session_events.dart';
 
 import 'package:tina_approvals/tina_approvals.dart'
     show ApprovalDecision, ApprovalRequest, StreamApprovalChannel;
@@ -281,6 +292,16 @@ final class _SessionPipes {
           for (final entry in page.entries) {
             lastSeq = (entry['seq'] as num).toInt();
             _queue({'type': 'entry', 'seq': lastSeq, 'entry': entry});
+            // The projected view of the same entry, same seq — only for
+            // a client that asked for events (the `events` op).
+            final projected = _projector.project(entry);
+            if (_eventKinds != null) {
+              for (final event in projected) {
+                if (eventKindAdmitted(event.kind, _eventKinds)) {
+                  _queue({'type': 'event', 'event': event.toJson()});
+                }
+              }
+            }
           }
         }
         _queueNotices(snapshot);
@@ -331,6 +352,13 @@ final class _SessionPipes {
   }
 
   var _lastNoticeSeq = -1;
+
+  /// The headless event projection (session_events.dart): every entry
+  /// flows through it in log order whether or not a client reads events,
+  /// so a late `events` subscription still has every tool call's name to
+  /// match its results against. Null kinds: no client asked for events.
+  final _projector = SessionEventProjector();
+  Set<String>? _eventKinds;
 
   /// The most recent snapshot the observation loop saw; the paging ops
   /// read through it so a page reflects the session now, not the attach
@@ -590,6 +618,8 @@ final class _SessionPipes {
           });
         case 'history':
           _history(decoded);
+        case 'events':
+          _events(decoded);
         case 'notices':
           _noticePage(decoded);
         case 'complete':
@@ -664,6 +694,73 @@ final class _SessionPipes {
         for (final entry in page.entries)
           freezeSnapshotValue(entry) as Map<String, Object?>,
       ],
+    });
+  }
+
+  /// Pages the headless event projection (session_events.dart) of the
+  /// committed log through the live snapshot, and subscribes this
+  /// connection to the live projection from then on, filtered by `kinds`
+  /// (absent or empty: every kind). The cursor is the log's own seq: the
+  /// page carries every admitted event of every entry after `afterSeq`,
+  /// a later `{"op":"events","afterSeq":N}` with the page's
+  /// `nextAfterSeq` resumes without a gap or a repeat, and no page splits
+  /// one entry's events (a failed turn's `turn_ended` and `error` share a
+  /// seq and travel together). Re-projected from the start each time — the
+  /// projection is a pure function of the log, so this costs a pass, not
+  /// a second writer.
+  void _events(Map<String, dynamic> request) {
+    final afterSeq = _pageArg(request['afterSeq'], -1);
+    final limit = _pageArg(request['limit'], 256);
+    final kinds = request['kinds'];
+    final filter = <String>{};
+    if (kinds is List) {
+      for (final kind in kinds) {
+        if (kind is! String || !sessionEventKinds.contains(kind)) {
+          throw ArgumentError('unknown event kind: $kind '
+              '(kinds: ${sessionEventKinds.toList()..sort()})');
+        }
+        filter.add(kind);
+      }
+    } else if (kinds != null) {
+      throw ArgumentError('kinds must be a list of event kinds');
+    }
+    _eventKinds = filter.isEmpty ? <String>{} : filter;
+    final admitted = _eventKinds!.isEmpty ? null : _eventKinds;
+    final projector = SessionEventProjector();
+    final events = <Map<String, Object?>>[];
+    var cursor = -1, through = -1, hasMore = false;
+    while (true) {
+      final page = connection.history(
+          snapshot: _liveSnapshot, afterSeq: cursor, limit: 256);
+      if (page.entries.isEmpty) break;
+      for (final entry in page.entries) {
+        final seq = (entry['seq'] as num).toInt();
+        through = seq;
+        final projected = [
+          for (final event in projector.project(entry))
+            if (event.seq > afterSeq && eventKindAdmitted(event.kind, admitted))
+              event.toJson()
+        ];
+        if (projected.isEmpty) continue;
+        if (events.length + projected.length > limit && events.isNotEmpty) {
+          hasMore = true;
+          break;
+        }
+        events.addAll(projected);
+      }
+      cursor = page.nextAfterSeq;
+      if (hasMore || !page.hasMore) break;
+    }
+    _queue({
+      'type': 'events-page',
+      if (request['id'] case final id?) 'for': id,
+      'afterSeq': afterSeq,
+      'nextAfterSeq': events.isEmpty ? afterSeq : events.last['seq'],
+      'throughSeq': through,
+      'hasMore': hasMore,
+      'live': true,
+      'kinds': admitted?.toList() ?? sessionEventKinds.toList()..sort(),
+      'events': events,
     });
   }
 
