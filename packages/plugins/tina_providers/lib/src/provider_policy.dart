@@ -40,6 +40,18 @@ const Duration rateLimitBackoffCap = Duration(seconds: 60);
 /// would push the cumulative total past it surfaces instead.
 const Duration rateLimitBackoffWorstCase = Duration(minutes: 5);
 
+/// Extra attempts an EMPTY completion may take on its OWN per-request
+/// budget: a response that ended cleanly (finish_reason=stop / DONE) with
+/// no text, no reasoning and no tool call — the failure behind a headless
+/// run that "just stopped". Distinct from reasoning-only output (which
+/// has the shared reasoning recovery) and from output-limit truncation
+/// (finish_reason=length/max_tokens). The same request is resent — the
+/// provider may serve a different sample — with no injected instruction;
+/// after the budget the turn FAILS with the wire's diagnostic instead of
+/// ending as a blank reply. 0 (the `empty_response_retries` setting)
+/// makes the first empty completion terminal, still loud.
+const int emptyResponseRetryLimit = 2;
+
 /// Whether [error] is a CONNECTION-PHASE transport failure: the
 /// request never produced response bytes — host lookup, socket
 /// errors, connection refused/reset, TLS handshake. Detected by the
@@ -262,6 +274,27 @@ final class _Spend {
   int turn = 0;
 }
 
+/// The failure a wire that delivers its empty reply as a COMPLETION with
+/// no usable blocks becomes at the policy: the OpenAI-compatible wire's
+/// own shape for `[DONE]` with nothing in it — model, finish reason,
+/// requested output limit (when the wire reported one), usage and
+/// reasoning. A completion held as empty never saw a reasoning delta
+/// (reasoning observed classifies as reasoning-only), so its chars are
+/// known to be zero; the diagnostic's usage is the attempt's, already
+/// booked — the error carries none, like every other terminal here.
+StreamError _emptyCompletionError(String model, MessageComplete completion) {
+  final usage = completion.usage;
+  final limit = completion.diagnostics?.outputLimit;
+  return StreamError(
+      '$model returned an empty response '
+      '(finish_reason=${completion.stopReason}, '
+      'requested max_output=${limit ?? 'unknown'}, '
+      'usage input=${usage?.inputTokens ?? 'unknown'} '
+      'output=${usage?.outputTokens ?? 'unknown'}, reasoning chars=0).',
+      providerCode: 'empty_completion',
+      transient: true);
+}
+
 final class _PolicyProvider extends LlmProvider
     implements StructuredOutputProvider, PrefixCompactionProvider, DeferredToolsProvider {
   _PolicyProvider(
@@ -424,6 +457,11 @@ final class _PolicyProvider extends LlmProvider
         // capped so a throttled turn surfaces instead of hanging.
         var rateLimitRetries = 0;
         var rateLimitWaited = Duration.zero;
+        // The empty-completion budget is per REQUEST (one send), like the
+        // 429 budget above, and separate from both it and the shared
+        // recovery: a 429 never spends it, and an empty completion never
+        // spends theirs.
+        var emptyRetries = 0;
         var attempts = targets.length;
         pool:
         for (var attempt = 0; attempt < attempts && live; attempt++) {
@@ -447,6 +485,11 @@ final class _PolicyProvider extends LlmProvider
           StreamError? error;
           var published = false;
           var reasoned = false;
+          // A clean completion with nothing usable, held back from the
+          // consumer until the stream ends: a retry must not publish it
+          // (the engine would end the turn as a blank reply), and the
+          // budget's end turns it into the failure below.
+          MessageComplete? empty;
           final gate = policy._gates.putIfAbsent(
               target.gateKey ?? target.id,
               () => LaunchGate(
@@ -462,6 +505,7 @@ final class _PolicyProvider extends LlmProvider
           while (live) {
             published = false;
             reasoned = false;
+            empty = null;
             if (gate.waiting)
               output
                   .add(StreamNotice('Waiting for ${target.id} request slot…'));
@@ -519,14 +563,27 @@ final class _PolicyProvider extends LlmProvider
                 if (event is StreamError) {
                   settle(event.usage);
                   failure = event;
-                } else {
-                  if (event is MessageComplete) {
-                    complete = true;
-                    settle(event.usage ?? TokenUsage.zero);
+                } else if (event is MessageComplete) {
+                  complete = true;
+                  settle(event.usage ?? TokenUsage.zero);
+                  if (classifyEmptyCompletion(event.content, event.stopReason,
+                          reasoningObserved: reasoned) ==
+                      EmptyCompletionCause.transient) {
+                    // A clean stop with nothing usable: held back, not
+                    // published — the empty-completion budget below
+                    // either resends or fails the turn with a diagnostic.
+                    // Reasoning observed makes it reasoning-only (the
+                    // shared recovery's), length/max_tokens makes it an
+                    // output limit: neither is ever held here.
+                    empty = event;
+                  } else {
+                    published = true;
+                    output.add(event);
                   }
-                  if (event is TextDelta ||
-                      event is ToolCallStart ||
-                      event is MessageComplete) published = true;
+                } else {
+                  if (event is TextDelta || event is ToolCallStart) {
+                    published = true;
+                  }
                   if (event is ReasoningDelta) reasoned = true;
                   output.add(event);
                 }
@@ -550,9 +607,11 @@ final class _PolicyProvider extends LlmProvider
             release?.call();
             release = null;
             if (!live) return;
+            // A copy promotes: `empty` itself is written in the listener.
+            final held = empty;
             error = failure ??
                 (complete
-                    ? null
+                    ? (held == null ? null : _emptyCompletionError(model, held))
                     : const StreamError(
                         'provider stream ended without completion',
                         transient: true));
@@ -695,6 +754,41 @@ final class _PolicyProvider extends LlmProvider
                 '${error.error} - stalled; retrying from where the '
                 'response left off.'));
             continue pool;
+          }
+          // Empty completion: a clean stop with no text, reasoning or
+          // tool call resends the SAME request on its own per-request
+          // budget — the provider may serve a different sample — with no
+          // injected instruction (a "continue" nudge risks loops).
+          // Consulted after the shared recovery on purpose: an attempt
+          // that observed reasoning is reasoning-only and never reaches
+          // this block, and finish_reason=length/max_tokens is an output
+          // limit, so no attempt spends two budgets and no budget re-arms
+          // another. Nothing was published, so nothing is replayed, and
+          // every attempt's usage was booked above exactly once.
+          // Exhausted (or disabled): the turn FAILS with the wire's
+          // diagnostic and the count — never as a blank reply.
+          if (error.providerCode == 'empty_completion' &&
+              !published &&
+              !error.requiresUserAction) {
+            final limit = policy.limits.emptyResponseRetries;
+            if (limit > 0 && emptyRetries < limit) {
+              emptyRetries++;
+              attempts = attempt + 2; // room for exactly this retry
+              output.add(StreamNotice(
+                  'empty response - attempt ${emptyRetries + 1}/${limit + 1}: '
+                  'the model stopped without text, reasoning or a tool '
+                  'call; resending the same request.'));
+              continue pool;
+            }
+            output.add(StreamError(
+                '${error.error} Empty response on ${emptyRetries + 1} of '
+                '${limit + 1} attempts (empty_response_retries=$limit); '
+                'the turn fails here instead of ending as a blank reply. '
+                'Re-prompt the turn, or restart the run, once the '
+                'provider is serving content.',
+                providerCode: 'empty_completion',
+                transient: true));
+            return;
           }
           if (published ||
               error.requiresUserAction ||

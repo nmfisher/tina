@@ -11,6 +11,7 @@ final providerLimitSettings = <SettingDefinition<int>>[
     'min_request_interval_ms': ('Minimum request interval (ms)', 0),
     'max_concurrent_requests': ('Concurrent requests', 4),
     'rate_limit_retries': ('Rate-limit retries', 5),
+    'empty_response_retries': ('Empty-response retries', 2),
   }.entries)
     SettingDefinition<int>(
       id: 'tina/providers/${field.key}',
@@ -19,7 +20,9 @@ final providerLimitSettings = <SettingDefinition<int>>[
           ? 'Spaces requests for this conversation and its subagents. Separate conversations have independent counters. 0 means unlimited.'
           : field.key == 'rate_limit_retries'
               ? 'Extra attempts a rate-limited (HTTP 429) request may take with backoff before any answer is published, on a budget separate from other retries. 0 disables: a 429 fails immediately.'
-              : 'Applies to this conversation and its subagents. 0 disables this limit.',
+              : field.key == 'empty_response_retries'
+                  ? 'Extra attempts when the model stops cleanly with no text, reasoning or tool call: the same request is resent, on a budget separate from other retries. After the budget the turn fails with the diagnostic instead of ending as a blank reply. 0 disables: the first empty response fails immediately.'
+                  : 'Applies to this conversation and its subagents. 0 disables this limit.',
       defaultValue: field.value.$2,
       kind: SettingKind.integer,
       minimum: 0,
