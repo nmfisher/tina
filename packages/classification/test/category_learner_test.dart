@@ -89,6 +89,21 @@ void main() {
     },
   );
 
+  test('a proposal wrapped in a fence or a line of prose is unwrapped',
+      () async {
+    for (final wrapper in ['```json\n', 'Here is the proposal:\n']) {
+      final provider =
+          Provider(complete('$wrapper$proposal\n```'));
+      final learner = MainAgentCategoryLearner(() => provider);
+      final result = await learner.propose(
+        question: initialCategoryQuestions().first,
+        input: 'hello',
+        cancellation: JudgmentCancellation(),
+      );
+      expect(result.category!.id, 'greeting', reason: 'wrapper: $wrapper');
+    }
+  });
+
   test(
     'models without constrained generation still get no tools and are validated',
     () async {

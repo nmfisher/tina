@@ -42,6 +42,10 @@ Stream<StreamEvent> completed(String text, {String reason = 'end_turn'}) =>
       MessageComplete(content: [TextBlock(text)], stopReason: reason),
     );
 
+/// A complete, schema-valid decision.
+const fullDecision =
+    '{"decision":"ALLOW","reason":"Read-only.","accesses":[],"coverage":"complete","unresolved":[]}';
+
 void main() {
   precedentInputTests();
 
@@ -274,6 +278,41 @@ void main() {
             : null,
       );
       expect(provider.closed, true);
+    });
+  }
+  for (final answer in [
+    // The full decision as Mistral's smaller models wrap it: a fence,
+    // or a line of prose first. One object, strictly validated.
+    '```json\n$fullDecision\n```',
+    '```\n$fullDecision\n```',
+    'Here is the decision:\n$fullDecision',
+    '$fullDecision\nThat is my assessment.',
+  ]) {
+    test('unwraps one wrapped JSON verdict: ${answer.substring(0, 12)}…',
+        () async {
+      final provider = Provider((_) => completed(answer));
+      final result = await PermissionClassifier(() => provider)
+          .classify({'command': 'ls'});
+      expect(result.allow, true);
+      expect(result.failure, isNull);
+      expect(result.assessment.coverage, PermissionAccessCoverage.complete);
+    });
+  }
+  for (final answer in [
+    // Wrapped, and genuinely invalid: the wrapper never rescues it.
+    '```json\n{"decision":"ALLOW","reason":"Read-only.","accesses":[],'
+        '"coverage":"complete","unresolved":[\n```',
+    '```json\n{"decision":"MAYBE","reason":"?","accesses":[],"coverage":"complete","unresolved":[]}\n```',
+    'Example: {"decision":"DENY","reason":"x"}\nDecision: $fullDecision',
+  ]) {
+    test('a wrapped but invalid verdict still fails cleanly: '
+        '${answer.substring(0, 16)}…', () async {
+      final provider = Provider((_) => completed(answer));
+      final result = await PermissionClassifier(() => provider)
+          .classify({'command': 'ls'});
+      expect(result.allow, isNull);
+      expect(result.failure, 'returned an invalid JSON decision');
+      expect(provider.systems, hasLength(2), reason: 'one retry, then fail');
     });
   }
   test(

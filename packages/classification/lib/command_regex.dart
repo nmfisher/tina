@@ -5,6 +5,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:tina_core/tina_core.dart';
 
+import 'src/shared/model_json.dart';
+
 final class CommandRegexSuggestion {
   const CommandRegexSuggestion({this.pattern, this.explanation, this.failure});
   final String? pattern;
@@ -169,8 +171,10 @@ CommandRegexSuggestion _requirePrefixSuggestion(
 CommandRegexSuggestion _parse(String answer) {
   try {
     if (answer.length > 8192) throw const FormatException();
-    final value = jsonDecode(answer);
-    if (value is! Map ||
+    // One JSON object, bare or wrapped (a fence, a line of prose) — the
+    // shape checks below still decide.
+    final value = modelJsonObject(answer);
+    if (value == null ||
         value.length != 2 ||
         value['pattern'] is! String ||
         value['explanation'] is! String) {
