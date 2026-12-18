@@ -127,6 +127,98 @@ class CompletionDiagnostics {
   });
 }
 
+/// A request the model cannot serve because the prompt is larger than its
+/// context window — as the provider said so, with the numbers when it
+/// gave them. Permanent for this request: no retry budget may spend on
+/// it, and "continue" can never work; the session's context is full.
+class ContextOverflow {
+  const ContextOverflow({this.promptTokens, this.windowTokens});
+
+  /// The prompt's size as the provider counted it, when it said.
+  final int? promptTokens;
+
+  /// The window it was measured against, when it said.
+  final int? windowTokens;
+}
+
+/// The `providerCode` a too-large request carries on its [StreamError]:
+/// terminal in every policy — never retried, never failed over.
+const contextOverflowCode = 'context_overflow';
+
+final _overflowShapes = <RegExp>[
+  // OpenAI: error.code = context_length_exceeded; the message names
+  // "maximum context length".
+  RegExp(r'context_length_exceeded', caseSensitive: false),
+  RegExp(r'maximum context length', caseSensitive: false),
+  // Anthropic: "prompt is too long: 215019 tokens > 200000 maximum".
+  RegExp(r'prompt is too long', caseSensitive: false),
+  // Gemini: "…Token count exceeds the maximum limit of 1048576 tokens
+  // per request"; other gateways: "request exceeds the context window".
+  RegExp(r'exceeds the (?:maximum|context)', caseSensitive: false),
+  RegExp(r'too many (?:input |prompt )?tokens', caseSensitive: false),
+];
+
+final _promptOverWindow = RegExp(r'(\d[\d,]*)\s*(?:tokens?)?\s*>\s*(\d[\d,]*)');
+final _requestedOverMax = RegExp(
+    r'maximum context length is\s+(\d[\d,]*).*?requested\s+(\d[\d,]*)',
+    caseSensitive: false,
+    dotAll: true);
+final _exceedsLimit = RegExp(r'exceeds the maximum limit of\s+(\d[\d,]*)',
+    caseSensitive: false);
+
+int? _num(String? digits) =>
+    digits == null ? null : int.parse(digits.replaceAll(',', ''));
+
+/// Whether [text] — a provider's error body or status line — says the
+/// REQUEST WAS TOO LARGE for the model's context window, and the numbers
+/// it named. Liberal in matching (servers word this many ways; the raw
+/// text is kept by the caller), strict in what counts: an output-limit
+/// error ("max_output", "finish_reason=length") never matches.
+ContextOverflow? contextOverflowIn(String text) {
+  if (text.contains('finish_reason=length') ||
+      text.contains('output_limit') ||
+      text.contains('max_output')) {
+    return null;
+  }
+  if (!_overflowShapes.any((shape) => shape.hasMatch(text))) return null;
+  final over = _promptOverWindow.firstMatch(text);
+  if (over != null) {
+    return ContextOverflow(
+        promptTokens: _num(over.group(1)), windowTokens: _num(over.group(2)));
+  }
+  final requested = _requestedOverMax.firstMatch(text);
+  if (requested != null) {
+    return ContextOverflow(
+        promptTokens: _num(requested.group(2)),
+        windowTokens: _num(requested.group(1)));
+  }
+  final limit = _exceedsLimit.firstMatch(text);
+  return ContextOverflow(windowTokens: _num(limit?.group(1)));
+}
+
+/// What the user reads when the context is full: exactly what to do, and
+/// the numbers. [promptTokens] null when the provider gave none;
+/// [estimated] marks a size tina projected before sending, not one the
+/// provider reported. [source] is the raw text — kept, never lost.
+String contextOverflowMessage({
+  int? promptTokens,
+  int? windowTokens,
+  bool estimated = false,
+  required String source,
+}) {
+  final size = promptTokens == null
+      ? (estimated ? 'is larger than the window' : 'is too large')
+      : 'is ${estimated ? 'projected at about ' : ''}$promptTokens tokens';
+  final window = windowTokens == null
+      ? ''
+      : " and this model's context window is $windowTokens";
+  return "The session's context is full: the next request $size$window, "
+      'so no request can succeed — continuing cannot work. Start a new '
+      'session and carry the task over (a summary or a plan file), or '
+      'enable compaction (the tina/auto-compact plugin) so tina '
+      'summarizes before the ceiling. [$source]';
+}
+
 /// Why a completed response contains no usable answer or tool call. Only a
 /// transient empty response should be retried with the same request.
 enum EmptyCompletionCause { transient, outputLimit, filtered, reasoningOnly }

@@ -18,3 +18,4 @@ export 'src/sse.dart';
 export 'src/streaming.dart';
 
 export 'src/generation_options.dart';
+export 'src/http_error.dart';

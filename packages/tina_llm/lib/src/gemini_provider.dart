@@ -11,6 +11,7 @@
 library;
 
 import 'generation_options.dart';
+import 'http_error.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -340,31 +341,12 @@ final class GeminiProvider extends LlmProvider
     );
   }
 
-  Future<StreamError> _httpError(HttpResponse response) async {
-    final text = await response.body
-        .transform(utf8.decoder)
-        .fold(StringBuffer(), (b, c) => b..write(c))
-        .then((b) => b.toString());
-    var message = 'HTTP ${response.statusCode}';
-    try {
-      final decoded = jsonDecode(text);
-      if (decoded is Map<String, dynamic>) {
-        final err = decoded['error'];
-        if (err is Map<String, dynamic> && err['message'] is String) {
-          message = '$message: ${err['message']}';
-        } else if (decoded['message'] is String) {
-          message = '$message: ${decoded['message']}';
-        }
-      }
-    } catch (_) {
-      // Non-JSON error body: the status line alone is the message.
-    }
-    return StreamError(
-      message.length > 500 ? '${message.substring(0, 500)}…' : message,
-      statusCode: response.statusCode,
-      requiresUserAction:
-          response.statusCode == 401 || response.statusCode == 403,
-      retryAfter: retryAfter(response.headers),
-    );
-  }
+  Future<StreamError> _httpError(HttpResponse response) =>
+      response.body
+          .transform(utf8.decoder)
+          .fold(StringBuffer(), (b, c) => b..write(c))
+          .then((b) => httpStreamError(
+              statusCode: response.statusCode,
+              text: b.toString(),
+              headers: response.headers));
 }
