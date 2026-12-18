@@ -540,7 +540,12 @@ final class AgentLoop {
   /// moment where the derived view is settled enough to compact.
   bool _atModelCallBoundary = false;
 
-  void compact(int from, int to, String summary) {
+  /// Returns whether a [MessageProjection] served the splice: true when
+  /// one did (its own view changed, nothing appended by the loop), false
+  /// when the [CompactedEntry] was. A caller that rebuilds a request
+  /// from [derive] after a compaction must not do so when a projection
+  /// served it — the core derive does not carry the projection's view.
+  bool compact(int from, int to, String summary) {
     if (_inTurn && !_atModelCallBoundary) {
       throw StateError(
           'compact between turns or at a model-call boundary, not mid-turn');
@@ -554,11 +559,12 @@ final class AgentLoop {
       if (plugin case MessageProjection projection
           when projection
               .applyCompaction((from: from, to: to, summary: summary))) {
-        return;
+        return true;
       }
     }
     _append(CompactedEntry(
         replacedFrom: from, replacedTo: to, summary: summary, at: _now()));
+    return false;
   }
 
   /// Record one piece of plugin orchestration state in the log — the

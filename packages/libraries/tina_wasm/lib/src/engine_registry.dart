@@ -29,6 +29,7 @@ import 'package:tina_core/src/command.dart' show Command;
 import 'package:tina/src/panels_definition.dart';
 import 'package:tina/src/session_context.dart';
 
+import 'compaction_definition.dart';
 import 'installed_component.dart';
 import 'portable_tools_plugin.dart';
 import 'plugin_admin.dart';
@@ -238,7 +239,7 @@ PluginRegistry<SessionPluginContext> wasmEngineRegistry({
               c.settings?.read(contextBudgetSetting).value ??
               defaultContextBudgetTokens,
         ),
-        description: 'Experimental: lets the agent edit its working conversation through a temporary file. Preserves the original log and pauses automatic and manual compaction while loaded. Changes require restart. The wasm build serves budgets and observation; the file mirror is native-only.',
+        description: 'Experimental: lets the agent edit its working conversation through a temporary file. Preserves the original log and pauses automatic and manual compaction while loaded. Changes require restart. The wasm build serves budgets and observation and does not pause compaction (no file mirror); the file mirror is native-only.',
         live: false,
       ),
       PluginDefinition.dependingOn<SessionPluginContext, ContextPlugin>(
@@ -261,6 +262,9 @@ PluginRegistry<SessionPluginContext> wasmEngineRegistry({
         description: 'Adds /context to inspect accepted working messages, estimated tokens, pending file edits and the latest accepted changes. Requires tina/context.',
         live: true,
       ),
+      // Compaction, as the native catalog mounts it (#131): the definition
+      // lives in its own portable file so a VM test can build it.
+      wasmCompactionDefinition(),
       if (includeRemotePromptPlugin)
         PluginDefinition<SessionPluginContext>(
           RemotePromptPlugin.pluginId,
