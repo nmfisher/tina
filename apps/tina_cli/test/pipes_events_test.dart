@@ -95,7 +95,7 @@ enabled = ["tina/persistence"]
 
     void send(Map<String, dynamic> request) => process.stdin.writeln(jsonEncode(request));
     Map<String, dynamic> page(String id) => events.lastWhere((e) =>
-        e['type'] == 'events-page' && e['for'] == id) as Map<String, dynamic>;
+        e['type'] == 'events-page' && e['for'] == id);
     int settled = 0;
     Future<void> turn(String id) async {
       send({'op': 'submit', 'id': id, 'line': 'say PONG'});
