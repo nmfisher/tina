@@ -1,5 +1,6 @@
 import 'package:tina_core/tina_core.dart';
 import 'process_runner.dart';
+import 'shell_request.dart';
 
 /// Quote an argv for display only. Execution always keeps the original list.
 String commandText(String program, Iterable<Object?> args) =>
@@ -93,11 +94,10 @@ ToolDescription describeProcess(Map<String, dynamic> input) => ToolDescription(
     target: '${input['job_id'] ?? input['id'] ?? ''}');
 
 ToolDescription describeCommandRequest(ProcessRequest request) {
-  if ({'sh', 'bash'}.contains(request.command.split('/').last) &&
-      request.arguments.length == 2 &&
-      request.arguments.first == '-c') {
+  final script = shellScriptOf(request);
+  if (script != null) {
     return describeBash({
-      'command': request.arguments.last,
+      'command': script,
       'working_directory': request.workingDirectory,
     });
   }

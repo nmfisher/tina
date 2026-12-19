@@ -185,7 +185,11 @@ final class ToolsPlugin extends AgentPlugin
       BashTool(
           runner: processJobs,
           workingDirectory: workspaceRoot,
-          readWorkingDirectory: () => commandWorkingDirectory),
+          readWorkingDirectory: () => commandWorkingDirectory,
+          // Pipeline exit codes: on by default, read per call so a
+          // settings write applies at the next request as declared.
+          readPipefail: () =>
+              settings?.read(pipelineExitCodesSetting).value ?? true),
       ExecTool(
           runner: processJobs,
           workingDirectory: workspaceRoot,

@@ -18,17 +18,14 @@ import 'command_workflow.dart';
 import 'command_prefix.dart';
 import 'command_exact.dart';
 import 'read_only_commands.dart';
+import 'shell_request.dart';
 
-bool _shellString(ProcessRequest request) =>
-    {'sh', 'bash', 'zsh', 'dash', 'ksh'}
-        .contains(p.basename(request.command)) &&
-    request.arguments.length == 2 &&
-    request.arguments.first == '-c';
-
-/// Shell tools expose their script; exec tools expose unambiguous quoted argv.
-/// Joining argv without quoting would confuse ['a b'] with ['a', 'b'].
+/// Shell tools expose their script (either shell form — see
+/// [shellScriptOf]); exec tools expose unambiguous quoted argv. Joining argv
+/// without quoting would confuse ['a b'] with ['a', 'b'].
 String approvalCommandText(ProcessRequest request) {
-  if (_shellString(request)) return request.arguments[1];
+  final script = shellScriptOf(request);
+  if (script != null) return script;
   String quote(String value) => RegExp(r'^[a-zA-Z0-9_./:=+-]+$').hasMatch(value)
       ? value
       : "'${value.replaceAll("'", "'\\''")}'";
@@ -317,7 +314,7 @@ class CommandApprovalStore implements ToolCommandApprovals {
               : literalShellRequest(request) ?? request),
           workflow ??
               (patterned
-                  ? (_shellString(request) ? 'shell -c' : 'quoted argv')
+                  ? (isShellString(request) ? 'shell -c' : 'quoted argv')
                   : request.arguments),
           if (scope != CommandApprovalScope.global)
             canonicalSandboxPath(workflow == null

@@ -160,6 +160,17 @@ working directory. Stdout, stderr and the exit code appear in the conversation
 panel through the renderer. Escape cancels the command and preserves the draft;
 commands entered while the panel is busy wait in its queue.
 
+The model's `bash` tool runs its command string under bash in pipefail
+mode where bash is available (`/settings` → Plugins → **Pipeline exit
+codes (pipefail)**, on by default; off, or without bash, it is `/bin/sh -c`
+as before). A pipeline therefore reports its failing stage's exit code
+(`false | true` is 1, not 0), and the tool's description tells the model
+so. One case is a note, not a failure: a producer cut short by its
+consumer — `yes | head`, `find | head`, `cmd | grep -q` — ends by SIGPIPE
+while every later stage exited 0, and the result reads `exit code: 0`
+with a `note:` line saying what happened. The approval economy reads the
+same script either way, so saved approvals keep matching.
+
 Read approval prompts offer an **Allow all reads in this directory** checkbox.
 Selecting it and allowing the request saves read access globally by default,
 or updates an existing workspace/session override. Verified reader commands
