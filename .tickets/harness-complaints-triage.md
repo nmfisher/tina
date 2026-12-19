@@ -36,11 +36,11 @@ code is decided in one place: `cli.dart:435-438` maps the request state —
 | 4 | **done** Stop observable only by polling | `cli.dart:435-446` (return code only) | `<store>.status` file at exit + `--on-exit <cmd>` | S | low | 3, 5 |
 | 5 | Exit code 1 ambiguous | `operations.dart:39-50` → `cli.dart:438` | distinct `StopReason`+detail per outcome → distinct sysexit codes; verdict text only for genuine verdicts | S | low | 1, 4 |
 | 6 | 500-char goal limit silent | `goals/cli.dart:15-19`, `cli.dart:79-82` and `265-267` | one-line reason without the full help dump; `--goal @file` (stdin form exists: `--goal -`) | S | low | — |
-| 7 | Pipeline exit-code warning | not in tina's code; `bash_tool.dart:38-47` runs `/bin/sh -c` | `pipefail` in the tool shell (bash, or a `set -o pipefail` prologue where the shell has it) | S–M | med | approval parsing (`read_only_commands.dart:123,469`, `command_approval_store.dart:26`) |
-| 8 | Image refusal misleads | `read_tool.dart:76-81`; plumbing exists (`descriptor.dart:67,76`, `tools.dart:89,107`, providers send `ImageBlock`) | return images as `ImageBlock`s when the model has `supports_vision`; otherwise an error naming the model | M | med–high (context size) | compaction; #118's `asTypedList` remainder is unrelated |
-| 9 | 680 zombies | image (PID 1 is a plain `sleep`); `sandbox_layout.dart:260-261` (`--unshare-pid --die-with-parent`); `process_launcher.dart:28-41` (`setsid`) | real init in the image; optional subreaper in tina | S (image) / M (subreaper) | low / med | 10 — without bwrap nothing is in a pid namespace |
+| 7 | **done** Pipeline exit-code warning | not in tina's code; `bash_tool.dart:38-47` runs `/bin/sh -c` | `pipefail` in the tool shell (bash, or a `set -o pipefail` prologue where the shell has it) | S–M | med | approval parsing (`read_only_commands.dart:123,469`, `command_approval_store.dart:26`) |
+| 8 | **done** Image refusal misleads | `read_tool.dart:76-81`; plumbing exists (`descriptor.dart:67,76`, `tools.dart:89,107`, providers send `ImageBlock`) | return images as `ImageBlock`s when the model has `supports_vision`; otherwise an error naming the model | M | med–high (context size) | compaction; #118's `asTypedList` remainder is unrelated |
+| 9 | **done** 680 zombies | image (PID 1 is a plain `sleep`); `sandbox_layout.dart:260-261` (`--unshare-pid --die-with-parent`); `process_launcher.dart:28-41` (`setsid`) | real init in the image; optional subreaper in tina | S (image) / M (subreaper) | low / med | 10 — without bwrap nothing is in a pid namespace |
 | 10 | bwrap warning spam | `os_sandbox_runner.dart:856-872` `_warnOnce` is **never called**; `describeEnvironment` (`814-824`) feeds the prompt section (`tools_plugin.dart:264,631`) | install bwrap in the image; wire `_warnOnce`; shorten the prompt sentence | S | low | 9 |
-| 11 | Job handles lost on resume | `process_jobs.dart:11-38` (in-memory `_jobs`); `process_launcher.dart` (`setsid`: children survive a SIGKILL of tina) | persist a job manifest (PluginStateEntry) + append-only per-job output; resume lists and re-attaches | M–L | med | parity review F4/F8 (append-only, byte cap) |
+| 11 | **done** Job handles lost on resume | `process_jobs.dart:11-38` (in-memory `_jobs`); `process_launcher.dart` (`setsid`: children survive a SIGKILL of tina) | persist a job manifest (PluginStateEntry) + append-only per-job output; resume lists and re-attaches | M–L | med | parity review F4/F8 (append-only, byte cap) |
 | 12 | **done** Mid-turn nudge | hook points: `TurnContext.promptSections`/`requestStop` (`loop.dart` `beforeModelCall`), `host.dart:521-534` (notices steer mid-turn), `tina_step_limit` (stops, off by default) | a time/tool-budget nudge plugin: inject a prompt section or a steering notice, then stop after a grace | M | med | 1, 2 |
 
 ## The items
@@ -463,6 +463,48 @@ model-call boundary — with two triggers, on main `29d9c96d` (#131):
 Still open from this list: 7, 8, 9 (image-side), 11. Not inherited by
 subagents (their own plugin set); not mounted in wasm (the plugin is
 pure Dart — a registry definition away).
+
+## The tail — 7, 8, 9, 11 done (`asb/tail-fixes`, tin-tail)
+
+Each fact re-verified on main `334c7f99` first; two of the four were not
+what the triage assumed, and the fixes follow the findings:
+
+- `42a64939` **item 7**: tina emitted no pipeline text (the caveat was
+  the model's; `/bin/sh -c` had no pipefail). The bash tool now runs
+  `bash -o pipefail -c` where bash exists (`tina/tools/pipeline_exit_codes`,
+  on; `/bin/sh` fallback) so a pipeline reports its failing stage; a
+  producer cut by its consumer (SIGPIPE 141, every later stage 0) is
+  `exit code: 0` with a note, never an error block; `shell_request.dart`
+  makes both request forms one script for the approval store, the
+  certified readers and the question.
+- `2b4cf8b4` **item 8**: `binary_kind.dart` reads magic bytes (PNG/JPEG/
+  GIF/WebP/BMP/ICO + PDF/ZIP/gzip/zstd/tar/ELF/PE/wasm/SQLite); `read`
+  refuses images by name with size and dimensions — "tina cannot view
+  images … retrying, renaming or converting the file will not change
+  that" — other binaries with a hint, and returns SVG as the text it is.
+  No vision leg (8b stays a follow-up).
+- `6467d847` **item 9**: the leak was orphans re-parented to a
+  non-reaping PID 1, not tina's own children (the VM reaps those). The
+  fix is `prctl(PR_SET_CHILD_SUBREAPER)` at startup — the VM's SIGCHLD
+  handling then reaps the orphans. A `waitpid` reaper thread was probed
+  and REJECTED: it aborts the VM when it wins a child. 9a (a real init in
+  the image) stands.
+- `32c085d3` **item 11**: detached jobs are recorded in the session log
+  (`tina/tools` state, latest wins; the log stays the only writer) with
+  id, command, pid, start time, workspace and log position; on resume the
+  `process` tool reports "started before the last stop; no longer
+  attached (pid may not exist)" with a live pid check (alive, gone, or a
+  reused pid) and the exit code when it finished; no re-attachment; a cut
+  drops the records after it and stops their jobs.
+- `b4253f6e` chore 1: `engine_registry_admin_test` never ran (tagged
+  `wasm-runtime`, excluded by CI, included nowhere); its pins moved to a
+  source-level test that runs, the exclusion flag is gone, and the gap it
+  hid is recorded — no CI job boots the wasm engine.
+- `f785c287` chore 2: `tool/mistral_json_mode_check.py`, key from the
+  environment only. No key here: **unverified**.
+
+Still open from this list: 8b (the vision leg) and the image-side halves
+of 9 and 10 (a real init, bwrap in the image).
 
 ## What worked well and must not break
 

@@ -172,6 +172,17 @@ working directory. Stdout, stderr and the exit code appear in the conversation
 panel through the renderer. Escape cancels the command and preserves the draft;
 commands entered while the panel is busy wait in its queue.
 
+The model's `bash` tool runs its command string under bash in pipefail
+mode where bash is available (`/settings` → Plugins → **Pipeline exit
+codes (pipefail)**, on by default; off, or without bash, it is `/bin/sh -c`
+as before). A pipeline therefore reports its failing stage's exit code
+(`false | true` is 1, not 0), and the tool's description tells the model
+so. One case is a note, not a failure: a producer cut short by its
+consumer — `yes | head`, `find | head`, `cmd | grep -q` — ends by SIGPIPE
+while every later stage exited 0, and the result reads `exit code: 0`
+with a `note:` line saying what happened. The approval economy reads the
+same script either way, so saved approvals keep matching.
+
 Read approval prompts offer an **Allow all reads in this directory** checkbox.
 Selecting it and allowing the request saves read access globally by default,
 or updates an existing workspace/session override. Verified reader commands
@@ -263,6 +274,27 @@ safety judge never runs. It is a launch-time flag only (not available via
 and network confinement still follow `--no-sandbox`. Run
 `tina --yolo --no-sandbox` for a fully unconfined session. A prominent warning
 is printed at launch. Meant for trusted, disposable environments.
+
+Every command runs through a small exec trampoline that detaches it from
+the conversation terminal (`setsid`); a cancelled or timed-out command is
+stopped together with its descendants. On Linux tina is also a child
+subreaper: a process a command left behind (a test runner's Xvfb, a build
+hook's compiler, `npm run dev &`) is re-parented to tina rather than PID 1
+and reaped when it exits, so a container whose PID 1 never waits — a plain
+`sleep infinity` — does not collect them as zombies. A descendant that
+called `setsid` itself is the known exception, as it is for the tree kill.
+Nothing in tina signals processes it did not start: no pkill, no killall.
+
+Background jobs (`bash`/`exec` with `background: true`, or a command that
+yielded to new input) are recorded in the session log the moment they
+detach — id, command line, pid, start time, workspace — as `tina/tools`
+state. A session resumed after a stop or a crash restores the records: the
+`process` tool reports "started before the last stop; no longer attached
+(pid may not exist)", checks whether the pid still lives (and is still the
+same process, where the platform records start times), and answers with the
+exit code when the job had finished. It never re-attaches to a job's output;
+stop a job that should not run yourself (`kill <pid>`). A rewind drops the
+records of jobs launched after the cut and stops them.
 
 ### Context window and overflow
 

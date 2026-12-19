@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:tina_core/tina_core.dart';
+import 'binary_kind.dart';
 import 'default_file_system.dart';
 import 'tool_descriptions.dart';
 
@@ -35,7 +36,9 @@ class ReadTool implements Tool {
         description:
             'Read a text file. Returns lines numbered "N: <line>". Default '
             'limit is 2000 lines and ~50KB. Use offset/limit (1-indexed) for '
-            'larger files.',
+            'larger files. Images and other binaries are named and refused '
+            'with their format — tina cannot view images, and no retry will '
+            'change that; SVG markup is returned as text.',
         inputSchema: {
           'type': 'object',
           'properties': {
@@ -76,8 +79,16 @@ class ReadTool implements Tool {
       return ToolResult.error('File not found: $path');
     }
     final bytes = await fs.readFileBytes(path);
-    if (_looksBinary(bytes)) {
-      return ToolResult.error('File appears to be binary: $path');
+    // What the file is, by its first bytes, before any decoding: an
+    // image is named and refused honestly (tina cannot view it); any
+    // other identified binary is named with a hint; an unrecognized
+    // binary says so. The model reads why and stops guessing.
+    final kind = binaryKind(bytes);
+    if (kind != null && kind.isImage) {
+      return ToolResult.error(imageRefusal(path, kind, bytes.length));
+    }
+    if (kind != null || _looksBinary(bytes)) {
+      return ToolResult.error(binaryRefusal(path, kind, bytes.length));
     }
     final text = utf8.decode(bytes, allowMalformed: true);
     final lines = const LineSplitter().convert(text);
@@ -98,6 +109,22 @@ class ReadTool implements Tool {
     final out = StringBuffer();
     var bytesWritten = 0;
     var lastIncluded = startIdx;
+    // An SVG is an image written as text: the model can read the markup,
+    // so it is returned — with the file named for what it is.
+    if (offset == 1 && looksLikeSvg(bytes)) {
+      final size = svgSize(text);
+      final attrs = [
+        if (size.width != null) 'width="${size.width}"',
+        if (size.height != null) 'height="${size.height}"',
+        if (size.width == null && size.viewBox != null)
+          'viewBox="${size.viewBox}"',
+      ];
+      final shown = attrs.isEmpty ? '' : ', ${attrs.join(', ')}';
+      final note = 'SVG image (text markup$shown): tina cannot render '
+          'images; the markup is text and follows.\n';
+      out.write(note);
+      bytesWritten += note.length;
+    }
     for (var i = startIdx; i < endIdx; i++) {
       final lineNo = (i + 1).toString().padLeft(width);
       final entry = '$lineNo: ${lines[i]}\n';

@@ -118,7 +118,7 @@ final class _PendingRunner implements ProcessRunner {
   @override
   Future<RunOutcome> run(ProcessRequest request,
       {ProcessControl? control}) async {
-    control?.onStarted?.call();
+    control?.onStarted?.call(1);
     started.complete();
     await control!.whenCancelled;
     return const CommandCompleted(

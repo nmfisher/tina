@@ -1,8 +1,11 @@
+import 'dart:io';
+
 import 'package:tina_core/tina_core.dart';
 import 'tool_descriptions.dart';
 
 import 'process_runner.dart';
 import 'process_tool_base.dart';
+import 'shell_request.dart';
 import 'tool_input.dart';
 
 /// `bash` — run a **command string** in a shell.
@@ -34,6 +37,23 @@ class BashTool extends ProcessToolBase {
   /// Extra environment for the child, on top of the inherited environment.
   final Map<String, String>? environment;
 
+  /// Whether to run the script under bash's pipefail mode (the
+  /// `tina/tools/pipeline_exit_codes` setting; the tools plugin wires it).
+  /// Only a `sh` or `bash` [shell] can take it: the request becomes
+  /// `<bash> -o pipefail -c <script>` when bash is available
+  /// ([bashAvailable]), and stays [shell] [shellFlag] otherwise — a
+  /// container without bash keeps today's `/bin/sh -c`. The script the
+  /// approval economy reads is the same in both forms
+  /// ([shellScriptOf]); what changes is the exit code a pipeline
+  /// reports: its failing stage's, not its last command's. Off at the
+  /// class level; the plugin turns it on from the setting, read at each
+  /// call ([readPipefail]; a fixed [pipefail] when none is given).
+  final bool Function() readPipefail;
+
+  /// Whether `/bin/bash` can be executed here. Injectable; the default
+  /// checks the file's executable bits once per call.
+  final bool Function() bashAvailable;
+
   BashTool({
     required this.runner,
     this.workingDirectory,
@@ -41,13 +61,46 @@ class BashTool extends ProcessToolBase {
     this.shell = '/bin/sh',
     this.shellFlag = '-c',
     this.environment,
-  });
+    bool pipefail = false,
+    bool Function()? readPipefail,
+    bool Function()? bashAvailable,
+  })  : readPipefail = readPipefail ?? (() => pipefail),
+        bashAvailable = bashAvailable ?? _defaultBashAvailable;
+
+  static bool _defaultBashAvailable() => isExecutableFile('/bin/bash');
+
+  /// The shell and arguments this call runs with: the pipefail form
+  /// under bash when it is on and bash is there, else the configured
+  /// form. Null pipefail in the result means "no pipeline semantics to
+  /// apply" (the fallback, an unpiped command, or a non-sh shell).
+  ({String command, List<String> arguments, bool pipefail}) resolve(
+      String command) {
+    final basename = shell.split('/').last;
+    final canPipefail = readPipefail() &&
+        (basename == 'sh' || basename == 'bash') &&
+        bashAvailable();
+    if (!canPipefail) {
+      return (command: shell, arguments: [shellFlag, command], pipefail: false);
+    }
+    return (
+      command: basename == 'bash' ? shell : '/bin/bash',
+      arguments: shellArgumentsFor(command, pipefail: true),
+      pipefail: command.contains('|'),
+    );
+  }
 
   @override
   Duration get defaultTimeout => const Duration(minutes: 10);
 
+  /// What the model is told about pipelines, by mode.
+  String get _pipelineNote => readPipefail()
+      ? 'Pipelines report their failing stage\'s exit code (pipefail); a '
+          'stage cut short by its consumer, such as `| head`, is a note, '
+          'not a failure. '
+      : 'In a pipeline the exit code is the last command\'s. ';
+
   @override
-  ToolSchema get schema => const ToolSchema(
+  ToolSchema get schema => ToolSchema(
         describe: describeBash,
         name: 'bash',
         description:
@@ -55,7 +108,9 @@ class BashTool extends ProcessToolBase {
             'stderr. The string is interpreted whole by the shell — pipes, '
             'expansions and redirects all apply — so it can do anything the '
             'process can. Prefer `exec` when you have a program and literal '
-            'arguments. Each call is checked against the session\'s '
+            'arguments. '
+            '$_pipelineNote'
+            'Each call is checked against the session\'s '
             'permissions before anything runs; a refusal arrives as this '
             'call\'s error result. New user input makes a running command yield '
             'a job ID without stopping it. Set background true for long-running work '
@@ -149,13 +204,25 @@ class BashTool extends ProcessToolBase {
     } on ToolValidationException catch (e) {
       return ToolResult.error(e.message);
     }
+    final resolved = resolve(command);
     return runRequest((
-      command: shell,
-      arguments: [shellFlag, command],
+      command: resolved.command,
+      arguments: resolved.arguments,
       workingDirectory: directory,
       environment: environment,
       stdin: null,
       timeout: timeoutFrom(input) ?? defaultTimeout,
-    ), control: control, input: input);
+    ), control: control, input: input, pipefail: resolved.pipefail);
+  }
+}
+
+/// Whether [path] is an executable file (POSIX mode bits; false on
+/// platforms without them). One stat, no spawn.
+bool isExecutableFile(String path) {
+  try {
+    final mode = File(path).statSync().mode;
+    return mode != 0 && (mode & 0x49) != 0;
+  } on FileSystemException {
+    return false;
   }
 }

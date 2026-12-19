@@ -430,7 +430,7 @@ jobs:
         run: dart analyze
       - name: test (tina_wasm)
         working-directory: packages/libraries/tina_wasm
-        run: dart test -j 4 --exclude-tags wasm-runtime
+        run: dart test -j 4
 
   fuzzy_ranker:
     needs: changes

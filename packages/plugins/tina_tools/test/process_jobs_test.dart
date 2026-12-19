@@ -282,4 +282,131 @@ void main() {
     expect(blocks.first.content, contains('Job ID: $jobId'));
     expect(blocks.last.content, contains('completed'));
   });
+
+
+/// Job records: what a detached job leaves in the log, what a resumed
+/// session can then say about it, and what a cut does to it.
+group('job records', () {
+  ProcessRequest sh(String script, {String? cwd}) => (
+        command: '/bin/sh',
+        arguments: ['-c', script],
+        workingDirectory: cwd,
+        environment: null,
+        stdin: null,
+        timeout: const Duration(seconds: 10),
+      );
+
+  test('a detached job is recorded while it runs, and its exit is kept',
+      () async {
+    final dir = Directory.systemTemp.createTempSync('tina-job-record-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final written = <List<JobRecord>>[];
+    final jobs = ProcessJobs(const IoProcessRunner(),
+        workspace: dir.path, currentSeq: () => 41)
+      ..onChange = written.add;
+    addTearDown(jobs.close);
+    final running = await jobs.run(sh('sleep 0.4'),
+        control: const ProcessControl(background: true)) as CommandRunning;
+    final record = jobs.records.single;
+    expect(record.id, running.id);
+    expect(record.command, 'sleep 0.4');
+    expect(record.workspace, dir.path);
+    expect(record.seq, 41, reason: 'the log position the plugin supplies');
+    expect(record.pid, greaterThan(0));
+    expect(DateTime.tryParse(record.startedAt), isNotNull);
+    expect(record.exited, isFalse);
+    expect(written, isNotEmpty);
+    // Round trip: the log keeps JSON.
+    final back = jobRecordsFrom(jobRecordsValue(jobs.records));
+    expect(back.single.toJson(), record.toJson());
+    final status = await jobs
+        .inspect({'job_id': running.id, 'action': 'wait', 'wait_ms': 3000});
+    expect(status.content, contains('exit code: 0'));
+    final exited = jobs.records.single;
+    expect(exited.exitCode, 0);
+    expect(exited.exitedAt, isNotNull);
+  }, skip: Platform.isWindows);
+
+  test('a job that never detached leaves no record', () async {
+    final jobs = ProcessJobs(const IoProcessRunner())..onChange = (_) {};
+    addTearDown(jobs.close);
+    await jobs.run(sh('true'));
+    expect(jobs.records, isEmpty);
+  }, skip: Platform.isWindows);
+
+  test('restore: a running record becomes a described job, its pid '
+      'checked live; an exited record answers with its code', () async {
+    final live = await Process.start('sleep', ['30']);
+    addTearDown(() => live.kill(ProcessSignal.sigkill));
+    final dead = await Process.start('true', []);
+    final deadPid = dead.pid;
+    await dead.exitCode;
+    final jobs = ProcessJobs(const IoProcessRunner());
+    addTearDown(jobs.close);
+    jobs.restore([
+      JobRecord(
+          id: 'process-old-1',
+          command: 'npm run dev',
+          pid: live.pid,
+          startedAt: '2026-12-19T10:00:00.000Z',
+          workspace: '/work/app',
+          seq: 3,
+          pidStart: Platform.isLinux ? 1 : null,
+          ),
+      JobRecord(
+          id: 'process-old-2',
+          command: 'pytest',
+          pid: deadPid,
+          startedAt: '2026-12-19T09:00:00.000Z',
+          workspace: '/work/app',
+          seq: 7,
+          exitCode: 3,
+          exitedAt: '2026-12-19T09:05:00.000Z'),
+    ]);
+    // A pid alive but with another start time (Linux records it): the
+    // job's process is gone, the pid is reused. Elsewhere the start time
+    // is unknown and a live pid reads as still running.
+    final reused = await jobs.inspect({'job_id': 'process-old-1'});
+    expect(reused.isError, isFalse);
+    expect(reused.content, contains('started before the last stop '
+        '(2026-12-19T10:00:00.000Z, in /work/app): npm run dev'));
+    expect(reused.content, contains('No longer attached (pid may not exist)'));
+    expect(reused.content,
+        contains(Platform.isLinux ? 'A different process now has pid' : 'is still running'));
+    final exited = await jobs.inspect({'job_id': 'process-old-2'});
+    expect(exited.content, contains('exited with code 3 at 2026-12-19T09:05:00.000Z'));
+    // The check is live: once the process dies, the answer changes.
+    final gone = await jobs.inspect({'job_id': 'process-old-1', 'action': 'wait'});
+    expect(gone.content, contains('started before the last stop'),
+        reason: 'a restored job is described, never waited on');
+    live.kill(ProcessSignal.sigkill);
+    await live.exitCode;
+    final after = await jobs.inspect({'job_id': 'process-old-1'});
+    expect(after.content, contains('is no longer running'));
+    expect(jobs.inspect({'job_id': 'process-nope'}),
+        completion(isA<ToolResult>().having((r) => r.isError, 'isError', isTrue)));
+  }, skip: Platform.isWindows);
+
+  test('a cut drops the records at or after it and stops their live jobs',
+      () async {
+    final dir = Directory.systemTemp.createTempSync('tina-job-cut-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    var seq = 0;
+    final jobs = ProcessJobs(const IoProcessRunner(),
+        workspace: dir.path, currentSeq: () => seq++)
+      ..onChange = (_) {};
+    addTearDown(jobs.close);
+    final kept = await jobs.run(sh('sleep 30'),
+        control: const ProcessControl(background: true)) as CommandRunning;
+    final dropped = await jobs.run(sh('sleep 30'),
+        control: const ProcessControl(background: true)) as CommandRunning;
+    expect(jobs.records.map((r) => r.id), [kept.id, dropped.id]);
+    jobs.cut(jobs.records.last.seq);
+    expect(jobs.records.map((r) => r.id), [kept.id]);
+    final status = await jobs.inspect({'job_id': dropped.id});
+    expect(status.isError, isTrue, reason: 'the record is gone with the cut');
+    final still = await jobs.inspect({'job_id': kept.id});
+    expect(still.isError, isFalse);
+  }, skip: Platform.isWindows);
+});
 }

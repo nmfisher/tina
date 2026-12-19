@@ -80,8 +80,29 @@ final commandEnvironmentSetting = SettingDefinition<Map<String, String>>(
   },
 );
 
+/// Whether the bash tool runs its script under bash's pipefail mode when
+/// bash is available, so a pipeline reports its FAILING stage's exit code
+/// instead of its last command's (`false | true` is 1, not 0). The one
+/// demotion: a producer cut short by its consumer (`yes | head`) ends by
+/// SIGPIPE (141) while every stage to its right exited 0 — that is the
+/// command succeeding, reported with a note, not as a failure. Off keeps
+/// `/bin/sh -c` as before. Either way the approval economy reads the
+/// same script (`shell_request.dart`): saved approvals keep matching.
+final pipelineExitCodesSetting = SettingDefinition<bool>(
+  id: 'tina/tools/pipeline_exit_codes',
+  label: 'Pipeline exit codes (pipefail)',
+  description: 'Run the bash tool under bash in pipefail mode when bash is '
+      'available, so a pipeline reports the exit code of its failing stage '
+      'instead of its last command. A stage cut short by its consumer (such '
+      'as `| head`) is a note, not a failure. Off runs /bin/sh as before.',
+  defaultValue: true,
+  kind: SettingKind.toggle,
+  applyAt: ApplyAt.nextRequest,
+);
+
 final executionSettings = [
   commandWorkingDirectorySetting,
   commandPathSetting,
-  commandEnvironmentSetting
+  commandEnvironmentSetting,
+  pipelineExitCodesSetting
 ];

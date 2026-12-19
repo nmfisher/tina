@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'process_runner.dart';
 import 'read_directories.dart';
 import 'sandbox_home.dart';
+import 'shell_request.dart';
 import 'package:tina_mode/tina_mode.dart'
     show PermissionAccess, PermissionAccessOperation, PermissionTargetKind;
 
@@ -118,10 +119,8 @@ String? _redirectAt(String script, int start) {
 /// plus output-only redirects. The accepted words are re-quoted before
 /// execution, never reused as script.
 List<_ShellPart>? _literalShellParts(ProcessRequest request) {
-  if (request.command != '/bin/sh' ||
-      request.arguments.length != 2 ||
-      request.arguments.first != '-c') return null;
-  final script = request.arguments.last;
+  final script = shellScriptOf(request);
+  if (script == null) return null;
   if (script.contains('\n') || script.contains('\r')) return null;
   var words = <String>[];
   final parts = <_ShellPart>[];
