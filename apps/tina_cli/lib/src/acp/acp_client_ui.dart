@@ -184,7 +184,7 @@ final class AcpPermissionView
         }
 
         draft.dispose = dispose;
-        var selected = 0;
+        var selected = 0, top = 0, page = 1;
         final request = draft.request;
         void answer(String? optionId) {
           if (optionId == null) {
@@ -220,9 +220,16 @@ final class AcpPermissionView
               '${option.name} (${option.kind})',
             );
           }
-          final rows = wrapDialogWords(_plainDialog(body.toString()), width);
-          final prompt = rows.take(12).toList();
-          const footer = '↑/↓ select · Enter choose · Esc cancel';
+          final rows = [
+            for (final line in body.toString().split('\n'))
+              ...wrapDialogWords(_plainDialog(line), width),
+          ];
+          page = (bounds.height - (framed ? 5 : 1)).clamp(1, 12);
+          top = top.clamp(0, (rows.length - page).clamp(0, rows.length));
+          final prompt = rows.skip(top).take(page).toList();
+          final footer = rows.length > page
+              ? 'PgUp/PgDn scroll · ↑/↓ select · Enter choose · Esc cancel'
+              : '↑/↓ select · Enter choose · Esc cancel';
           final lines = framed
               ? dialogBoxLines(
                   width: bounds.width,
@@ -252,6 +259,10 @@ final class AcpPermissionView
             final event = await input.read();
             if (!_active(draft)) break;
             switch (event) {
+              case ArrowKey(direction: ArrowDirection.pageUp):
+                top -= page;
+              case ArrowKey(direction: ArrowDirection.pageDown):
+                top += page;
               case ArrowKey(direction: ArrowDirection.down):
                 selected = (selected + 1) % request.options.length;
               case ArrowKey(direction: ArrowDirection.up):

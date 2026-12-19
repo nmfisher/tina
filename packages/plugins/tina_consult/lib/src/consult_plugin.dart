@@ -21,14 +21,12 @@
 ///    classifier in front of it (`humanOnly`); yolo does not reach it. The
 ///    human sees exactly what leaves the machine, before it does.
 /// 4. **One shot.** The configured backend's CLI runs once with the
-///    approved text verbatim: no session, no tools for the consult model,
-///    no follow-ups (a follow-up is a new consult and a new approval).
+///    approved text, isolated from project files and local sessions.
+///    A follow-up requires a new approval.
 /// 5. **Advice.** The answer is framed as an external model's advice;
 ///    tina still owns every action. From the Nth consult in a turn the
 ///    result also carries the over-use note — information, never a block.
 library;
-
-import 'dart:io';
 
 import 'package:tina_approvals/tina_approvals.dart';
 import 'package:tina_engine_2/tina_engine_2.dart';
@@ -238,15 +236,8 @@ final class ConsultPlugin extends AgentPlugin {
     _consultsThisTurn++;
     ConsultRun run;
     try {
-      final out = Directory.systemTemp.createTempSync('tina-consult-out-');
-      try {
-        run = await _runner(
-            consultCommand(model, prompt,
-                outputFile: '${out.path}${Platform.pathSeparator}answer.md'),
-            consultTimeout);
-      } finally {
-        out.deleteSync(recursive: true);
-      }
+      run = await _runner(
+          consultCommand(model, prompt, outputFile: 'answer.md'), consultTimeout);
     } on Exception catch (e) {
       return ToolResult.error(
           'Consult of ${model.label} failed to start (${e.runtimeType}); '
@@ -255,7 +246,7 @@ final class ConsultPlugin extends AgentPlugin {
     if (run.notFound) {
       return ToolResult.error(
           'Consult of ${model.label} did not run: ${redactSecrets(run.stderr.trim())} '
-          '— is the ${model.backend} CLI installed and on PATH? Nothing '
+          '— is the ${model.backend == 'antigravity' ? 'agy' : 'codex'} CLI installed and on PATH? Nothing '
           'was consulted.');
     }
     if (run.timedOut) {

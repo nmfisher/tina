@@ -1360,11 +1360,20 @@ final class _AgentSession {
       'kind': kind,
       'status': 'pending',
     };
+    final description = request.details['permission_scope'] == 'consult'
+        ? ToolDescription.fromJson(request.details['description'])
+        : null;
+    final reason = [
+      request.reason,
+      if (description != null)
+        for (final field in description.fields.entries)
+          '${field.key}: ${field.value}',
+    ].join('\n');
     final params = _isV2
         ? {
             'sessionId': id,
             'title': title,
-            if (request.reason.isNotEmpty) 'description': request.reason,
+            if (reason.isNotEmpty) 'description': reason,
             'subject': {'type': 'tool_call', 'toolCall': toolCall},
             'options': [
               {
@@ -1381,7 +1390,10 @@ final class _AgentSession {
           }
         : {
             'sessionId': id,
-            'toolCall': toolCall,
+            'toolCall': {
+              ...toolCall,
+              if (description != null) 'title': '$title\n$reason',
+            },
             'options': [
               {
                 'optionId': 'allow-once',

@@ -1,30 +1,35 @@
-/// The backends the consult tool knows how to ask — each an external
-/// model's own CLI, run once as a subprocess: the approved text in, one
-/// answer out, no shared session, no follow-ups. The exact command lines
-/// are here, in one place, so they can be verified against the CLIs:
-///
-/// * **codex** — the Codex CLI's non-interactive mode (flags verified
-///   against `codex exec --help`, codex-cli 0.147.0):
-///   `codex exec --sandbox read-only --skip-git-repo-check --ephemeral
-///   --color never [--model M] --output-last-message <file> "<prompt>"`,
-///   run in an empty temporary directory. Read-only and nothing to read:
-///   the model sees the prompt and no files, which is the tool's
-///   contract; `--ephemeral` leaves no session behind; the answer is read
-///   from `--output-last-message` when the CLI wrote it, else from stdout.
-/// * **antigravity** — the Antigravity CLI, one-shot:
-///   `antigravity exec [--model M] "<prompt>"`, in the same empty
-///   directory, answer from stdout. **Unverified**: the CLI is not
-///   installed where this was written; the ticket names the line so it
-///   can be checked against `antigravity --help` and corrected here.
-///
-/// Credentials are the CLIs' own business — read from the environment
-/// they inherit at runtime; nothing here reads, writes or logs a key, and
-/// [redactSecrets] sweeps every byte that comes back.
+/// One approved question per CLI launch. Each run gets its own home,
+/// working directory and OS sandbox. Only its backend's API credential
+/// crosses the environment boundary. The CLI itself must be trusted.
 library;
 
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+
+import 'package:tina_tools/tina_tools.dart'
+    show buildBwrapArguments, buildSeatbeltProfile, SandboxHostLayout,
+        CommandCompleted, IoProcessRunner;
+
+String? _credentialFor(String executable) => switch (executable) {
+  'codex' => 'CODEX_API_KEY',
+  'agy' => 'GEMINI_API_KEY',
+  _ => null,
+};
+
+/// No access to the caller's CLI configuration, history or other tokens.
+Map<String, String> consultEnvironment(
+    String backend, String home, Map<String, String> parent) {
+  final key = _credentialFor(backend);
+  return {
+    'PATH': '/usr/bin:/bin',
+    'HOME': home,
+    'TMPDIR': '$home/tmp',
+    'XDG_CONFIG_HOME': '$home/config',
+    'XDG_CACHE_HOME': '$home/cache',
+    if (backend == 'codex') 'CODEX_HOME': '$home/codex',
+    if (key != null && parent[key] != null) key: parent[key]!,
+  };
+}
 
 /// A consult model reference: `<backend>` or `<backend>/<model>`.
 final class ConsultModel {
@@ -51,6 +56,8 @@ ConsultModel? parseConsultModel(String value) {
   if (!consultBackends.contains(backend)) return null;
   if (parts.length == 2 && parts[1].trim().isEmpty) return null; // a bare slash
   final model = parts.length == 2 ? parts[1].trim() : null;
+  if (model != null && (model.startsWith('-') ||
+      model.contains(RegExp(r'[\x00-\x1f\x7f]')))) return null;
   return ConsultModel(backend, model);
 }
 
@@ -60,9 +67,8 @@ const consultTimeout = Duration(minutes: 5);
 /// The largest answer returned, with an indicator when clipped.
 const consultAnswerCap = 64 * 1024;
 
-/// The command line for one consult of [model] with [prompt]: the
-/// executable and its arguments, verbatim, as the ticket records them.
-/// [outputFile] is where the codex CLI writes its final message.
+/// Logical CLI arguments. The sandbox runner routes the Codex prompt
+/// through stdin and places the answer inside its private directory.
 List<String> consultCommand(ConsultModel model, String prompt,
     {required String outputFile}) {
   switch (model.backend) {
@@ -74,6 +80,12 @@ List<String> consultCommand(ConsultModel model, String prompt,
         'read-only',
         '--skip-git-repo-check',
         '--ephemeral',
+        '--ignore-user-config',
+        '--ignore-rules',
+        for (final feature in ['shell_tool', 'multi_agent', 'plugins',
+          'view_image', 'image_generation']) ...['--disable', feature],
+        '-c', 'web_search="disabled"',
+        '-c', 'project_doc_max_bytes=0',
         '--color',
         'never',
         if (model.model != null) ...['--model', model.model!],
@@ -83,9 +95,23 @@ List<String> consultCommand(ConsultModel model, String prompt,
       ];
     case 'antigravity':
       return [
-        'antigravity',
-        'exec',
+        'agy',
+        '--no-server',
+        '--disable-slash-commands',
+        '--mode=default',
+        '--settings',
+        jsonEncode({
+          'modelProvider': 'gemini',
+          'permissions': {
+            'deny': [
+              for (final action in ['command', 'read_file', 'write_file',
+                'read_url', 'execute_url', 'download_url', 'mcp'])
+                '$action(*)',
+            ]
+          }
+        }),
         if (model.model != null) ...['--model', model.model!],
+        '--print',
         prompt,
       ];
     default:
@@ -124,59 +150,117 @@ final class ConsultRun {
       .trim();
 }
 
-/// Runs one consult command, as a subprocess, with the inherited
-/// environment (the CLI's credentials live there) and an empty working
-/// directory so the backend can read nothing but the prompt. Injectable;
-/// the real one is [runConsultProcess].
 typedef ConsultRunner = Future<ConsultRun> Function(
     List<String> command, Duration timeout);
 
-/// The default runner: `Process.start`, output and error captured, the
-/// process killed (with its tree) at [timeout].
-Future<ConsultRun> runConsultProcess(
-    List<String> command, Duration timeout) async {
-  final Directory sandbox = Directory.systemTemp.createTempSync('tina-consult-');
-  try {
-    final Process process;
-    try {
-      process = await Process.start(command.first, command.skip(1).toList(),
-          workingDirectory: sandbox.path,
-          // No stdin: a CLI that asks for input must not hang on a terminal.
-          mode: ProcessStartMode.normal);
-    } on ProcessException catch (e) {
-      return ConsultRun(
-          exitCode: 127,
-          stdout: '',
-          stderr: '${command.first}: ${e.message}',
-          notFound: true);
+String? _executable(String name) {
+  if (name.startsWith('/')) {
+    return File(name).existsSync() ? File(name).resolveSymbolicLinksSync() : null;
+  }
+  for (final dir in (Platform.environment['PATH'] ?? '').split(':')) {
+    if (!dir.startsWith('/')) continue;
+    final file = File('$dir/$name');
+    if (file.existsSync() && (file.statSync().mode & 0x49) != 0) {
+      return file.resolveSymbolicLinksSync();
     }
-    final out = StringBuffer();
-    final err = StringBuffer();
-    process.stdout.transform(utf8.decoder).listen(out.write);
-    process.stderr.transform(utf8.decoder).listen(err.write);
-    // No stdin, closed at once: a CLI that appends piped stdin to its
-    // prompt would otherwise wait for an EOF that never comes.
-    unawaited(process.stdin.close().catchError((Object _) {}));
-    var timedOut = false;
-    final code = await process.exitCode.timeout(timeout, onTimeout: () {
-      timedOut = true;
-      process.kill(ProcessSignal.sigkill);
-      return -9;
-    });
-    String? fileText;
-    final index = command.indexOf('--output-last-message');
-    if (index >= 0 && index + 1 < command.length && !timedOut) {
-      final file = File(command[index + 1]);
-      if (file.existsSync()) fileText = file.readAsStringSync();
+  }
+  return null;
+}
+
+/// System runtime and certificate stores only. No inherited home, temp
+/// directory or project mounts. Refuse if confinement cannot be started.
+List<String> _confine(String executable, String home) {
+  if (Platform.isMacOS) {
+    final profile = buildSeatbeltProfile(
+        writablePaths: [home],
+        isolateNetwork: false,
+        restrictReads: true,
+        runtimeReadPaths: [
+          executable, '/System', '/usr/lib', '/usr/share', '/Library/Apple',
+          '/private/var/db/dyld', '/private/etc/ssl', '/private/etc/hosts',
+          '/private/etc/resolv.conf', '/dev/null', '/dev/random', '/dev/urandom',
+        ]);
+    return [
+      '/usr/bin/sandbox-exec', '-D', 'CLI=$executable', '-p',
+      '$profile\n(deny process-exec)\n(allow process-exec (literal (param "CLI")))',
+      executable,
+    ];
+  }
+  if (Platform.isLinux) {
+    final args = buildBwrapArguments(
+        host: SandboxHostLayout.inspect(
+            readOnlyDirectories: [
+              '/usr/lib', '/usr/lib64', '/lib', '/lib64', '/etc/ld.so.cache',
+              '/etc/ssl', '/etc/pki', '/etc/hosts', '/etc/nsswitch.conf',
+            ],
+            temporaryDirectories: const []),
+        workspaceRoot: home,
+        writablePaths: const [],
+        readOnlyPaths: [executable],
+        isolateNetwork: false,
+        childEnvironment: const {});
+    // The launcher itself receives only consultEnvironment. Keep the
+    // API key in the process environment, never a --setenv argument.
+    args.remove('--clearenv');
+    return ['/usr/bin/bwrap', ...args, executable];
+  }
+  throw const ProcessException('consult', [], 'OS sandbox unavailable');
+}
+
+Future<ConsultRun> runConsultProcess(List<String> command, Duration timeout) async {
+  final executable = _executable(command.first);
+  if (executable == null) {
+    return ConsultRun(exitCode: 127, stdout: '', notFound: true,
+        stderr: '${command.first} not found');
+  }
+  final root = Directory.systemTemp.createTempSync('tina-consult-');
+  try {
+    final home = root.resolveSymbolicLinksSync();
+    Directory('$home/tmp').createSync();
+    final work = Directory('$home/work')..createSync();
+    final environment = consultEnvironment(command.first, home, Platform.environment);
+    final credential = _credentialFor(command.first);
+    if (credential != null && (environment[credential] ?? '').isEmpty) {
+      return ConsultRun(exitCode: 1, stdout: '',
+          stderr: 'Isolated consult requires $credential. No question was sent.');
+    }
+    final args = command.skip(1).toList();
+    String? input;
+    File? answer;
+    if (command.first == 'codex') {
+      Directory('$home/codex').createSync();
+      answer = File('$home/answer.md');
+      final output = args.indexOf('--output-last-message');
+      if (output >= 0) args[output + 1] = answer.path;
+      input = args.removeLast();
+      args.add('-');
+    }
+    final launch = _confine(executable, home);
+    // The shared runner drains both streams through EOF after exit,
+    // bounds inherited pipes and terminates descendants on timeout.
+    final outcome = await const IoProcessRunner().run((
+      command: launch.first,
+      arguments: [...launch.skip(1), ...args],
+      workingDirectory: work.path,
+      environment: environment,
+      stdin: input,
+      timeout: timeout,
+    ));
+    if (outcome is! CommandCompleted) {
+      return const ConsultRun(exitCode: 1, stdout: '', stderr: 'Sandbox refused consult.');
     }
     return ConsultRun(
-        exitCode: code,
-        stdout: out.toString(),
-        stderr: err.toString(),
-        outputFileText: fileText,
-        timedOut: timedOut);
+        exitCode: outcome.exitCode,
+        stdout: outcome.stdout,
+        stderr: outcome.stderr,
+        timedOut: outcome.timedOut,
+        outputFileText: outcome.exitCode == 0 && answer != null &&
+                FileSystemEntity.typeSync(answer.path, followLinks: false) ==
+                    FileSystemEntityType.file
+            ? answer.readAsStringSync()
+            : null);
   } finally {
-    sandbox.deleteSync(recursive: true);
+    root.deleteSync(recursive: true);
   }
 }
 

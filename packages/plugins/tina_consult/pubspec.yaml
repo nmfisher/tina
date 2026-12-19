@@ -5,6 +5,8 @@ version: 0.1.0
 environment:
   sdk: ^3.6.0
 dependencies:
+  tina_tools:
+    path: ../tina_tools
   tina_approvals:
     path: ../tina_approvals
   tina_core:

@@ -41,6 +41,13 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.1.2"
+  classification:
+    dependency: transitive
+    description:
+      path: "../../classification"
+      relative: true
+    source: path
+    version: "0.1.0"
   cli_config:
     dependency: transitive
     description:
@@ -121,6 +128,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.2.0"
+  http:
+    dependency: transitive
+    description:
+      name: http
+      sha256: "79f17b885a65319586e991fd2a5adaf1cb5d42e2a5c284ed9eb214fb7fa0346c"
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.7.0"
   http_multi_server:
     dependency: transitive
     description:
@@ -193,6 +208,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.9.1"
+  petitparser:
+    dependency: transitive
+    description:
+      name: petitparser
+      sha256: "07c8f0b1913bcde1ff0d26e57ace2f3012ccbf2b204e070290dad3bb22797646"
+      url: "https://pub.dev"
+    source: hosted
+    version: "6.1.0"
   pool:
     dependency: transitive
     description:
@@ -349,6 +372,13 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
+  tina_mode:
+    dependency: transitive
+    description:
+      path: "../tina_mode"
+      relative: true
+    source: path
+    version: "0.1.0"
   tina_settings:
     dependency: "direct main"
     description:
@@ -356,6 +386,21 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
+  tina_tools:
+    dependency: "direct main"
+    description:
+      path: "../tina_tools"
+      relative: true
+    source: path
+    version: "0.1.0"
+  toml:
+    dependency: transitive
+    description:
+      name: toml
+      sha256: d968d149c8bd06dc14e09ea3a140f90a3f2ba71949e7a91df4a46f3107400e71
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.16.0"
   typed_data:
     dependency: transitive
     description:

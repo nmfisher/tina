@@ -216,7 +216,10 @@ final class PipesApprovalView implements ConsoleContribution, ConsoleApprovalSta
           final framed = bounds.width >= 4 && bounds.height >= 6;
           final width = (bounds.width - (framed ? 4 : 0)).clamp(0, 78);
           page = (bounds.height - (framed ? 5 : 1)).clamp(0, 12);
-          final rows = wrapDialogWords(_plainDialog(_body(draft.request)), width);
+          final rows = [
+            for (final line in _body(draft.request).split('\n'))
+              ...wrapDialogWords(_plainDialog(line), width),
+          ];
           top = top.clamp(0, (rows.length - page).clamp(0, rows.length));
           final prompt = rows.skip(top).take(page).toList();
           final footer = draft.request.kind == ApprovalKind.permission
@@ -294,6 +297,12 @@ final class PipesApprovalView implements ConsoleContribution, ConsoleApprovalSta
   String _body(ApprovalRequest request) {
     final buffer = StringBuffer('${request.operation} ${request.target}');
     if (request.reason.isNotEmpty) buffer.write('\n${request.reason}');
+    final description = request.details['description'];
+    if (description is Map && description['fields'] is Map) {
+      for (final entry in (description['fields'] as Map).entries) {
+        buffer.write('\n${entry.key}: ${entry.value}');
+      }
+    }
     return buffer.toString();
   }
 

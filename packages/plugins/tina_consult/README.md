@@ -18,14 +18,12 @@ The order is the contract (`lib/src/consult_plugin.dart`):
    named. Yes/No only — no "always allow", no remembered rule, no
    classifier; `--yolo` does not reach it; a headless run with nobody to
    answer is denied.
-3. **One shot** — the backend CLI runs once with the approved text
-   (`lib/src/consult_backends.dart` has the exact command lines): `codex exec
-   --sandbox read-only --skip-git-repo-check --ephemeral --color never
-   [--model M] --output-last-message <file> "<prompt>"` in an empty temporary
-   directory, stdin closed; the answer from the output file, else stdout.
-   Credentials are the CLI's own, from the inherited environment; nothing
-   here reads, writes or logs a key, and key-shaped text in the answer is
-   swept.
+3. **One shot** — a trusted standalone `codex exec` or `agy --print`
+   runs under macOS Seatbelt or Linux Bubblewrap with a private home
+   and network access. Set `CODEX_API_KEY` or `GEMINI_API_KEY` for the
+   chosen backend. Each process receives only its own credential and
+   isolated runtime settings. The runner refuses to fall back to a
+   host launch. See [the CLI setup](../../../README.md#asking-a-stronger-model).
 4. **Advice** — the result frames the answer as an external model's advice:
    tina still owns every action, and the model says it consulted. From the
    Nth consult in a turn (`tina/consult/note_after`, 3) a note names the

@@ -366,14 +366,20 @@ whole text, PgUp/PgDn to page) and over the pipes approval stream headless —
 and nothing leaves the machine until you say Yes. There is no "always
 allow", no remembered rule, and the auto-approval classifier never sits in
 front of it; under `--yolo` a consult still asks, and a headless run with
-nobody to answer gets a denial. The consult model is the backend's own CLI,
-run once with the approved text and nothing else — no files, no session, no
-follow-ups (a follow-up is a new consult and a new approval): `codex exec
---sandbox read-only --skip-git-repo-check --ephemeral --color never
-[--model M] --output-last-message <file> "<question and context>"`, or
-`antigravity exec [--model M] "<question and context>"`. Credentials are the
-CLI's own, from the environment; tina reads, writes and logs none, and
-sweeps anything key-shaped out of the answer. The answer comes back framed as
+nobody to answer gets a denial.
+
+Use a trusted standalone `codex` or `agy` binary on PATH. Tina starts it
+with a fresh home, an empty workspace and access to the network. The
+backend receives only its own API key from the parent environment.
+Set [`CODEX_API_KEY`](https://developers.openai.com/codex/noninteractive/)
+for Codex or [`GEMINI_API_KEY`](https://antigravity.google/docs/install/?tab=cli)
+for Antigravity. Cached logins, personal CLI settings and project files
+are outside the sandbox. A missing key or unavailable sandbox
+(macOS `sandbox-exec`, Linux `/usr/bin/bwrap`) stops the consult.
+Tina disables shell execution and plugins in Codex and supplies
+[deny rules](https://antigravity.google/docs/permissions/?tab=cli)
+for commands, files, URLs and MCP in Antigravity.
+The answer comes back framed as
 advice: the model is told it still owns every action and to say that it
 consulted. A question that leans on something only the session has ("the
 file I just read", "as discussed above") is refused before any approval, with

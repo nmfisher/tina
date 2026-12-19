@@ -6,6 +6,8 @@
 /// the runner are fakes that record what they were asked.
 library;
 
+import 'dart:io';
+
 import 'package:tina_approvals/tina_approvals.dart';
 import 'package:tina_engine_2/tina_engine_2.dart';
 import 'package:test/test.dart';
@@ -197,11 +199,13 @@ void main() {
       expect(runner.calls, 1);
       final command = runner.commands.single;
       expect(command.first, 'codex');
-      expect(command.sublist(0, command.length - 1), [
+      expect(command, containsAllInOrder([
         'codex', 'exec', '--sandbox', 'read-only', '--skip-git-repo-check',
-        '--ephemeral', '--color', 'never', '--model', 'gpt-5',
-        '--output-last-message', anything,
-      ]);
+        '--ephemeral', '--ignore-user-config', '--ignore-rules',
+        '--disable', 'shell_tool', '--disable', 'multi_agent',
+        '--disable', 'plugins', 'web_search="disabled"',
+        '--model', 'gpt-5', '--output-last-message', anything,
+      ]));
       // The prompt is the one text the human approved: question and
       // context verbatim, nothing from the session.
       final prompt = command.last;
@@ -221,13 +225,55 @@ void main() {
       final runner = _Runner(_ok);
       await plugin(_Approver(), runner, model: 'antigravity/gemini-3')
           .execute({'question': 'Q'});
-      expect(runner.commands.last, ['antigravity', 'exec', '--model', 'gemini-3', anything]);
+      final cmd = runner.commands.last;
+      expect(cmd, containsAllInOrder(['agy', '--no-server',
+          '--disable-slash-commands', '--settings', '--model',
+          'gemini-3', '--print', anything]));
+      expect(cmd[cmd.indexOf('--settings')+1], contains('read_file(*)'));
+      expect(cmd[cmd.indexOf('--settings')+1], contains('command(*)'));
       await plugin(_Approver(), runner, model: 'codex').execute({'question': 'Q'});
-      final bare = runner.commands.last;
-      expect(bare.sublist(0, bare.length - 1), [
-        'codex', 'exec', '--sandbox', 'read-only', '--skip-git-repo-check',
-        '--ephemeral', '--color', 'never', '--output-last-message', anything,
-      ]);
+      expect(runner.commands.last, isNot(contains('--model')));
+    });
+
+    test('a private home and just the selected credential', () {
+      const parent = {'HOME':'/real', 'CODEX_HOME':'/history',
+        'CODEX_API_KEY':'one', 'GEMINI_API_KEY':'two', 'OTHER_TOKEN':'secret'};
+      final env = consultEnvironment('codex', '/isolated', parent);
+      expect(env['HOME'], '/isolated');
+      expect(env['TMPDIR'], '/isolated/tmp');
+      expect(env['CODEX_HOME'], '/isolated/codex');
+      expect(env['CODEX_API_KEY'], 'one');
+      expect(env.containsKey('GEMINI_API_KEY'), isFalse);
+      expect(env.containsKey('OTHER_TOKEN'), isFalse);
+      final agy = consultEnvironment('agy', '/isolated', parent);
+      expect(agy['GEMINI_API_KEY'], 'two');
+      expect(agy.containsKey('CODEX_API_KEY'), isFalse);
+    });
+
+    // Some Linux containers have bwrap installed but disallow namespaces.
+    final canSandbox = Platform.isMacOS ||
+        (Platform.isLinux && File('/usr/bin/bwrap').existsSync() &&
+            Process.runSync('/usr/bin/bwrap',
+                ['--ro-bind', '/', '/', '/usr/bin/true']).exitCode == 0);
+    test('real sandbox drains output and excludes caller files', () async {
+      const timeout = Duration(seconds: 5);
+      for (var i = 0; i < 5; i++) {
+        final run = await runConsultProcess(['/usr/bin/printf', '%65535s', 'a'], timeout);
+        expect(run.exitCode, 0, reason: run.stderr);
+        expect(run.stdout, hasLength(65535));
+      }
+      final outside = Directory.systemTemp.createTempSync('outside-consult-');
+      addTearDown(() => outside.deleteSync(recursive: true));
+      final marker = File('${outside.path}/marker')..writeAsStringSync('private');
+      final read = await runConsultProcess(['/bin/cat', marker.path], timeout);
+      expect(read.exitCode, isNot(0));
+      expect(read.stdout, isEmpty);
+    }, skip: !canSandbox);
+
+    test('a CLI that is not installed is never run', () async {
+      final result = await runConsultProcess(
+          ['/missing/tina-consult-fixture'], const Duration(seconds: 2));
+      expect(result.notFound, isTrue);
     });
 
     test('a CLI that is not installed, a timeout, a failure with stderr: '

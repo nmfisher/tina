@@ -2,8 +2,7 @@
 /// settings in the catalog, the tool pinned with the over-use text; and
 /// headless, over a stream approval channel — no ask when nothing is
 /// configured, a confirmation carrying the question verbatim when
-/// something is, a denial that sends nothing, and an approval that runs
-/// the configured CLI (here: not installed, so the honest error).
+/// something is, and per-call decisions without invoking a live CLI.
 library;
 
 import 'dart:async';
@@ -69,7 +68,7 @@ void main() {
     late StreamApprovalChannel channel;
     late List<ApprovalRequest> requests;
     late StreamSubscription sub;
-    ApprovalDecision answer = ApprovalDecision.deny;
+    const answer = ApprovalDecision.deny;
 
     setUp(() {
       channel = StreamApprovalChannel(id: 'acme/messages');
@@ -128,28 +127,21 @@ void main() {
       expect(result, contains('nothing was sent to codex (gpt-5)'));
     });
 
-    test('approved: the configured CLI runs — here the Antigravity CLI, '
-        'which is not installed, so the result says so honestly', () async {
-      final present = Process.runSync('sh', ['-c', 'command -v antigravity']);
-      if (present.exitCode == 0) {
-        markTestSkipped('antigravity is on PATH here; this test would '
-            'consult a real model');
-        return;
-      }
+    test('a denied consult asks again for a different question', () async {
       config.writeAsStringSync('[default]\nmodel = "scripted"\n'
           '[plugins]\nenabled = ["tina/consult"]\n'
           'approval_channel = "acme/messages"\n');
       final app = assemble();
       addTearDown(app.close);
       app.settings.set(consultModelSetting, 'antigravity', SettingScope.session);
-      answer = ApprovalDecision.allow;
-      final outcome = await app.host.send('ask');
-      expect(requests, hasLength(1));
-      expect(requests.single.kind, ApprovalKind.confirmation);
-      final result = resultsOf(outcome);
-      expect(result, contains('Consult of antigravity did not run'));
-      expect(result, contains('is the antigravity CLI installed and on PATH?'));
-      expect(result, contains('Nothing was consulted'));
+      final consult = app.host.plugins.whereType<ConsultPlugin>().single;
+      for (final question in ['First?', 'Second?']) {
+        final result = await consult.execute({'question': question});
+        expect(result.isError, isTrue);
+      }
+      expect(requests, hasLength(2));
+      expect(requests.last.kind, ApprovalKind.confirmation);
+      expect(requests.last.target, 'antigravity');
     });
   });
 }

@@ -13,7 +13,8 @@ final consultModelSetting = SettingDefinition<String>(
   label: 'Consult model',
   description: 'The stronger model the consult tool may ask, as '
       '<backend> or <backend>/<model>: codex (the Codex CLI), antigravity '
-      '(the Antigravity CLI), optionally with the model to pass to it — '
+      '(agy). Isolated runs use CODEX_API_KEY or GEMINI_API_KEY, '
+      'respectively. You can specify a model, '
       'for example codex/gpt-5. Empty means none: the tool then refuses '
       'every consult honestly. Every consult is shown to you for approval '
       'before anything is sent.',

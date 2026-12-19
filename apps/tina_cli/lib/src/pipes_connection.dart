@@ -163,7 +163,10 @@ final class PipesConnection implements SessionConnection {
             operation: event['operation'] as String? ?? '',
             target: event['target'] as String? ?? '',
             reason: event['reason'] as String? ?? '',
-            kind: kind);
+            kind: kind,
+            details: event['details'] is Map
+                ? Map<String, Object?>.from(event['details'] as Map)
+                : const {});
         _notifyApprovals();
       case 'approval-result':
         final id = event['id'] as String?;
