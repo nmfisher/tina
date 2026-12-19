@@ -100,6 +100,7 @@ final class AssemblyOptions {
     this.workingDirectory,
     this.storePath,
     this.sessionId,
+    this.newSessionId,
     this.onRestart,
     this.plugins,
     this.approvalChannel,
@@ -126,6 +127,11 @@ final class AssemblyOptions {
   /// Resume this session id instead of starting fresh. Requires persistence;
   /// [storePath] is optional. New entries continue the restored log.
   final String? sessionId;
+
+  /// Explicit id for a freshly created session. A caller that must know the
+  /// id before the first log entry (the ACP server returns it from
+  /// `session/new`) supplies one here; it is ignored when [sessionId] is set.
+  final String? newSessionId;
 
   final void Function(String bundleRoot, String? sessionId)? onRestart;
 
@@ -735,7 +741,7 @@ final class SessionAssembly {
     );
     diagnostics?.stage?.call('host-open-start');
     final host = options.sessionId == null
-        ? Host.start(hostConfig)
+        ? Host.start(hostConfig, sessionId: options.newSessionId)
         : Host.resume(hostConfig, options.sessionId!);
     diagnostics?.stage?.call('host-open-end');
     // Unknown enabled plugins were skipped at boot (graceful degradation

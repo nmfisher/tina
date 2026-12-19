@@ -8,6 +8,7 @@ import 'channel_commands.dart';
 import 'memory_commands.dart';
 import 'engine_launcher.dart';
 import 'pipes.dart';
+import 'acp/acp_commands.dart';
 import 'plugin_catalog.dart';
 import 'compiler_commands.dart';
 import 'plugin_commands.dart';
@@ -61,6 +62,10 @@ Future<int> runCli(
   );
   if (pluginExit != null) {
     return pluginExit;
+  }
+  final acpExit = await runAcpSubcommand(args, version: version);
+  if (acpExit != null) {
+    return acpExit;
   }
   final channelExit = await runChannelSubcommand(args);
   if (channelExit != null) {

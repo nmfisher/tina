@@ -125,6 +125,14 @@ final class PersistencePlugin extends AgentPlugin {
     return null;
   }
 
+  /// Persist the session marker before its first turn. ACP's `session/new`
+  /// returns an id the client may load or list before prompting; ordinary
+  /// CLI sessions keep their lazy first-write behavior.
+  void registerEmptySession() {
+    if (_saved || _loop == null) return;
+    _saveEntries(const []);
+  }
+
   @override
   void mountOn(AgentLoop loop) {
     history?.mountOn(loop);

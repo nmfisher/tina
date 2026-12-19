@@ -124,6 +124,18 @@ In the same section, **Auto-approval classifier timeout (seconds)** defaults to
 MCP servers, including Blender Lab's official server, are supported by `tina/mcp`.
 Configure them in Settings → MCP servers; see [MCP setup](docs/engine2-mcp.md).
 
+Tina speaks the Agent Client Protocol (ACP v1 and v2) over stdio in both
+roles. `tina acp` runs Tina as an agent for an editor: newline-delimited
+JSON-RPC on stdin/stdout, with logs on stderr. `tina acp client [--cwd DIR] --
+<command> [args...]` runs Tina's TUI as an ACP client driving another agent,
+rendering its updates and answering its permission requests. Both roles
+negotiate the protocol version per connection: v1 uses the classic
+`agentCapabilities`/`session/load` lifecycle, while v2 uses the required
+`session/list`/`session/resume` baseline, early prompt acknowledgements,
+`state_update`, upsert updates, and plan/config shapes. Logs never mix with the
+protocol on stdout. Client-side filesystem, terminal, elicitation, and
+client-provided MCP servers are not advertised yet.
+
 See [configuration reference](docs/engine2-config.md) for pools, rates, token
 limits, reasoning/output controls, themes, credentials and completion.
 
