@@ -283,7 +283,7 @@ void main() {
       final binary = MemoryFileSystem()..addBinaryFile('b.bin', [0, 1, 2]);
       final bin = await ReadTool(fs: binary).execute({'filePath': 'b.bin'});
       expect(bin.isError, isTrue);
-      expect(bin.content, contains('binary'));
+      expect(bin.content, contains('Binary file (no recognized signature, 3 B)'));
 
       final noArg = await ReadTool(fs: MemoryFileSystem()).execute({});
       expect(noArg.isError, isTrue);

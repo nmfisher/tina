@@ -15,6 +15,7 @@ export 'src/atomic_write.dart';
 export 'src/capability_envelope.dart';
 export 'src/scopes_store.dart';
 export 'src/bash_tool.dart';
+export 'src/binary_kind.dart';
 export 'src/edit_tool.dart';
 export 'src/exec_tool.dart';
 export 'src/execution_settings.dart';
