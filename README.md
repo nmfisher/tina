@@ -263,6 +263,16 @@ and network confinement still follow `--no-sandbox`. Run
 `tina --yolo --no-sandbox` for a fully unconfined session. A prominent warning
 is printed at launch. Meant for trusted, disposable environments.
 
+Every command runs through a small exec trampoline that detaches it from
+the conversation terminal (`setsid`); a cancelled or timed-out command is
+stopped together with its descendants. On Linux tina is also a child
+subreaper: a process a command left behind (a test runner's Xvfb, a build
+hook's compiler, `npm run dev &`) is re-parented to tina rather than PID 1
+and reaped when it exits, so a container whose PID 1 never waits — a plain
+`sleep infinity` — does not collect them as zombies. A descendant that
+called `setsid` itself is the known exception, as it is for the tree kill.
+Nothing in tina signals processes it did not start: no pkill, no killall.
+
 ### Context window and overflow
 
 Every model has a context window (`/settings` → Models shows it). The

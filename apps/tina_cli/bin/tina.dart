@@ -4,6 +4,10 @@ import 'package:tina/version.g.dart';
 
 Future<void> main(List<String> args) async {
   if (await initializeProcessLauncher(args)) return;
+  // Linux: the orphans of this run's command tree come to tina (a child
+  // subreaper) and are reaped as they die, instead of piling up as
+  // zombies under a PID 1 that never waits (triage 9).
+  becomeChildSubreaper();
   final code = await runCli(args, version: tinaVersion);
   // Exit explicitly rather than let the event loop drain: a child that
   // outlived its welcome — an --on-exit hook past its limit — is still
