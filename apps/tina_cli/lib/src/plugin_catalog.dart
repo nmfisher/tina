@@ -38,6 +38,7 @@ import 'package:tina_memory/default_store.dart';
 import 'package:tina_memory/tina_memory.dart' show MemoryPlugin;
 import 'package:tina_goals/tina_goals.dart';
 import 'package:tina_compaction/tina_compaction.dart';
+import 'package:tina_consult/tina_consult.dart';
 import 'package:tina_context/tina_context.dart';
 import 'package:tina_subagents/tina_subagents.dart';
 import 'package:tina_file_resources/tina_file_resources.dart';
@@ -267,6 +268,21 @@ PluginRegistry<SessionPluginContext> firstPartyPlugins() => PluginRegistry(
       live: true,
     ),
     grokGuardDefinition<SessionPluginContext>(),
+    // The raise-a-hand tool: every consult is a human confirmation through
+    // the session's approval channel (the mode policy's requester), shown
+    // with the question and context verbatim. No consult model by default.
+    PluginDefinition.dependingOn<SessionPluginContext, ModePolicySource>(
+      'tina/consult',
+      dependency: modePolicySource,
+      settings: consultSettings,
+      create: (c, source) => ConsultPlugin.configured(
+        settings: c.settings,
+        approve: source.modePolicy.request,
+      ),
+      description:
+          'Lets the model ask a human\'s permission to put one self-contained question to a stronger model (a backend CLI such as codex or antigravity, configured in settings). Every consult is approved per use with the full question and context shown; the answer is advice. No model by default.',
+      live: true,
+    ),
     PluginDefinition.dependingOn<SessionPluginContext, ModePolicySource>(
       'tina/mcp',
       dependency: modePolicySource,

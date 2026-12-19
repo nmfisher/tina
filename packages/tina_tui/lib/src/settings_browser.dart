@@ -64,7 +64,8 @@ final class _SettingsBrowser {
   _SettingRow? get current => rows.isEmpty ? null : rows[selected];
 
   String _category(String owner) => switch (owner) {
-        'tina/providers' || 'tina/session-controls' => 'Models',
+        'tina/providers' || 'tina/session-controls' || 'tina/consult' =>
+          'Models',
         'tina/mcp' => 'MCP servers',
         'tina/mode' || 'tina/tools' || 'tina/approvals' => 'Permissions',
         'tina/step-limit' ||

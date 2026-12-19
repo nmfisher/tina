@@ -1424,6 +1424,23 @@ jobs:
       - run: dart test -j 4
         working-directory: packages/plugins/tina_step_limit
 
+  tina_consult:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.packages), 'tina_consult')
+    name: tina_consult (packages/plugins/tina_consult)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: stable
+      - run: dart pub get
+        working-directory: packages/plugins/tina_consult
+      - run: dart analyze
+        working-directory: packages/plugins/tina_consult
+      - run: dart test -j 4
+        working-directory: packages/plugins/tina_consult
+
   tina_turn_policy:
     needs: changes
     if: contains(fromJSON(needs.changes.outputs.packages), 'tina_turn_policy')
