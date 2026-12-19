@@ -126,8 +126,14 @@ final class AcpClientConnection implements SessionConnection {
   final _tools = <String, _ClientTool>{};
   final _permissions = <String, AcpPermissionRequest>{};
   final _v2Pending = <_AcpRequest>[];
-  String? _v2LastStop;
-  Map<String, Object?>? _v2LastError;
+  // A prompt can receive its first updates before its RPC returns.
+  // An idle from an older prompt cannot settle a pending submission.
+  // A user_message identifies an insertion even before its RPC returns.
+  // Associate an early idle with those message IDs until we can match
+  // them to requests. Agents omitting user_message get a single-request
+  // fallback in _v2AwaitingAck.
+  final _v2AwaitingAck = <_AcpRequest, Map<String, Object?>?>{};
+  final _unconfirmedMessages = <String, Map<String, Object?>?>{};
   final _statusListeners = <Object, void Function(SessionStatus)>{};
   final _permissionListeners =
       <Object, void Function(List<AcpPermissionRequest>)>{};
@@ -449,21 +455,25 @@ final class AcpClientConnection implements SessionConnection {
     _activeTurn = request.id;
     _inputHistory.add(line);
     _v2Pending.add(request);
+    _v2AwaitingAck[request] = null;
     request._markRunning();
     _touch();
     try {
-      await rpc.sendRequest('session/prompt', {
+      final ack = await rpc.sendRequest('session/prompt', {
         'sessionId': sessionId,
         'prompt': [
           {'type': 'text', 'text': line},
         ],
         'idempotencyKey': _randomHex(16),
       });
-      // A successful response acknowledges insertion. The turn completes
-      // later with an idle state_update.
-    } on AcpError catch (error) {
+      final fallback = _v2AwaitingAck.remove(request);
+      final id = ack is Map ? ack['messageId'] : null;
+      final early = _unconfirmedMessages.remove(id) ?? fallback;
+      if (early != null) _finishV2Pending([request], early);
+    } catch (error) {
+      _v2AwaitingAck.remove(request);
       _v2Pending.remove(request);
-      if (error.code == AcpErrorCode.requestCancelled) {
+      if (error is AcpError && error.code == AcpErrorCode.requestCancelled) {
         request._finish(
           SessionRequestState.cancelled,
           const SessionResult(stopReason: StopReason.cancelled),
@@ -471,61 +481,55 @@ final class AcpClientConnection implements SessionConnection {
       } else {
         request._finish(
           SessionRequestState.failed,
-          SessionResult(stopReason: StopReason.error, detail: error.message),
+          SessionResult(
+            stopReason: StopReason.error,
+            detail: error is AcpError ? error.message : '$error',
+          ),
         );
       }
-      if (_v2Pending.isEmpty) {
-        _flushAssistantMessage();
-        _running = false;
-        _activeTurn = null;
-      }
-      _touch();
-    } catch (error) {
-      _v2Pending.remove(request);
-      request._finish(
-        SessionRequestState.failed,
-        SessionResult(stopReason: StopReason.error, detail: '$error'),
-      );
-      if (_v2Pending.isEmpty) {
-        _flushAssistantMessage();
-        _running = false;
-        _activeTurn = null;
-      }
-      _touch();
+      if (_v2Pending.isEmpty) _flushAssistantMessage();
+      _refreshV2Activity();
+    } finally {
+      if (_v2AwaitingAck.isEmpty) _unconfirmedMessages.clear();
     }
+  }
+
+  void _refreshV2Activity() {
+    _running = _v2Pending.isNotEmpty;
+    _activeTurn = _v2Pending.lastOrNull?.id;
+    _touch();
   }
 
   void _onStateUpdate(Map<String, Object?> update) {
     final state = update['state'];
     if (state == 'idle') {
-      final stop = update['stopReason'];
-      _v2LastStop = stop is String ? stop : null;
-      final rawError = update['error'];
-      _v2LastError = rawError is Map
-          ? Map<String, Object?>.from(rawError)
-          : null;
-      if (_v2Pending.isNotEmpty) {
-        _finishV2Pending();
-      } else {
-        _flushAssistantMessage();
-        _running = false;
-        _activeTurn = null;
-        _touch();
+      final accepted = _v2Pending
+          .where((r) => !_v2AwaitingAck.containsKey(r))
+          .toList();
+      _unconfirmedMessages.updateAll((_, idle) => idle ?? update);
+      if (_unconfirmedMessages.isEmpty && _v2Pending.length == 1 &&
+          accepted.isEmpty) {
+        _v2AwaitingAck[_v2Pending.single] = update;
       }
+      _finishV2Pending(accepted, update);
       return;
     }
     if (state == 'running' || state == 'requires_action') {
+      _v2AwaitingAck.updateAll((_, _) => null);
       _running = true;
       _touch();
     }
   }
 
-  void _finishV2Pending() {
-    final pending = List<_AcpRequest>.of(_v2Pending);
-    _v2Pending.clear();
-    final stop = _v2LastStop;
-    final error = _v2LastError;
+  void _finishV2Pending(
+    List<_AcpRequest> pending,
+    Map<String, Object?> update,
+  ) {
+    final stop = update['stopReason'];
+    final rawError = update['error'];
+    final error = rawError is Map ? rawError : null;
     _flushAssistantMessage();
+    _v2Pending.removeWhere(pending.contains);
     for (final request in pending) {
       if (request.snapshot.terminal) continue;
       if (stop == 'cancelled') {
@@ -556,11 +560,7 @@ final class AcpClientConnection implements SessionConnection {
         );
       }
     }
-    _v2LastStop = null;
-    _v2LastError = null;
-    _running = false;
-    _activeTurn = null;
-    _touch();
+    _refreshV2Activity();
   }
 
   void _onCancelRequest(Map<String, Object?> params) {
@@ -699,6 +699,11 @@ final class AcpClientConnection implements SessionConnection {
     final update = Map<String, Object?>.from(raw);
     switch (update['sessionUpdate']) {
       case 'user_message':
+        final id = update['messageId'];
+        if (id is String && _v2AwaitingAck.isNotEmpty) {
+          _unconfirmedMessages.putIfAbsent(id, () => null);
+          _v2AwaitingAck.updateAll((_, _) => null);
+        }
         _onUserMessage(update);
       case 'user_message_chunk':
         _onUserChunk(update);

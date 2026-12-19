@@ -1,44 +1,26 @@
-/// A store's single-writer lease: one small file beside the store, held
-/// by one process at a time, so a second tina cannot join a session
-/// silently — the cause behind the duplicated sequence numbers two
-/// agents left in one session when both appended with their own
-/// counters.
+/// One writer per native store. An exclusive SQLite transaction on
+/// a separate, stable guard file leaves the store free for per-batch
+/// transactions and concurrent WAL readers. The OS keeps the lock while
+/// the writer is paused and releases it on process death. Never rename
+/// or unlink the guard, even when the last writer closes.
 ///
-/// Why a file and not a SQLite claim: the store's own connection has to
-/// stay free for its per-batch transactions (a held `BEGIN EXCLUSIVE`
-/// and the log's `BEGIN IMMEDIATE` cannot share a connection, and a
-/// second connection holding the writer slot would block the first
-/// one's commits), and WAL readers in other processes — session
-/// listing, history search — must keep working while a tina runs; an
-/// exclusive claim would deny them. The sidecar costs nothing to
-/// readers and carries the facts a refusal needs: pid, start, host.
+/// A separate, replaceable heartbeat file identifies the holder for
+/// diagnostics and compatibility with older releases. Reclaim a stale
+/// heartbeat only after taking the guard. If a legacy writer replaces
+/// the heartbeat, poison every store sharing this lease on the next beat.
 ///
-/// Liveness is decided by heartbeat age — stale past three cadences —
-/// or, on a host where a pid can be checked (Linux `/proc`), by a holder
-/// that is provably gone, which is reclaimed at once. The heartbeat is
-/// one ~150-byte rewrite (temp file renamed over) every cadence while
-/// the store is open, never a store write, and it stops with the last
-/// store that holds the lease. A killed holder's bytes are the OS's,
-/// exactly like the store's own NORMAL-mode tail: `kill -9` never loses
-/// them, only a power loss could — and then the age rule still ends in
-/// a reclaim.
-///
-/// The lease is per process, not per connection: parent and child
-/// sessions open their own connections to one file, and a second open
-/// in the same process joins the lease this process holds. A holder
-/// whose heartbeat finds a foreign lease in the file was deposed while
-/// it lapsed (a suspended machine); it never writes over the new
-/// holder, and the store it belongs to is poisoned so the deposed run
-/// stops loudly instead of appending as a second writer.
+/// Parent and child sessions in the same isolate share one lease until
+/// the last connection closes.
 library;
 
 import 'dart:async';
 import 'dart:io';
 
+import 'package:sqlite3/sqlite3.dart';
+
 import '../session_store_api.dart';
 
-/// How often the holder refreshes the lease; three of these without a
-/// refresh make it stale.
+/// Three missed refreshes make an unguarded heartbeat stale.
 const Duration writerLeaseCadence = Duration(seconds: 5);
 
 /// Where the lease for the store at [storePath] lives.
@@ -70,6 +52,7 @@ final class WriterLease {
   final File _file;
   final WriterLeaseIdentity _identity;
   final Duration _cadence;
+  late final Database _guard;
   Timer? _timer;
   int _stores = 0;
   bool _released = false;
@@ -107,7 +90,7 @@ final class WriterLease {
   /// gone on this host — is reclaimed and handed out by [takeReclaimed].
   static WriterLease acquire(String storePath,
       {WriterLeaseIdentity identity = const WriterLeaseIdentity()}) {
-    final path = writerLeasePath(storePath);
+    final path = writerLeasePath(File(storePath).resolveSymbolicLinksSync());
     final cadence = identity.cadence ?? writerLeaseCadence;
     final lease = WriterLease._(path, File(path), identity, cadence);
     final held = _held[lease._key];
@@ -115,28 +98,48 @@ final class WriterLease {
       held._stores++;
       return held;
     }
-    final now = lease._now();
-    final existing = lease._read();
-    if (existing != null && !_isSameProcess(existing, lease)) {
-      if (!_stale(existing, lease, now)) {
-        final age = now.difference(existing.heartbeat);
-        throw SessionStoreException(
-            'session store $storePath is in use by another tina: pid '
-            '${existing.pid}, holding it since '
-            '${existing.started.toIso8601String()} '
-            '(${existing.host}), heartbeat ${_ageText(age)} ago. Close '
-            'that tina first; if it has already exited, wait '
-            '${_durationText(cadence * 3)} and run again — a lease whose '
-            'holder is gone is reclaimed automatically. There is no '
-            'override flag: a live lease is never stolen.');
+    // Serialize even the initial read/check/write. SQLite also arbitrates
+    // distinct handles in this process (for example, separate isolates).
+    final guard = sqlite3.open('$path.guard');
+    try {
+      final now = lease._now();
+      try {
+        guard.execute('BEGIN EXCLUSIVE');
+      } on SqliteException catch (e) {
+        if (e.resultCode != 5 && e.resultCode != 6) rethrow;
+        lease._refuse(storePath, lease._read(), now);
       }
-      lease._reclaimed = existing;
+      final existing = lease._read();
+      if (existing != null && !_isSameProcess(existing, lease)) {
+        if (!_stale(existing, lease, now)) {
+          lease._refuse(storePath, existing, now);
+        }
+        lease._reclaimed = existing;
+      }
+      lease._guard = guard;
+      lease._stores = 1;
+      lease._write(now);
+      lease._timer = Timer.periodic(cadence, (_) => lease._heartbeat());
+      _held[lease._key] = lease;
+      return lease;
+    } catch (_) {
+      guard.close();
+      rethrow;
     }
-    lease._stores = 1;
-    lease._write(now);
-    lease._timer = Timer.periodic(cadence, (_) => lease._heartbeat());
-    _held[lease._key] = lease;
-    return lease;
+  }
+
+  Never _refuse(String storePath, LeaseHolder? holder, DateTime now) {
+    final facts = holder == null
+        ? ''
+        : ': pid ${holder.pid}, holding it since '
+          '${holder.started.toIso8601String()} (${holder.host}), '
+          'heartbeat ${_ageText(now.difference(holder.heartbeat))} ago';
+    throw SessionStoreException(
+        'session store $storePath is in use by another tina$facts. Close '
+        'that tina first; if it has already exited, wait '
+        '${_durationText(_cadence * 3)} and run again — a lease whose '
+        'holder is gone is reclaimed automatically. There is no '
+        'override flag: a live lease is never stolen.');
   }
 
   /// The same process (pid and host) is "us": a lease this process
@@ -196,8 +199,7 @@ final class WriterLease {
       _write(now);
     } on FileSystemException {
       // The lease could not be refreshed (the directory vanished, the
-      // disk is full). The store keeps its connection; staleness will
-      // let a later opener take over, and the next beat retries.
+      // disk is full). The guard still holds and the next beat retries.
     }
   }
 
@@ -210,13 +212,15 @@ final class WriterLease {
     _timer?.cancel();
     _timer = null;
     _held.remove(_key);
-    final current = _read();
-    if (current == null || _isSameProcess(current, this)) {
-      try {
+    try {
+      final current = _read();
+      if (current == null || _isSameProcess(current, this)) {
         _file.deleteSync();
-      } on FileSystemException {
-        // Already gone, or not ours to touch any more; nothing to do.
       }
+    } on FileSystemException {
+      // A stale heartbeat can be reclaimed later.
+    } finally {
+      _guard.close();
     }
   }
 

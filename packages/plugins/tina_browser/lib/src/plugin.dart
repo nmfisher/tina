@@ -233,6 +233,7 @@ final class BrowserPlugin extends AgentPlugin {
     ));
     if (granted) {
       _approvedHosts.add(host);
+      _blockReason = null;
       return;
     }
     _blockReason = 'the page navigated itself to $host (not on the browser '
@@ -411,7 +412,13 @@ final class BrowserPlugin extends AgentPlugin {
     if (blocked != null) return blocked;
     try {
       final controller = await _browserController();
+      if (!await controller.checkLocation()) {
+        return ToolResult.error('Could not verify the current page.');
+      }
+      final denied = _blockedResult(BrowserTools.screenshotName);
+      if (denied != null) return denied;
       final location = controller.location;
+      final version = controller.pageVersion;
       // URL alone lies after same-URL interactions; the content version
       // moves on every load and every act.
       final signature = '${location.url}#${controller.pageVersion}';
@@ -421,6 +428,13 @@ final class BrowserPlugin extends AgentPlugin {
             'last screenshot; pass force: true to retake it.');
       }
       final data = await controller.screenshot();
+      if (!await controller.checkLocation() ||
+          controller.pageVersion != version ||
+          controller.location.url != location.url ||
+          !identical(_controller, controller) ||
+          _blockReason != null) {
+        return ToolResult.error('Page changed during screenshot. Capture discarded.');
+      }
       _lastScreenshotSignature = signature;
       return ToolResult(
         'Screenshot of ${location.url} (${data.length} bytes, base64).',

@@ -33,6 +33,88 @@ final class _FakeAgent {
 }
 
 void main() {
+  test(
+    'idle for first request must not finish unacknowledged second',
+    () async {
+      final fake = _FakeAgent();
+      addTearDown(fake.close);
+      final first = Completer<void>();
+      final second = Completer<void>();
+      fake.agent.onRequest('session/prompt', (params) async {
+        if (!first.isCompleted) {
+          first.complete();
+          return {'messageId': 'm1'};
+        }
+        fake.agent.sendNotification('session/update', {
+          'sessionId': 's1',
+          'update': {
+            'sessionUpdate': 'state_update',
+            'state': 'idle',
+            'stopReason': 'end_turn',
+          },
+        });
+        await second.future;
+        throw const AcpError(-32602, 'second rejected');
+      });
+      final c = AcpClientConnection(
+        rpc: fake.clientRpc,
+        sessionId: 's1',
+        cwd: Directory.systemTemp.path,
+        protocolVersion: 2,
+      );
+      addTearDown(c.close);
+      final a = c.submitRequest('a', id: c.requestWindow.id('a'));
+      await first.future;
+      final b = c.submitRequest('b', id: c.requestWindow.id('b'));
+      await a.completed;
+      second.complete();
+      final state = await b.completed.timeout(const Duration(seconds: 1));
+      expect(state.state, SessionRequestState.failed);
+    },
+  );
+  test('shared idle before second ack settles both inserted prompts', () async {
+    final fake = _FakeAgent();
+    addTearDown(fake.close);
+    var calls = 0;
+    final first = Completer<void>();
+    final second = Completer<void>();
+    fake.agent.onRequest('session/prompt', (params) async {
+      if (++calls == 1) {
+        first.complete();
+        return {'messageId': 'm1'};
+      }
+      fake.agent.sendNotification('session/update', {
+        'sessionId': 's1',
+        'update': {
+          'sessionUpdate': 'user_message',
+          'messageId': 'm2',
+          'content': [{'type': 'text', 'text': 'b'}],
+        },
+      });
+      fake.agent.sendNotification('session/update', {
+        'sessionId': 's1',
+        'update': {'sessionUpdate': 'state_update', 'state': 'idle'},
+      });
+      await second.future;
+      return {'messageId': 'm2'};
+    });
+    final c = AcpClientConnection(
+      rpc: fake.clientRpc,
+      sessionId: 's1',
+      cwd: Directory.systemTemp.path,
+      protocolVersion: 2,
+    );
+    addTearDown(c.close);
+    final a = c.submitRequest('a', id: c.requestWindow.id('a'));
+    await first.future;
+    final b = c.submitRequest('b', id: c.requestWindow.id('b'));
+    await a.completed.timeout(const Duration(seconds: 1));
+    expect(b.snapshot.terminal, isFalse);
+    second.complete();
+    final state = await b.completed.timeout(const Duration(seconds: 1));
+    expect(state.result?.stopReason, StopReason.complete);
+  });
+
   late Directory ws;
   setUp(() {
     ws = Directory.systemTemp.createTempSync('tina-acp-client-v2-');

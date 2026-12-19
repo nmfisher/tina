@@ -43,18 +43,6 @@ void main() {
   group('the result', () {
     const cut = CommandCompleted(exitCode: 141, stdout: 'y', stderr: '');
 
-    test('under pipefail a SIGPIPE-cut producer is exit 0 with a note, '
-        'never an error block', () {
-      final result = processOutcomeResult(cut, pipefail: true);
-      expect(result.isError, isFalse);
-      expect(result.content, startsWith('exit code: 0'));
-      expect(result.content, contains('--- stdout ---\ny'));
-      expect(result.content, endsWith('note: pipeline: a stage ended by '
-          'SIGPIPE (141) as its consumer closed the pipe early (for example '
-          '`| head`); every later stage, the last command included, '
-          'exited 0.'));
-    });
-
     test('without pipeline semantics 141 is what it always was: a failure',
         () {
       final result = processOutcomeResult(cut);
@@ -65,7 +53,7 @@ void main() {
 
     test('any other non-zero exit under pipefail is still a failure', () {
       const failed = CommandCompleted(exitCode: 1, stdout: '', stderr: '');
-      final result = processOutcomeResult(failed, pipefail: true);
+      final result = processOutcomeResult(failed);
       expect(result.isError, isTrue);
       expect(result.content, 'exit code: 1');
     });
@@ -94,7 +82,7 @@ void main() {
           bashAvailable: () => true);
       await tool.execute({'command': 'make test | tail -5'});
       expect(inner.command, '/bin/bash');
-      expect(inner.arguments, ['-o', 'pipefail', '-c', 'make test | tail -5']);
+      expect(inner.arguments, ['-o', 'pipefail', '-c', 'make test | tail -5$pipelineStatusCheck']);
       expect(tool.schema.description,
           contains('Pipelines report their failing stage\'s exit code '
               '(pipefail)'));
@@ -123,10 +111,10 @@ void main() {
           bashAvailable: () => true);
       await tool.execute({'command': 'a | b'});
       expect(inner.command, '/usr/bin/bash');
-      expect(inner.arguments, ['-o', 'pipefail', '-c', 'a | b']);
+      expect(inner.arguments, ['-o', 'pipefail', '-c', 'a | b$pipelineStatusCheck']);
     });
 
-    test('the demotion reaches the result through the tool', () async {
+    test('aggregate 141 without stage evidence remains a failure', () async {
       final inner = _RecordingRunner(const CommandCompleted(exitCode: 141, stdout: 'y', stderr: ''));
       final tool = BashTool(
           runner: inner,
@@ -134,9 +122,8 @@ void main() {
           pipefail: true,
           bashAvailable: () => true);
       final piped = await tool.execute({'command': 'yes | head -1'});
-      expect(piped.isError, isFalse);
-      expect(piped.content, startsWith('exit code: 0'));
-      expect(piped.content, contains('SIGPIPE'));
+      expect(piped.isError, isTrue);
+      expect(piped.content, startsWith('exit code: 141'));
       // The same exit from an unpiped command is not read with pipeline
       // semantics: nothing in the script could have produced it.
       final plain = await tool.execute({'command': 'exit 141'});
@@ -203,6 +190,28 @@ void main() {
           pipefail: true,
           bashAvailable: () => true,
         ).execute({'command': command});
+
+    test('explicit and final-stage failures keep their status', () async {
+      for (final script in [
+        'printf ok | cat; exit 141',
+        'true | (exit 141)',
+        'false | (exit 141) | true',
+        'echo "|" && (exit 141)',
+      ]) {
+        final result = await run(script);
+        expect(result.isError, isTrue, reason: script);
+        expect(result.content, startsWith('exit code: 141'));
+      }
+    }, skip: hasBash ? false : 'no /bin/bash');
+
+    test('the status check preserves positional arguments in EXIT traps',
+        () async {
+      final result = await run(r'''set -- original
+trap 'echo "$1"' EXIT
+true | true''');
+      expect(result.content, endsWith('original'));
+      expect(result.isError, isFalse);
+    }, skip: hasBash ? false : 'no /bin/bash');
 
     test('a failing stage is the exit code the model sees', () async {
       final result = await run('false | true');

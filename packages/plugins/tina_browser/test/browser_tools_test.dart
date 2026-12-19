@@ -142,6 +142,48 @@ Future<BrowserPlugin> pluginOn(
 }
 
 void main() {
+  test('no screenshot before the new location is approved', () async {
+    final gate = Completer<bool>();
+    final asked = Completer<void>();
+    var url = 'https://example.com/';
+    final fake = FakeDevTools(
+      handler: (method, params) async {
+        if (method == 'Page.getNavigationHistory')
+          return {
+            'currentIndex': 0,
+            'entries': [
+              {'id': 1, 'url': url, 'title': 'page'},
+            ],
+          };
+        if (method == 'Page.captureScreenshot') return {'data': 'YWJj'};
+        if (method == 'Accessibility.getFullAXTree') return {'nodes': []};
+        return {};
+      },
+    );
+    final plugin = BrowserPlugin(
+      launcher: fakeLauncher(fake),
+      domainPolicy: DomainPolicy.fromSetting('example.com'),
+      presence: () => true,
+      authorize: (req) {
+        if (!asked.isCompleted) asked.complete();
+        return gate.future;
+      },
+    );
+    addTearDown(() async {
+      if (!gate.isCompleted) gate.complete(false);
+      await plugin.closeBrowser();
+    });
+    await plugin.snapshot();
+    url = 'https://other.example/';
+    fake.emit('Page.loadEventFired');
+    await asked.future.timeout(const Duration(seconds: 3));
+    final image = plugin.screenshot(force: true);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    gate.complete(false);
+    final result = await image;
+    expect(result.images, isEmpty);
+    expect(fake.called('Page.captureScreenshot'), isFalse);
+  });
   group('outline refs', () {
     test('formats interactive nodes with stable refs across resnapshots',
         () async {
@@ -1160,6 +1202,7 @@ void main() {
         }
         return {};
       });
+      fakePage(fake);
       final plugin = await pluginOn(fake);
       final first = await plugin.screenshot();
       expect(first.isError, isFalse);

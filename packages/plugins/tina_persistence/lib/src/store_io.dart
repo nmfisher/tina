@@ -76,6 +76,7 @@ final class SessionStore implements SessionStoreApi {
   final String file;
 
   final Database _db;
+  bool _closed = false;
   final TinaEntryLog _log;
 
   /// The process's writer lease on this file, for a writable open of a
@@ -132,6 +133,7 @@ final class SessionStore implements SessionStoreApi {
     } on Object catch (e) {
       throw SessionStoreException('cannot open session store $path', e);
     }
+    if (readOnly) db.execute('PRAGMA query_only=ON');
     WriterLease? writer;
     LeaseHolder? reclaimed;
     if (!readOnly && path != ':memory:') {
@@ -556,13 +558,16 @@ final class SessionStore implements SessionStoreApi {
   /// A writable link releases its hold on the writer lease; the last
   /// store in this process on this file releases the lease itself.
   void close() {
+    if (_closed) return;
+    _closed = true;
     try {
-      _writer?.release();
       // A poisoned link closed its own handle when it died; closing it
       // again is not an error, it is over.
       if (!_log.isBroken) _db.close();
     } on Object catch (e) {
       _fail('closing', e);
+    } finally {
+      _writer?.release();
     }
   }
 }

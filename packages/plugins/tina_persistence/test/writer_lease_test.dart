@@ -93,9 +93,21 @@ void main() {
     expect(writer.readEntries('s'), hasLength(4));
   });
 
-  test('a fresh lease is refused at 14s of silence and stale at 15s', () {
+  test('a paused writer keeps its lock beyond three missed heartbeats', () {
     final writer = SessionStore.open(path, lease: a());
     addTearDown(writer.close);
+    writer.createSession('s', entries: turnEntries('t', 'one', 0));
+    expect(() => SessionStore.open(path, lease: b(ahead: const Duration(seconds: 16))),
+        throwsA(isA<SessionStoreException>()));
+    writer.append('s', turnEntries('t', 'two', 2));
+    expect(writer.checkGaps('s'), isEmpty);
+  });
+
+  test('an abandoned lease is refused at 14s of silence and stale at 15s', () {
+    final writer = SessionStore.open(path, lease: a());
+    final abandoned = leaseFile.readAsStringSync();
+    writer.close();
+    leaseFile.writeAsStringSync(abandoned);
 
     expect(() => SessionStore.open(path, lease: b(ahead: const Duration(seconds: 14))),
         throwsA(isA<SessionStoreException>()));
@@ -126,16 +138,16 @@ void main() {
     expect(byAge.reclaimedLease!.host, 'elsewhere');
   });
 
-  test('a dead holder is reclaimed at once; the deposed holder is '
+  test('when a legacy writer replaces the heartbeat the holder is '
       'poisoned on its next beat and never overwrites the new lease',
       () async {
     final deposed = SessionStore.open(path, lease: a(cadence: beats));
     deposed.createSession('s', entries: turnEntries('t', 'one', 0));
     deposed.append('s', turnEntries('t', 'two', 2));
 
-    final taker = SessionStore.open(path, lease: b(alive: (_) => false));
-    addTearDown(taker.close);
-    expect(taker.reclaimedLease!.pid, 111);
+    // A legacy writer that does not participate in the guard.
+    leaseFile.writeAsStringSync(LeaseHolder(
+        pid: 222, host: 'box', started: clock, heartbeat: clock).encode());
     expect(holderOnDisk()!.pid, 222);
 
     // A's beat fires, finds B's lease, and stops A for good.
@@ -146,7 +158,9 @@ void main() {
             .having((e) => e.cause, 'cause', isA<TinaSqliteClosedException>())
             .having((e) => '$e', 'text', contains('writer lease lost'))));
     expect(() => deposed.list(), throwsA(isA<SessionStoreException>()));
-    // B is the writer now.
+    deposed.close();
+    final taker = SessionStore.open(path, lease: b());
+    addTearDown(taker.close);
     taker.append('s', turnEntries('t', 'b', 4));
     expect(taker.readEntries('s'), hasLength(6));
   });
@@ -209,6 +223,7 @@ void main() {
     expect(reader.readEntries('s'), hasLength(2));
     expect(reader.reclaimedLease, isNull);
     expect(holderOnDisk()!.pid, 111);
+    expect(() => reader.createSession('other'), throwsA(isA<SessionStoreException>()));
   });
 
   test('an in-memory store takes no lease', () {

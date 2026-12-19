@@ -92,6 +92,56 @@ final class _Projection extends AgentPlugin implements MessageProjection {
 }
 
 void main() {
+  test(
+    'first turn overflow includes completed tool pairs from the turn',
+    () async {
+      final p = ScriptedProvider([
+        scriptedReply(
+          '',
+          calls: [const ToolUseBlock(id: 'a', name: 'read', input: {})],
+        ),
+        scriptedReply(
+          'reasoning' * 490,
+          calls: [const ToolUseBlock(id: 'b', name: 'read', input: {})],
+        ),
+        scriptedReply('summary'),
+        scriptedReply('final'),
+      ]);
+      final plugin = CompactionPlugin(readContextWindow: () => 4000);
+      final loop = AgentLoop(provider: p, plugins: [plugin]);
+      loop.mountPlugin(plugin);
+      loop.registerExecutor('read', (_) async => ToolResult('x' * 9000));
+      await loop.runTurn(const Input('read a file', id: 't1'));
+      expect(p.requests[3].messages.first.isSynthetic, isTrue);
+    },
+  );
+  test('summary does not split tool pairs in completed turn', () async {
+    final seed = AgentLoop(
+      provider: ScriptedProvider([
+        scriptedReply(
+          '',
+          calls: [const ToolUseBlock(id: 'a', name: 'read', input: {})],
+        ),
+        scriptedReply('done'),
+      ]),
+      plugins: [],
+    );
+    seed.registerExecutor('read', (_) async => ToolResult('x' * 6000));
+    await seed.runTurn(Input('y' * 8000, id: 'old'));
+    final p = ScriptedProvider([
+      scriptedReply('summary'),
+      scriptedReply('answer'),
+    ]);
+    final plugin = CompactionPlugin(readContextWindow: () => 4000);
+    final loop = AgentLoop(provider: p, plugins: [plugin], seedLog: seed.log);
+    loop.mountPlugin(plugin);
+    await loop.runTurn(Input('z' * 3000, id: 'new'));
+    final sent = p.requests[1].messages.expand((m) => m.content);
+    expect(
+      sent.whereType<ToolResultBlock>().length,
+      sent.whereType<ToolUseBlock>().length,
+    );
+  });
   test('a request that would not fit the window is compacted at the '
       'boundary and goes out compacted; the turn completes', () async {
     // Window 5000 tokens: the fat history (~4500) plus the new input and

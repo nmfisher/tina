@@ -80,7 +80,7 @@ void main() {
     final record = jobRecordsFrom(entry.value).single;
     expect(record.id, jobId);
     expect(record.command, 'sleep 30');
-    expect(record.workspace, ws.path);
+    expect(record.workspace, ws.resolveSymbolicLinksSync());
     expect(record.exited, isFalse);
 
     // The process stops here, with the job running: the log is all the

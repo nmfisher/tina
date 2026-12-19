@@ -71,21 +71,20 @@ class BashTool extends ProcessToolBase {
 
   /// The shell and arguments this call runs with: the pipefail form
   /// under bash when it is on and bash is there, else the configured
-  /// form. Null pipefail in the result means "no pipeline semantics to
-  /// apply" (the fallback, an unpiped command, or a non-sh shell).
-  ({String command, List<String> arguments, bool pipefail}) resolve(
-      String command) {
+  /// form. Bash checks the actual final pipeline before returning.
+  ({String command, List<String> arguments}) resolve(String command) {
     final basename = shell.split('/').last;
     final canPipefail = readPipefail() &&
         (basename == 'sh' || basename == 'bash') &&
         bashAvailable();
     if (!canPipefail) {
-      return (command: shell, arguments: [shellFlag, command], pipefail: false);
+      return (command: shell, arguments: [shellFlag, command]);
     }
     return (
       command: basename == 'bash' ? shell : '/bin/bash',
-      arguments: shellArgumentsFor(command, pipefail: true),
-      pipefail: command.contains('|'),
+      arguments: shellArgumentsFor(
+          command.contains('|') ? '$command$pipelineStatusCheck' : command,
+          pipefail: true),
     );
   }
 
@@ -212,7 +211,7 @@ class BashTool extends ProcessToolBase {
       environment: environment,
       stdin: null,
       timeout: timeoutFrom(input) ?? defaultTimeout,
-    ), control: control, input: input, pipefail: resolved.pipefail);
+    ), control: control, input: input);
   }
 }
 

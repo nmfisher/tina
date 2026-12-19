@@ -96,31 +96,25 @@ still read independently. There is no shared cross-plugin session loader.
 
 ## Single writer
 
-A store opened for writing takes the store's **writer lease**
-(`tina_persistence/lib/src/writer_lease.dart`): a sidecar file
-`<store>.writer-lock` holding the holder's pid, start time, host and a
-heartbeat, refreshed every 5 s by one ~150-byte rewrite (temp file renamed
-over; never a store write). A second **process** opening the store for
-writing is refused with those facts and the way forward — close the other
-tina; a lease whose holder is gone is reclaimed automatically — and no
-override flag exists: a live lease is never stolen. Readers (`readOnly:
-true`: session listing, picking, settings replay before the writer opens)
-take no lease and keep working while a tina runs. Parent and child sessions
-open their own connections to one file in one process; the child joins the
-lease its parent took, and the last connection to close releases it.
+A native writer holds an exclusive SQLite transaction on
+`<store>.writer-lock.guard` until its last connection closes. The OS
+preserves that lock while the process is paused and releases it if the
+process dies. **Leave the guard file in place** even after a clean shutdown.
+Replacing it could let two processes lock different files.
 
-A lease goes stale after three cadences without a heartbeat (15 s), or at
-once when the holder's pid is provably gone on the same host (`/proc` on
-Linux; elsewhere age alone decides — a pid means nothing across hosts).
-The next open reclaims a stale lease, names the dead holder
-(`SessionStore.reclaimedLease`), and the persistence plugin records the
-reclaim in the session log and as a session notice. A holder that was
-deposed while its heartbeat lapsed (a suspended machine) finds out on its
-next beat: it never writes over the new holder, and its link is poisoned —
-its next append fails loudly instead of becoming a second writer. A killed
-holder's lease file is as durable as the store's own NORMAL-mode tail: the
-OS holds the bytes through `kill -9`, and a power loss can only make the
-lease *unreadable* (treated as no lease) or *stale*, never falsely fresh.
+Parent and child sessions in the same isolate share the lease. Read-only
+connections use SQLite's `query_only` mode and take no lease, so listing,
+history search and settings replay can run concurrently with a writer.
+
+The writer records its pid, start time, host and heartbeat in a separate
+`<store>.writer-lock` file every five seconds. A competing writer reports
+these details when available. Only after acquiring the guard may a writer
+reclaim a heartbeat that's at least 15 seconds old or whose process is
+known to have exited on this host (via `/proc` on Linux). The persistence
+plugin records the previous holder in the session log and a notice.
+Older versions do not honor the guard. If one replaces the heartbeat, the
+current writer stops accepting writes when it detects the change on its
+next heartbeat.
 
 The wasm session store (`WasiSessionStore`) takes no lease yet: it loads
 the whole log at open and flushes it at shutdown, so its two-writer

@@ -29,14 +29,9 @@ abstract class ProcessToolBase implements Tool {
 
   Duration get defaultTimeout => const Duration(minutes: 10);
 
-  /// Run one request and shape the outcome for the model. [pipefail]
-  /// marks a request the bash tool ran under bash's pipefail mode AND
-  /// whose script contains a pipeline: the one case where an exit code
-  /// is read with pipeline semantics (see [processOutcomeResult]).
+  /// Run one request and shape the outcome for the model.
   Future<ToolResult> runRequest(ProcessRequest request,
-      {ProcessControl? control,
-      Map<String, dynamic> input = const {},
-      bool pipefail = false}) async {
+      {ProcessControl? control, Map<String, dynamic> input = const {}}) async {
     bool? readOnly;
     bool network;
     bool background;
@@ -104,7 +99,7 @@ abstract class ProcessToolBase implements Tool {
     final watch = Stopwatch()..start();
     final outcome = await runner.run(request, control: control);
     watch.stop();
-    return processOutcomeResult(outcome, elapsed: watch.elapsed, pipefail: pipefail);
+    return processOutcomeResult(outcome, elapsed: watch.elapsed);
   }
 
   /// Shared input validation: an optional timeout in seconds.
@@ -114,20 +109,7 @@ abstract class ProcessToolBase implements Tool {
   }
 }
 
-/// The exit code of a process killed by SIGPIPE (128 + 13): a pipeline's
-/// producer whose consumer closed the pipe early.
-const sigpipeExitCode = 141;
-
-/// The one demotion in a completed result. Under pipefail, bash reports
-/// the RIGHTMOST non-zero stage of a pipeline; a producer cut short by
-/// its consumer (`yes | head`, `find | head`, `cmd | grep -q`) ends by
-/// SIGPIPE, so when the exit code is 141 every stage to its right exited
-/// 0 — the last command included. That is the command succeeding, with a
-/// fact worth a line: the result reports exit code 0 with an
-/// informational note, never an error block. Every other non-zero exit
-/// is what it always was.
-ToolResult processOutcomeResult(RunOutcome outcome,
-    {Duration? elapsed, bool pipefail = false}) {
+ToolResult processOutcomeResult(RunOutcome outcome, {Duration? elapsed}) {
   return switch (outcome) {
     CommandRunning(:final id, :final output) => ToolResult(
         'Process is still running. Job ID: $id. Use process with job_id and '
@@ -142,46 +124,21 @@ ToolResult processOutcomeResult(RunOutcome outcome,
       :final cancelled,
       :final timedOut
     ) =>
-      _completed(exitCode, stdout, stderr,
-          cancelled: cancelled,
+      ToolResult(_report(exitCode, stdout, stderr),
+          isError: exitCode != 0 || cancelled || timedOut,
+          elapsed: elapsed,
           timedOut: timedOut,
-          pipefail: pipefail,
-          elapsed: elapsed),
+          emptyOutput: stdout.isEmpty && stderr.isEmpty),
   };
 }
 
-ToolResult _completed(int exitCode, String stdout, String stderr,
-    {required bool cancelled,
-    required bool timedOut,
-    required bool pipefail,
-    Duration? elapsed}) {
-  final cut = pipefail &&
-      exitCode == sigpipeExitCode &&
-      !cancelled &&
-      !timedOut;
-  return ToolResult(
-      _report(cut ? 0 : exitCode, stdout, stderr,
-          note: cut
-              ? 'pipeline: a stage ended by SIGPIPE ($sigpipeExitCode) as its '
-                  'consumer closed the pipe early (for example `| head`); every '
-                  'later stage, the last command included, exited 0.'
-              : null),
-      isError: (exitCode != 0 && !cut) || cancelled || timedOut,
-      elapsed: elapsed,
-      timedOut: timedOut,
-      emptyOutput: stdout.isEmpty && stderr.isEmpty);
-}
-
-String _report(int exitCode, String stdout, String stderr, {String? note}) {
+String _report(int exitCode, String stdout, String stderr) {
   final buf = StringBuffer('exit code: $exitCode');
   if (stdout.trim().isNotEmpty) {
     buf.write('\n--- stdout ---\n${stdout.trim()}');
   }
   if (stderr.trim().isNotEmpty) {
     buf.write('\n--- stderr ---\n${stderr.trim()}');
-  }
-  if (note != null) {
-    buf.write('\nnote: $note');
   }
   return buf.toString();
 }

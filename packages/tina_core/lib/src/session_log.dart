@@ -844,22 +844,10 @@ final class DerivedSession {
 /// in. Older open turns stay out in both modes: an abandoned turn is
 /// replayed from its recorded input, never half-sent.
 ///
-/// Compaction: each [CompactedEntry] is applied in log order to the
-/// message list as it stands at that point — replace positions
-/// [replacedFrom, replacedTo] with the summary as one synthetic user
-/// message. A summary inherits "belongs to a completed turn" from the
-/// replaced range, so a summary over completed history survives the snap
-/// rule, and the boundary rule still holds: compaction happens between
-/// turns, and a summary is never asked to stand in for a half turn.
-///
-/// Derivation directives: each directive in the active log is applied in
-/// log order. A **compact** directive ([CompactedEntry]) is applied to the
-/// message list as it stands at that point — replace positions
-/// [replacedFrom, replacedTo] with the summary as one synthetic user
-/// message. A summary inherits "belongs to a completed turn" from the
-/// replaced range, so a summary over completed history survives the snap
-/// rule, and the boundary rule still holds: compaction happens between
-/// turns, and a summary is never asked to stand in for a half turn.
+/// Compaction ranges address the view at the time of the directive.
+/// At a model boundary that includes the open turn. If it is later
+/// abandoned, its summary must disappear along with the turn, without
+/// losing earlier completed messages covered by the same directive.
 ///
 /// Cuts are applied before the fold, by [activeLog]: a **cut** directive
 /// ([CutEntry]) removes its entry range from the active log, so the
@@ -909,13 +897,21 @@ DerivedSession _deriveForward(
   final systemPrompt = settings.systemPrompt;
   final completedTurns = <String>{};
   String? openTurn;
+  List<_Slot>? beforePendingSplice;
+  void abandon() {
+    if (beforePendingSplice != null) {
+      slots..clear()..addAll(beforePendingSplice!);
+      beforePendingSplice = null;
+    }
+    slots.removeWhere((slot) => slot.turnId == openTurn);
+  }
 
   final states = <String, Map<String, PluginStateEntry>>{};
 
   for (final e in log) {
     switch (e) {
       case TurnStartedEntry(:final turnId):
-        if (openTurn != null) slots.removeWhere((slot) => slot.turnId == openTurn);
+        if (openTurn != null) abandon();
         openTurn = turnId;
       case InputRecordedEntry() ||
             InputRewrittenEntry() ||
@@ -925,9 +921,13 @@ DerivedSession _deriveForward(
         slots.add(_Slot(e.message, e.turnId));
       case TurnEndedEntry(:final turnId):
         completedTurns.add(turnId);
-        if (openTurn == turnId) openTurn = null;
+        if (openTurn == turnId) {
+          openTurn = null;
+          beforePendingSplice = null;
+        }
       case ContextClearedEntry():
         slots.clear();
+        beforePendingSplice = null;
         openTurn = null;
         break;
       case CompactedEntry(
@@ -935,7 +935,11 @@ DerivedSession _deriveForward(
           :final replacedTo,
           :final summary
         ):
-        _compact(slots, completedTurns, replacedFrom, replacedTo, summary);
+        if (openTurn != null && replacedTo >= 0 && replacedTo < slots.length &&
+            slots[replacedTo].turnId == openTurn) {
+          beforePendingSplice ??= List.of(slots);
+        }
+        _compact(slots, completedTurns, openTurn, replacedFrom, replacedTo, summary);
       case CutEntry():
         // Unreachable: [activeLog] applies every cut directive before the
         // fold.
@@ -948,6 +952,7 @@ DerivedSession _deriveForward(
   // abandoned one — is the resume's replay target; the most recent such
   // turn is the one a resume would continue.
   final pendingTurnId = openTurn;
+  if (openTurn != null && !includePendingTurn) abandon();
   final messages = [
     for (final s in slots)
       if (completedTurns.contains(s.turnId) ||
@@ -976,12 +981,12 @@ class _Slot {
   String turnId;
 }
 
-/// The range addresses the completed-message view, including prior summaries.
-void _compact(List<_Slot> slots, Set<String> completedTurns, int from, int to,
+/// The visible view includes prior summaries and the current turn.
+void _compact(List<_Slot> slots, Set<String> completedTurns, String? openTurn, int from, int to,
     String summary) {
   final visible = [
     for (var i = 0; i < slots.length; i++)
-      if (completedTurns.contains(slots[i].turnId)) i,
+      if (completedTurns.contains(slots[i].turnId) || slots[i].turnId == openTurn) i,
   ];
   if (from < 0 || to < from || to >= visible.length) return;
   final summarySlot = _Slot(
@@ -992,6 +997,6 @@ void _compact(List<_Slot> slots, Set<String> completedTurns, int from, int to,
   );
   final start = visible[from], end = visible[to] + 1;
   final pending = slots.getRange(start, end)
-      .where((slot) => !completedTurns.contains(slot.turnId)).toList();
+      .where((slot) => !completedTurns.contains(slot.turnId) && slot.turnId != openTurn).toList();
   slots.replaceRange(start, end, [summarySlot, ...pending]);
 }

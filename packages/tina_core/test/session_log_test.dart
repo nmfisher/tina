@@ -240,6 +240,24 @@ void main() {
       expect(d.pendingTurnId, 't2');
     });
 
+    test('abandoning a mid-turn summary restores prior history', () {
+      final log = <SessionEntry>[
+        const TurnStartedEntry(turnId: 'a'),
+        MessageAppendedEntry(turnId: 'a', message: user('old')),
+        const TurnEndedEntry(turnId: 'a', reason: TurnStopReason.complete),
+        const TurnStartedEntry(turnId: 'b'),
+        MessageAppendedEntry(turnId: 'b', message: user('new')),
+        const CompactedEntry(replacedFrom: 0, replacedTo: 1, summary: 'both'),
+      ];
+      String text({bool live = false}) => (deriveSession(log,
+          const SessionSettings(), includePendingTurn: live)
+          .messages.single.content.single as TextBlock).text;
+      expect(text(live: true), 'both');
+      expect(text(), 'old');
+      log.add(const TurnEndedEntry(turnId: 'b', reason: TurnStopReason.complete));
+      expect(text(), 'both');
+    });
+
     test('out-of-range compaction invents no deletions', () {
       final log = <SessionEntry>[
         const TurnStartedEntry(turnId: 't1'),

@@ -54,7 +54,7 @@ final class BrowserController {
   final RefMap refs;
 
   StreamSubscription<Map<String, Object?>>? _subscription;
-  Future<void>? _syncing;
+  Future<bool>? _syncing;
 
   var _title = '';
   var _url = '';
@@ -118,15 +118,23 @@ final class BrowserController {
 
   /// Reads the current navigation entry into [location] and notifies
   /// [onNavigation]. Concurrent triggers collapse into one round-trip.
-  Future<void> _syncLocation() {
-    final running = _syncing;
-    if (running != null) return running;
-    final syncing = _syncLocationOnce();
-    _syncing = syncing;
-    return syncing.whenComplete(() => _syncing = null);
+  Future<bool> _syncLocation() =>
+      _syncing ??= _syncUntilStable().whenComplete(() => _syncing = null);
+
+  /// Another load may arrive during the history request or a human
+  /// decision. Check that location too before releasing any waiters.
+  Future<bool> _syncUntilStable() async {
+    while (!isClosed) {
+      final version = pageVersion;
+      final checked = await _syncLocationOnce();
+      if (version == pageVersion) return checked;
+    }
+    return false;
   }
 
-  Future<void> _syncLocationOnce() async {
+  Future<bool> checkLocation() => _syncLocation();
+
+  Future<bool> _syncLocationOnce() async {
     try {
       final history =
           jsonMap(await _connection.call('Page.getNavigationHistory'));
@@ -140,15 +148,14 @@ final class BrowserController {
         // The navigation entry carries the page title; DOM.getDocument at
         // depth 1 never reaches <TITLE> (it sits under HTML -> HEAD).
         _title = fieldString(entry, 'title');
+      } else {
+        return false;
       }
-    } on Object catch (_) {
-      return; // stale location is survivable; the next event retries
-    }
-    final callback = onNavigation;
-    if (callback != null && _url.isNotEmpty) {
-      try {
-        await callback(_url);
-      } on Object catch (_) {}
+      if (_url.isEmpty) return false;
+      await onNavigation?.call(_url);
+      return true;
+    } on Object {
+      return false;
     }
   }
 
@@ -244,7 +251,9 @@ final class BrowserController {
     }
   }
 
-  Future<void> _refreshLocation() => _syncLocation();
+  Future<void> _refreshLocation() async {
+    await _syncLocation();
+  }
 
   /// The current accessibility outline, through the page's ref map. The
   /// location sync is awaited unconditionally — a load event that just

@@ -12,6 +12,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:test/test.dart';
 import 'package:tina/session.dart';
+import 'package:tina_turn_policy/tina_turn_policy.dart';
 import 'package:tina/tui.dart';
 import 'package:tina_engine_2/tina_engine_2.dart';
 
@@ -29,6 +30,41 @@ final class CapturedWriter implements AssemblyWriter {
 }
 
 void main() {
+  test('resume excludes settings in the damaged tail', () async {
+    final dir = Directory.systemTemp.createTempSync('review-tina-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final path = '${dir.path}/sessions.db';
+    SessionAssembly open([String? id]) => SessionAssembly.start(
+      options: AssemblyOptions(
+        configPath: '/nonexistent/tina/config',
+        workingDirectory: dir.path,
+        storePath: path,
+        sessionId: id,
+      ),
+      providerFactory: (_) => ScriptedProvider([scriptedReply('done')]),
+    );
+    final app = open();
+    await app.host.send('test');
+    final id = app.host.session.id;
+    app.host.close();
+    final store = SessionStore.open(path);
+    store.append(id, [
+      PluginStateEntry.snapshot(
+        pluginId: 'tina/persistence',
+        stateKey: 'settings',
+        schemaVersion: 1,
+        value: {
+          'overrides': {turnPolicyBudgetSetting.id: 0},
+        },
+        at: '2026-12-18T12:00:00Z',
+      ).withSeq(999),
+    ]);
+    store.close();
+    final resumed = open(id);
+    addTearDown(resumed.host.close);
+    expect(resumed.host.session.loop.log.any((e) => e.seq == 999), isFalse);
+    expect(resumed.settings.read(turnPolicyBudgetSetting).value, isNot(0));
+  });
   late Directory ws;
   late String dbPath;
   setUp(() async {

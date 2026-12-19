@@ -458,7 +458,11 @@ typedef SessionStoreOpener = SessionStoreApi Function();
 void restoreSessionSettingsFromLog(
     ScopedSettings settings, Iterable<SessionEntry> log) {
   PluginStateEntry? snapshot;
-  for (final entry in activeLog(log.toList())) {
+  // Assembly reads settings before the writable plugin records recovery.
+  // Apply cuts and overrides only within the same clean prefix it keeps.
+  var expected = 0;
+  final prefix = log.takeWhile((entry) => entry.seq == expected++).toList();
+  for (final entry in activeLog(prefix)) {
     if (entry is PluginStateEntry &&
         entry.pluginId == 'tina/persistence' &&
         entry.stateKey == 'settings') snapshot = entry;

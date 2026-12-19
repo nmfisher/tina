@@ -409,7 +409,8 @@ final class CompactionPlugin extends AgentPlugin {
   /// Returns null only when nothing has text to summarize.
   _Split? _splitAtTokenBoundary(List<Message> messages, int keepTokens) {
     final startsTurn = _turnStarts(messages);
-    if (startsTurn.isEmpty) return null;
+    if (startsTurn.isEmpty &&
+        !(messages.length > 1 && messages.first.isSynthetic)) return null;
 
     var budget = keepTokens;
     var cutoff = 0; // messages[cutoff..] is the candidate kept tail.
@@ -472,7 +473,23 @@ final class CompactionPlugin extends AgentPlugin {
     for (final start in starts) {
       if (start > split.from && start <= to + 1) snapped = start;
     }
-    return snapped == null ? _Split(split.from, to) : _Split(split.from, snapped - 1);
+    if (snapped != null) return _Split(split.from, snapped - 1);
+    // A single exchange can exceed the summary budget. Keep every tool
+    // batch intact, including parallel calls with separate result messages.
+    final pending = <String>{};
+    int? safe;
+    for (var i = split.from; i <= split.to; i++) {
+      for (final block in messages[i].content) {
+        if (block is ToolUseBlock) pending.add(block.id);
+        if (block is ToolResultBlock) pending.remove(block.toolUseId);
+      }
+      if (pending.isEmpty) {
+        if (i > to && safe != null) break;
+        safe = i;
+        if (i >= to) break;
+      }
+    }
+    return _Split(split.from, safe ?? split.to);
   }
 
   /// One compaction: the summary request for the (budget-fitted) range,

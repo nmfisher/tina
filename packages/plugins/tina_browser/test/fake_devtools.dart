@@ -127,7 +127,10 @@ final class FakeDevTools {
         }));
         return;
       }
-      socket.add(jsonEncode({'id': id, 'result': result ?? {}}));
+      // A navigation check may outlive the test's page.
+      if (socket.readyState == WebSocket.open) {
+        socket.add(jsonEncode({'id': id, 'result': result ?? {}}));
+      }
     });
   }
 

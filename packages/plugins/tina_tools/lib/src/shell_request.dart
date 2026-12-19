@@ -12,6 +12,24 @@ const _shells = {'sh', 'bash', 'zsh', 'dash', 'ksh'};
 /// request may carry.
 const pipefailOptions = ['-o', 'pipefail'];
 
+/// Bash alone knows the stage statuses. Capture them in the first
+/// expansion after the script. A final failure, an explicit exit, or
+/// any non-SIGPIPE failure keeps its original status. Scope the
+/// positional arguments to a subshell so EXIT traps retain their own.
+const pipelineStatusCheck = r'''
+
+(
+  set -- "$?" "${PIPESTATUS[@]}"
+  if [[ $1 == 141 && $# -gt 2 && ${!#} == 0 ]]; then
+    for stage in "${@:2}"; do
+      [[ $stage == 0 || $stage == 141 ]] || exit "$1"
+    done
+    printf '%s\n' 'note: pipeline producer returned SIGPIPE (141), final stage succeeded.' >&2
+    exit 0
+  fi
+  exit "$1"
+)''';
+
 /// The script a shell-string request carries — `<shell> -c <script>` or
 /// `<shell> -o pipefail -c <script>` — or null when the request is not
 /// one (an exec request, a shell with other options, a shell invoked on
@@ -27,7 +45,10 @@ String? shellScriptOf(ProcessRequest request) {
       arguments[0] == pipefailOptions[0] &&
       arguments[1] == pipefailOptions[1] &&
       arguments[2] == '-c') {
-    return arguments[3];
+    final script = arguments[3];
+    return script.endsWith(pipelineStatusCheck)
+        ? script.substring(0, script.length - pipelineStatusCheck.length)
+        : script;
   }
   return null;
 }
