@@ -1,7 +1,7 @@
 name: tina
 description: A minimal terminal coding agent.
 publish_to: none
-version: 0.10.38
+version: 0.11.0
 
 environment:
   sdk: ^3.12.0
