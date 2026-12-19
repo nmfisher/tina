@@ -206,7 +206,9 @@ final class ProcessControl {
 
   /// Return a job ID after approval and process startup, without waiting.
   final bool background;
-  final void Function()? onStarted;
+  /// Called once the process exists, with its pid — the one moment the
+  /// pid is known (jobs record it for a later resume).
+  final void Function(int pid)? onStarted;
 
   ProcessControl copyWith({
     bool? networkRequested,
@@ -306,7 +308,7 @@ class IoProcessRunner implements ProcessRunner {
           exitCode: 127, stdout: '', stderr: e.message, note: 'spawn failed');
     }
     final out = _CapturedOutput();
-    control?.onStarted?.call();
+    control?.onStarted?.call(process.pid);
     final err = _CapturedOutput();
     final drained = <Future<void>>[];
     final subscriptions = <StreamSubscription<String>>[];

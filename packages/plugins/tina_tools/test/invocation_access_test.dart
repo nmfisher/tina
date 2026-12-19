@@ -15,7 +15,7 @@ class Spawn extends ProcessRunner {
       {ProcessControl? control}) async {
     requests.add(request);
     controls.add(control);
-    control?.onStarted?.call();
+    control?.onStarted?.call(1);
     await hold?.future;
     return const CommandCompleted(exitCode: 0, stdout: '', stderr: '');
   }

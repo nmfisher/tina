@@ -273,6 +273,17 @@ and reaped when it exits, so a container whose PID 1 never waits — a plain
 called `setsid` itself is the known exception, as it is for the tree kill.
 Nothing in tina signals processes it did not start: no pkill, no killall.
 
+Background jobs (`bash`/`exec` with `background: true`, or a command that
+yielded to new input) are recorded in the session log the moment they
+detach — id, command line, pid, start time, workspace — as `tina/tools`
+state. A session resumed after a stop or a crash restores the records: the
+`process` tool reports "started before the last stop; no longer attached
+(pid may not exist)", checks whether the pid still lives (and is still the
+same process, where the platform records start times), and answers with the
+exit code when the job had finished. It never re-attaches to a job's output;
+stop a job that should not run yourself (`kill <pid>`). A rewind drops the
+records of jobs launched after the cut and stops them.
+
 ### Context window and overflow
 
 Every model has a context window (`/settings` → Models shows it). The

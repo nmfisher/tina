@@ -160,7 +160,7 @@ final class ToolsPlugin extends AgentPlugin
             this
                 .modePolicy
                 .hasWorkspaceWriteGrant(canonicalSandboxPath(workspaceRoot)));
-    processJobs = ProcessJobs(processRunner);
+    processJobs = ProcessJobs(processRunner, workspace: workspaceRoot);
     this.modePolicy.listen((value) {
       if (sandbox.mode != value) processJobs.cancelAll(runningOnly: true);
       sandbox.mode = value;
@@ -391,6 +391,7 @@ final class ToolsPlugin extends AgentPlugin
   SpeculativeStats get speculativeStats => _speculative.stats;
   ToolUse? _activeCall;
   void Function()? _stopPrefixState;
+  void Function()? _stopJobsState;
 
   void rememberReadDirectory(String directory, {SettingScope? scope}) {
     pathGrants.remember(directory,
@@ -448,6 +449,27 @@ final class ToolsPlugin extends AgentPlugin
           schemaVersion: 1,
           value: {'grants': commandApprovals.sessionPrefixEntries}));
     });
+    // Job records from a previous process: what was running when it
+    // stopped, restored as records — described, never re-attached. The
+    // live set is written back as one `tina/tools` snapshot whenever it
+    // changes (the log is the only writer; the plugin keeps no file).
+    final jobs = loop.derive().pluginStates[id]?[jobRecordsKey];
+    if (jobs != null && jobs.schemaVersion != 1) {
+      throw const FormatException('Unsupported process job records');
+    }
+    processJobs.currentSeq = () => loop.seq;
+    processJobs.onChange = (records) => writeState(PluginStateEntry.snapshot(
+        pluginId: id,
+        stateKey: jobRecordsKey,
+        schemaVersion: 1,
+        value: jobRecordsValue(records)));
+    processJobs.restore(jobRecordsFrom(jobs?.value));
+    _stopJobsState?.call();
+    final jobsSubscription = loop.subscribe((entry, event) {
+      if (event != LogEvent.appended) return;
+      if (entry is CutEntry) processJobs.cut(entry.toSeq);
+    });
+    _stopJobsState = () => loop.unsubscribe(jobsSubscription);
     if (!modePolicy.isDelegated) {
       loop.subscribe((entry, event) {
         if (event != LogEvent.appended || entry is! CutEntry) return;
@@ -558,6 +580,7 @@ final class ToolsPlugin extends AgentPlugin
     _stopReadSettings?.call();
     _stopHomeSettings?.call();
     _stopPrefixState?.call();
+    _stopJobsState?.call();
     _speculative.clear();
     unawaited(processJobs.close().whenComplete(() => home?.close()));
     modePolicy.closeSession();
