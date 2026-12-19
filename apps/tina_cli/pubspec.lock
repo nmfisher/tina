@@ -546,6 +546,13 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
+  tina_consult:
+    dependency: "direct main"
+    description:
+      path: "../../packages/plugins/tina_consult"
+      relative: true
+    source: path
+    version: "0.1.0"
   tina_context:
     dependency: "direct main"
     description:

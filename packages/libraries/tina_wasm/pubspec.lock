@@ -500,7 +500,7 @@ packages:
       path: "../../../apps/tina_cli"
       relative: true
     source: path
-    version: "0.10.38"
+    version: "0.11.0"
   tina_activity:
     dependency: "direct main"
     description:
@@ -582,6 +582,13 @@ packages:
     dependency: "direct main"
     description:
       path: "../../tina_console"
+      relative: true
+    source: path
+    version: "0.1.0"
+  tina_consult:
+    dependency: transitive
+    description:
+      path: "../../plugins/tina_consult"
       relative: true
     source: path
     version: "0.1.0"

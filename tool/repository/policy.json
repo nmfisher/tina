@@ -22,6 +22,7 @@
     "tina_workflows",
     "tina_system_instruction",
     "tina_compaction",
+    "tina_consult",
     "tina_context",
     "tina_plans",
     "tina_plans_tui",
@@ -179,6 +180,10 @@
       "test"
     ],
     "tina_compaction": [
+      "lib",
+      "test"
+    ],
+    "tina_consult": [
       "lib",
       "test"
     ],
@@ -401,6 +406,7 @@
     "tina_workflows": "packages/plugins/tina_workflows",
     "tina_system_instruction": "packages/plugins/tina_system_instruction",
     "tina_compaction": "packages/plugins/tina_compaction",
+    "tina_consult": "packages/plugins/tina_consult",
     "tina_context": "packages/plugins/tina_context",
     "tina_plans": "packages/plugins/tina_plans",
     "tina_plans_tui": "packages/plugins/tina_plans_tui",
@@ -451,6 +457,12 @@
       "tina_settings"
     ],
     "tina_turn_policy": [
+      "tina_engine_2",
+      "tina_settings"
+    ],
+    "tina_consult": [
+      "tina_approvals",
+      "tina_core",
       "tina_engine_2",
       "tina_settings"
     ],
@@ -565,6 +577,7 @@
       "tina_chat_tui",
       "tina_classification_tui",
       "tina_compaction",
+      "tina_consult",
       "tina_console",
       "tina_context",
       "tina_context_tui",

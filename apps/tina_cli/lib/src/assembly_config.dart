@@ -59,6 +59,7 @@ const defaultPluginIds = <String>[
   'tina/persistence',
   'tina/steering',
   'tina/turn-policy',
+  'tina/consult',
   'tina/channel',
   'tina/channel-tui',
   'tina/plans',
