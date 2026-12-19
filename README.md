@@ -345,6 +345,41 @@ TUI, under `--yolo` and headless; subagents do not inherit it. A config
 with an explicit `[plugins] enabled = […]` list must name
 `tina/turn-policy`.
 
+### Asking a stronger model
+
+The `consult` tool (`tina/consult`, on by default) lets the model ask a
+stronger model one question — but only with your permission, each time, and
+only with a model you named. **No consult model is configured by default**:
+set **Consult model** to a backend CLI and, optionally, its model — `codex`,
+`codex/gpt-5`, `antigravity` (`/settings` → Models) — until then the tool
+answers "no consult model configured" and nothing is sent. Its description
+is biased to over-use on purpose ("if you find yourself thinking *I think it
+works like…*, stop and consult"), because a self-contained question costs
+little and a wrong guess costs a turn; from the third consult in a turn
+(**Note after this many consults in a turn**) the result carries a note
+suggesting the model tell you directly if the answers are not converging —
+information, never a block.
+
+Every consult is an approval: the question and the context appear in full,
+verbatim, with the model that would be asked — inline in the TUI (Tab for the
+whole text, PgUp/PgDn to page) and over the pipes approval stream headless —
+and nothing leaves the machine until you say Yes. There is no "always
+allow", no remembered rule, and the auto-approval classifier never sits in
+front of it; under `--yolo` a consult still asks, and a headless run with
+nobody to answer gets a denial. The consult model is the backend's own CLI,
+run once with the approved text and nothing else — no files, no session, no
+follow-ups (a follow-up is a new consult and a new approval): `codex exec
+--sandbox read-only --skip-git-repo-check --ephemeral --color never
+[--model M] --output-last-message <file> "<question and context>"`, or
+`antigravity exec [--model M] "<question and context>"`. Credentials are the
+CLI's own, from the environment; tina reads, writes and logs none, and
+sweeps anything key-shaped out of the answer. The answer comes back framed as
+advice: the model is told it still owns every action and to say that it
+consulted. A question that leans on something only the session has ("the
+file I just read", "as discussed above") is refused before any approval, with
+the fix in the message: the consult model sees only what is written in the
+call.
+
 ### Headless runs
 
 `tina run "prompt"` (or `--goal "…"`) runs a session to completion with no

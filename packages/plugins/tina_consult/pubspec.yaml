@@ -1,0 +1,17 @@
+name: tina_consult
+description: The raise-a-hand tool — the model asks a human's permission to put one self-contained question to a stronger model.
+publish_to: none
+version: 0.1.0
+environment:
+  sdk: ^3.6.0
+dependencies:
+  tina_approvals:
+    path: ../tina_approvals
+  tina_core:
+    path: ../../tina_core
+  tina_engine_2:
+    path: ../../tina_engine_2
+  tina_settings:
+    path: ../../libraries/tina_settings
+dev_dependencies:
+  test: ^1.25.0
