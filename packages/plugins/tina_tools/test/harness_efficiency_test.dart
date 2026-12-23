@@ -195,6 +195,38 @@ void main() {
         isTrue);
   });
 
+  test('large stdout and stderr previews preserve both ends and the reference',
+      () async {
+    final stdout = 'STDOUT_START\n${'中' * 5000}\nSTDOUT_END';
+    final stderr = 'STDERR_START\n${'é' * 5000}\nSTDERR_END';
+    final runner = RecordingRunner()
+      ..outcome = CommandCompleted(exitCode: 3, stdout: stdout, stderr: stderr);
+    final jobs = ProcessJobs(runner, currentSeq: () => 12);
+    addTearDown(jobs.close);
+    final result = await ExecTool(runner: jobs)
+        .execute({'program': 'example', 'max_output_chars': 1000});
+    expect(result.isError, isTrue);
+    expect(utf8.encode(result.content).length, lessThanOrEqualTo(1000));
+    expect(result.content, contains('exit code: 3'));
+    for (final marker in [
+      'STDOUT_START',
+      'STDOUT_END',
+      'STDERR_START',
+      'STDERR_END'
+    ]) {
+      expect(result.content, contains(marker));
+    }
+    final id =
+        RegExp(r'job_id: "([^"]+)"').firstMatch(result.content)!.group(1)!;
+    final page = await jobs.inspect({
+      'job_id': id,
+      'action': 'output',
+      'stream': 'stderr',
+      'offset': stderr.length - 'STDERR_END'.length
+    });
+    expect(page.content, 'STDERR_END');
+  });
+
   test('process output remains pageable after resume and timings are recorded',
       () async {
     final tools = ToolsPlugin(

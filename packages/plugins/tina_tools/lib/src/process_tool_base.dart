@@ -174,7 +174,7 @@ ToolResult processOutcomeResult(RunOutcome outcome,
       :final outputReference
     ) =>
       ToolResult(
-          boundedOutput(_report(exitCode, stdout, stderr), maxOutputChars,
+          _report(exitCode, stdout, stderr, maxOutputChars,
               reference: outputReference),
           isError: exitCode != 0 || cancelled || timedOut,
           elapsed: elapsed,
@@ -184,13 +184,36 @@ ToolResult processOutcomeResult(RunOutcome outcome,
   };
 }
 
-String _report(int exitCode, String stdout, String stderr) {
-  final buf = StringBuffer('exit code: $exitCode');
-  if (stdout.trim().isNotEmpty) {
-    buf.write('\n--- stdout ---\n${stdout.trim()}');
+String _report(int exitCode, String stdout, String stderr, int limit,
+    {String? reference}) {
+  final out = stdout.trim();
+  final err = stderr.trim();
+  final outBytes = utf8.encode(out);
+  final errBytes = utf8.encode(err);
+  final header = 'exit code: $exitCode';
+  final outLabel = out.isEmpty ? '' : '\n--- stdout ---\n';
+  final errLabel = err.isEmpty ? '' : '\n--- stderr ---\n';
+  final overhead = utf8.encode('$header$outLabel$errLabel').length;
+  if (overhead + outBytes.length + errBytes.length <= limit) {
+    return '$header$outLabel$out$errLabel$err';
   }
-  if (stderr.trim().isNotEmpty) {
-    buf.write('\n--- stderr ---\n${stderr.trim()}');
-  }
-  return buf.toString();
+
+  final footer = reference == null
+      ? ''
+      : '\nUse process(action: "output", job_id: "$reference") to inspect retained output.';
+  final available = limit - overhead - utf8.encode(footer).length;
+  // Give both streams room for their first and last lines. A short stream
+  // uses only what it needs, leaving the rest for the larger stream.
+  final outBudget = (available - errBytes.length)
+      .clamp(available ~/ 2, available)
+      .clamp(0, outBytes.length);
+  final errBudget = available - outBudget;
+  return '$header$outLabel${_streamPreview(outBytes, outBudget)}'
+      '$errLabel${_streamPreview(errBytes, errBudget)}$footer';
+}
+
+String _streamPreview(List<int> bytes, int budget) {
+  if (bytes.length <= budget) return utf8.decode(bytes);
+  return boundedUtf8Preview(
+      bytes, budget, '\n… (output truncated from ${bytes.length} bytes) …\n');
 }
