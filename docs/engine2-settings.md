@@ -10,9 +10,11 @@ the plugins that need it.
 
 Open a category with `/settings limits`, or search with `/settings thinking`
 or `/settings zai`. Tab completes names at the chat prompt. In the browser,
-type to search all categories, including disabled plugins, providers and
-models. Escape clears the search before closing the browser. Returning from
-an editor keeps the query and selection.
+type to search all categories, including providers and models. A disabled
+plugin's own settings stay hidden until the plugin is enabled; its switch
+remains searchable in **Plugins**. Explicit overrides of a disabled plugin's
+settings still appear in **Modified**. Escape clears the search before closing
+the browser. Returning from an editor keeps the query and selection.
 
 Use ←/→ to switch categories and ↑/↓, Page Up/Down or the wheel to move
 between rows. Click a row to select it and click the selected row to open it.

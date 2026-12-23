@@ -42,7 +42,7 @@ api_key = "original-secret"
 models = ["original|Original", "next|Next", "hidden|Hidden"]
 disabled_models = ["hidden"]
 [plugins]
-enabled = []
+enabled = ["tina/chat-tui", "tina/session-controls"]
 ''');
   });
   tearDown(() => directory.deleteSync(recursive: true));
@@ -340,7 +340,11 @@ enabled = []
     final loaded =
         loadTinaConfig(path: config.path, descriptors: descriptors).config;
     expect(loaded.providers['custom']!.apiKey, 'new-secret');
-    expect(loaded.plugins, legacyProfilePlugins);
+    expect(loaded.plugins, [
+      ...legacyProfilePlugins,
+      'tina/chat-tui',
+      'tina/session-controls',
+    ]);
     expect(loaded.model, 'original');
   });
 
@@ -430,7 +434,11 @@ enabled = []
         loadTinaConfig(path: config.path, descriptors: descriptors).config;
     expect(loaded.approvalChannel, 'tina/approvals-stream');
     // The scoped write replaces the legacy enabled list with overrides.
-    expect(loaded.plugins, legacyProfilePlugins);
+    expect(loaded.plugins, [
+      ...legacyProfilePlugins,
+      'tina/chat-tui',
+      'tina/session-controls',
+    ]);
   });
 
   test('model choices omit disabled models and save the wire ID', () async {
@@ -715,7 +723,12 @@ enabled = []
         loadTinaConfig(path: config.path, descriptors: descriptors)
             .config
             .plugins,
-        [...legacyProfilePlugins, 'tina/plans']);
+        [
+          ...legacyProfilePlugins,
+          'tina/chat-tui',
+          'tina/session-controls',
+          'tina/plans',
+        ]);
   });
 
   test('Ctrl-S saves the generation form once',
@@ -1002,9 +1015,20 @@ enabled = []
         16384);
   });
 
-  test('a disabled plugin stays discoverable and opens its own fields', () async {
+  test('settings of a disabled plugin are hidden until it is enabled',
+      () async {
     final (saved, output) = await drive([
-      CharInput('Context'), enter, escape, escape, escape,
+      CharInput('Working context budget'), escape, escape,
+    ]);
+    expect(saved, isFalse);
+    expect(output, contains('No matches'));
+  });
+
+  test('enabling a plugin reveals its settings in search', () async {
+    config.writeAsStringSync('${config.readAsStringSync()}\n'
+        '[plugins.overrides]\n"tina/dynamic-context" = true\n');
+    final (saved, output) = await drive([
+      CharInput('Working context budget'), escape, escape,
     ]);
     expect(saved, isFalse);
     expect(output, contains('Working context budget'));

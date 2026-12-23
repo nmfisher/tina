@@ -32,7 +32,7 @@ void main() {
     project = Directory('${root.path}/project')..createSync();
     config = File('${root.path}/global')
       ..writeAsStringSync(
-          '[default]\nmodel="scripted"\n[plugins]\nenabled=[]\n');
+          '[default]\nmodel="scripted"\n[plugins]\nenabled=["tina/session-controls", "tina/chat-tui"]\n');
     app = SessionAssembly.start(
         options: AssemblyOptions(
             configPath: config.path, workingDirectory: project.path),

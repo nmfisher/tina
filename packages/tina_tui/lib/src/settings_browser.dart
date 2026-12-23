@@ -13,6 +13,7 @@ final class _SettingRow {
       this.plugin = false,
       this.toggle = false,
       this.searchOnly = false,
+      this.dormant = false,
       String aliases = ''})
       : terms = '$label $id $group $category $aliases'
             .toLowerCase()
@@ -24,6 +25,10 @@ final class _SettingRow {
   final Set<SettingScope> scopes;
   final Future<void> Function()? open;
   final bool plugin, toggle, searchOnly;
+
+  /// Owned by a plugin that is off in the effective settings. Hidden from
+  /// browsing and search; explicit overrides still appear in Modified.
+  final bool dormant;
 }
 
 final class _SettingsBrowser {
@@ -89,7 +94,7 @@ final class _SettingsBrowser {
     };
   }
 
-  _SettingRow _definition(SettingInfo d) {
+  _SettingRow _definition(SettingInfo d, {bool dormant = false}) {
     final plugin =
         d.id.endsWith('/enabled') && d.configPath.firstOrNull == 'plugins';
     final generation = d.owner.startsWith('tina/providers/') &&
@@ -120,6 +125,7 @@ final class _SettingsBrowser {
         scopes: panel.configure ? _global : d.scopes,
         owner: d.owner,
         plugin: plugin,
+        dormant: dormant,
         aliases: [
           d.label,
           if (limits) 'Request and token limits',
@@ -141,11 +147,27 @@ final class _SettingsBrowser {
                 : null);
   }
 
+  /// Plugin owners whose enable switch resolves off in the effective scope.
+  /// Their settings stay in the catalog (and config) but are not browsed
+  /// until the plugin is enabled; the switch itself stays visible.
+  bool _enabledSwitch(SettingInfo d) =>
+      d.id.endsWith('/enabled') && d.configPath.firstOrNull == 'plugins';
+
+  /// Owners with an enable switch that reads off in the effective settings
+  /// (session → workspace → global → default). Their other settings are
+  /// hidden from browsing; enabling the plugin reveals them again.
+  Set<String> _disabledOwners() => {
+        for (final d in state.catalog.definitions)
+          if (_enabledSwitch(d) && state.read(d).value != true) d.owner
+      };
+
   Iterable<_SettingRow> _entries() sync* {
+    final disabled = _disabledOwners();
     final definitions = state.catalog.definitions
         .where(
             (d) => !panel.configure || d.scopes.contains(SettingScope.global))
-        .map(_definition)
+        .map((d) => _definition(d,
+            dormant: disabled.contains(d.owner) && !_enabledSwitch(d)))
         .toList();
     // Keep the most common edits first. Each catalog field appears once.
     for (final id in const [
@@ -222,6 +244,7 @@ final class _SettingsBrowser {
       yield* group;
     }
     for (final section in sections?.sections ?? <SettingsSection>[]) {
+      if (disabled.contains(section.id)) continue;
       if (section.id == 'tina/mcp') {
         for (final control in section.build()) {
           yield _SettingRow('MCP servers', section.title,
@@ -260,11 +283,13 @@ final class _SettingsBrowser {
   }
 
   bool _hasSettings(String owner) =>
-      catalog.any((r) => r.owner == owner && !r.plugin);
+      catalog.any((r) => r.owner == owner && !r.plugin && !r.dormant);
   void _filter({String? keep}) {
     final term = query.toLowerCase().replaceAll('_', ' ').trim();
     if (configuring != null) {
-      rows = catalog.where((r) => r.owner == configuring && !r.plugin).toList();
+      rows = catalog
+          .where((r) => r.owner == configuring && !r.plugin && !r.dormant)
+          .toList();
     } else if (_modified) {
       rows = [
         for (final scope in SettingScope.values)
@@ -280,6 +305,7 @@ final class _SettingsBrowser {
                   plugin: row.plugin,
                   toggle: row.toggle,
                   description: row.description,
+                  dormant: row.dormant,
                   scopes: {scope}),
       ];
       keep ??= selections[category];
@@ -294,6 +320,7 @@ final class _SettingsBrowser {
           .where((r) =>
               r.category == category &&
               !r.searchOnly &&
+              !r.dormant &&
               (category != 'Plugins' ||
                   r.plugin ||
                   !switches.contains(r.owner)))
@@ -301,7 +328,8 @@ final class _SettingsBrowser {
       keep ??= selections[category];
     } else {
       final words = term.split(RegExp(r'\s+'));
-      final matches = catalog.where((r) => words.every(r.terms.contains));
+      final matches = catalog
+          .where((r) => !r.dormant && words.every(r.terms.contains));
       // Prefer names over category, provider and identifier matches.
       final ranked = [
         <_SettingRow>[],
