@@ -181,7 +181,12 @@ def smoke(binary, endpoint, columns, rows):
                     'Escape did not cancel the active subprocess')
                 terminal.expect('cancelled: escape', start, wrapped=True)
                 before = len(ModelStub.requests)
-                start = send_line(terminal, 'after tool cancellation')
+                # The macOS stdin bridge can coalesce bytes while cancellation
+                # cleanup delays the event loop. Wait for the draft to paint
+                # before sending Enter so it arrives as a separate key.
+                start = terminal.send('after tool cancellation')
+                terminal.expect('after tool cancellation', start, wrapped=True)
+                terminal.send('\r')
                 terminal.wait_for(lambda: len(ModelStub.requests) > before,
                                   'Enter did not send after subprocess cancellation')
                 assert 'after tool cancellation' in json.dumps(ModelStub.requests[-1]['messages'][-1])
