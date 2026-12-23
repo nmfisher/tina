@@ -158,7 +158,9 @@ final class _SettingsBrowser {
   /// hidden from browsing; enabling the plugin reveals them again.
   Set<String> _disabledOwners() => {
         for (final d in state.catalog.definitions)
-          if (_enabledSwitch(d) && state.read(d).value != true) d.owner
+          if (_enabledSwitch(d) &&
+              !(plugins[d.owner]?.enabled ?? (state.read(d).value == true)))
+            d.owner
       };
 
   Iterable<_SettingRow> _entries() sync* {

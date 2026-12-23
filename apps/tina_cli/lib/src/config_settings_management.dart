@@ -169,6 +169,7 @@ final class ConfigSettingsManagement implements SettingsManagement {
                     ? 'after restart'
                     : 'when idle',
             reasons[d.owner] ?? const [],
+            enabled: plugins?.state(d.owner).enabled,
             locked: plugins != null &&
                 plugins.requiredIds.contains(d.owner) &&
                 plugins.applicationRequired(d.owner),

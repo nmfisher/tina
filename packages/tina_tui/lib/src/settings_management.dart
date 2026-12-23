@@ -42,14 +42,22 @@ abstract interface class SettingsManagement {
 final class PluginSettingInfo {
   PluginSettingInfo(this.description, this.status, Iterable<String> reasons,
       {bool locked = false,
+      bool? enabled,
       Iterable<String> missingDependencies = const [],
       Iterable<String> dependents = const []})
       : _locked = locked,
+        _enabled = enabled,
         blockingReasons = List.unmodifiable(reasons),
         missingDependencies = List.unmodifiable(missingDependencies),
         dependents = List.unmodifiable(dependents);
   final String description, status;
   final List<String> blockingReasons;
+
+  /// Whether the owner resolves the plugin on in the effective selection
+  /// (including a session baseline the settings layers do not carry), or
+  /// null when the application did not supply selection state.
+  final bool? _enabled;
+  bool? get enabled => _enabled;
 
   /// Whether settings toggles can never disable this plugin: the application
   /// requires its capability, or it is the selected approval channel.
