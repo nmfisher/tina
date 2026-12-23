@@ -104,6 +104,34 @@ void main() {
   });
 
   group('the derived limit is fitted to the room the prompt leaves', () {
+    test('an explicit model context window overrides catalogue metadata',
+        () async {
+      final config = parseTinaConfig({
+        'default': {'provider': 'deepseek-ai', 'model': wireModel},
+        'providers': {
+          'deepseek-ai': {
+            'context_windows': {wireModel: 20000},
+          },
+        },
+      }, descriptors: [deepseek(output: 32000)]).config;
+      final body = await sent(config);
+      expect(body[limitField], 20000 - inputEstimate(body));
+    });
+
+    test('configured context windows must be positive integers', () {
+      for (final invalid in [0, -1, 1.5, '20000']) {
+        expect(
+            () => parseTinaConfig({
+                  'providers': {
+                    'deepseek-ai': {
+                      'context_windows': {wireModel: invalid},
+                    },
+                  },
+                }, descriptors: [deepseek()]),
+            throwsFormatException);
+      }
+    });
+
     test('min(limit, context - input), the cap first', () async {
       final config = parseTinaConfig({
         'default': {'provider': 'deepseek-ai', 'model': wireModel},

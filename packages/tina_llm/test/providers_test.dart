@@ -721,6 +721,11 @@ void main() {
   });
 
   group('the models.dev catalogue', () {
+    test('missing context metadata defaults to 256,000 tokens', () {
+      expect(modelsDevModelInfo('custom', {}).contextWindow, 256000);
+      expect(ModelInfo.fromJson({'id': 'custom'}).contextWindow, 256000);
+    });
+
     test('fetch caches to the given dir and merges over the descriptor',
         () async {
       final ep = ReplayEndpoint(_doc(200, jsonEncode({

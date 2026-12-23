@@ -72,10 +72,15 @@ final class ProviderOption {
       required this.name,
       required this.baseUrl,
       required this.keyEnvVar,
-      required Map<String, String> models})
-      : models = Map.unmodifiable(models);
+      required Map<String, String> models,
+      Map<String, int> contextWindows = const {}})
+      : models = Map.unmodifiable(models),
+        contextWindows = Map.unmodifiable(contextWindows);
   final String id, name, baseUrl, keyEnvVar;
   final Map<String, String> models;
+
+  /// Context limits supplied by the descriptor before local overrides.
+  final Map<String, int> contextWindows;
 }
 
 enum SecretAction { keep, replace, clear }
@@ -103,7 +108,8 @@ final class ProviderDraft {
       required this.revision,
       required Map<String, dynamic> values,
       required Iterable<String> secrets,
-      required this.exists})
+      required this.exists,
+      required this.defaultContextWindow})
       : values = _copy(values),
         _baseline = _copy(values),
         configuredSecrets = Set.unmodifiable(secrets);
@@ -113,6 +119,9 @@ final class ProviderDraft {
   final Map<String, dynamic> _baseline;
   final Set<String> configuredSecrets;
   final bool exists;
+
+  /// The application's fallback for newly declared models.
+  final int defaultContextWindow;
   final secretEdits = <String, SecretEdit>{};
 
   Map<String, dynamic> table(String name) =>
@@ -135,7 +144,8 @@ final class ProviderDraft {
       revision: revision,
       values: values,
       secrets: configuredSecrets,
-      exists: exists)
+      exists: exists,
+      defaultContextWindow: defaultContextWindow)
     ..secretEdits.addAll(secretEdits);
 
   bool get hasChanges {

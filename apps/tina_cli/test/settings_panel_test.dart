@@ -272,6 +272,34 @@ enabled = []
     expect(provider['disabled_models'], contains('next'));
   });
 
+  test('a model context window can be saved and reset independently', () async {
+    final (saved, output) = await drive([
+      CharInput('Next'), enter, enter,
+      CharInput('0'), enter, // Invalid token count.
+      EditingKey(EditingAction.killToStart), PasteInput('65,536'), enter,
+      save, escape, escape,
+    ]);
+    expect(saved, isTrue);
+    expect(output, contains('Enter a positive token count'));
+    TinaConfig loaded() =>
+        loadTinaConfig(path: config.path, descriptors: descriptors).config;
+    expect(loaded().providers['custom']!.models!['next']!.contextWindow, 65536);
+    expect(loaded().providers['custom']!.models!['original']!.contextWindow,
+        256000);
+    expect(loaded().providers['custom']!.disabledModels, {'hidden'});
+
+    final (reset, _) = await drive([
+      CharInput('Next'), enter, enter,
+      EditingKey(EditingAction.killToStart), enter,
+      save, escape, escape,
+    ]);
+    expect(reset, isTrue);
+    expect(loaded().providers['custom']!.models!['next']!.contextWindow,
+        256000);
+    expect(ConfigDocument.open(config.path).table('providers')['custom'],
+        isNot(contains('context_windows')));
+  });
+
   test('Escape discards pending profile edits and a tentative theme', () async {
     final before = config.readAsStringSync();
     final (saved, _) = await drive([

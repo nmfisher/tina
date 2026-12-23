@@ -20,6 +20,7 @@ const _publicProviderFields = {
   'wire',
   'base_url',
   'models',
+  'context_windows',
   'disabled_models',
   'members',
   'requests_per_minute',
@@ -187,6 +188,10 @@ final class ConfigSettingsManagement implements SettingsManagement {
               keyEnvVar: d.keyEnvVar,
               models: {
                 for (final model in d.models.values) model.id: model.name
+              },
+              contextWindows: {
+                for (final model in d.models.values)
+                  model.id: model.contextWindow
               }),
       ]);
   @override
@@ -326,6 +331,7 @@ final class ConfigSettingsManagement implements SettingsManagement {
         id: id,
         revision: revision,
         exists: document.existsOnDisk,
+        defaultContextWindow: ModelInfo.defaultContextWindow,
         values: {
           'default': {
             for (final key in ['provider', 'model'])

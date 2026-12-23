@@ -152,12 +152,17 @@ enabled = ["tina/providers", "tina/session-controls"]
           down, enter, PasteInput('http://127.0.0.1:${server.port}/custom/v1'), enter, // URL
           down, down, enter, // Add model
           PasteInput('org/new-model|Live custom model'), enter,
+          enter, PasteInput('65,536'), enter, // Context window
           ControlKey(ControlCode.ctrlS), // Apply provider draft
           escape, escape,
         ]),
         true);
     expect(assembly.host.model, 'local/main');
     expect(assembly.host.session.id, id);
+    expect(
+        assembly.host.plugins.whereType<ProviderPolicyPlugin>().single
+            .contextWindowOf!('custom/org/new-model'),
+        65536);
     for (final app in [assembly, panel]) {
       expect(await completions(app), ['local/main', 'custom/org/new-model']);
     }

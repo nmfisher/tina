@@ -38,6 +38,9 @@ enum ProviderKeyStyle { bearer, header }
 /// models.dev catalogue can correct, and the fallback when the catalogue
 /// is absent or stale. Shape identical to the catalogue's model records.
 class ModelInfo {
+  /// Fallback for models with no published or configured context limit.
+  static const int defaultContextWindow = 256000;
+
   final String id;
   final String name;
 
@@ -70,7 +73,8 @@ class ModelInfo {
   static ModelInfo fromJson(Map<String, dynamic> j) => ModelInfo(
         id: j['id'] as String,
         name: j['name'] as String? ?? j['id'] as String,
-        contextWindow: (j['context_window'] as num?)?.toInt() ?? 131072,
+        contextWindow:
+            (j['context_window'] as num?)?.toInt() ?? defaultContextWindow,
         maxOutput: (j['max_output'] as num?)?.toInt(),
         supportsTools: j['supports_tools'] == true,
         supportsVision: j['supports_vision'] == true,

@@ -19,11 +19,15 @@ final class ProviderSettings {
       this.apiKey,
       this.authToken,
       this.models,
+      this.contextWindows = const {},
       this.stallTimeoutSeconds,
       this.disabledModels = const {}});
   final String? name, baseUrl, apiKey, authToken;
   final ProviderWire? wire;
   final Map<String, ModelInfo>? models;
+
+  /// Explicit context limits, in tokens, keyed by model ID.
+  final Map<String, int> contextWindows;
 
   /// The streaming stall watchdog, in seconds (commit 32): the silence
   /// tolerance before a stream is declared stalled. Null uses the
@@ -92,6 +96,25 @@ final class ProviderSettings {
             'providers.$id.base_url must be an HTTP(S) URL without credentials, query or fragment');
       }
     }
+    final rawWindows = values['context_windows'];
+    final contextWindows = <String, int>{};
+    if (rawWindows != null) {
+      if (rawWindows is! Map) {
+        throw FormatException('providers.$id.context_windows must be a table');
+      }
+      for (final entry in rawWindows.entries) {
+        final model = entry.key;
+        final window = entry.value;
+        if (model is! String ||
+            model.trim().isEmpty ||
+            window is! int ||
+            window <= 0) {
+          throw FormatException(
+              'providers.$id.context_windows must map model IDs to positive integers');
+        }
+        contextWindows[model] = window;
+      }
+    }
     final specs = strings('models');
     final models = specs == null ? null : <String, ModelInfo>{};
     for (final spec in specs ?? <String>[]) {
@@ -105,7 +128,7 @@ final class ProviderSettings {
       models[model] = ModelInfo(
           id: model,
           name: label.isEmpty ? model : label,
-          contextWindow: 131072,
+          contextWindow: contextWindows[model] ?? ModelInfo.defaultContextWindow,
           supportsTools: true);
     }
     int? integer(String key, {bool positive = false}) {
@@ -166,6 +189,7 @@ final class ProviderSettings {
         apiKey: string('api_key'),
         authToken: string('auth_token'),
         models: models,
+        contextWindows: contextWindows,
         stallTimeoutSeconds: stallTimeoutSeconds,
         disabledModels: (strings('disabled_models') ?? []).toSet());
   }
@@ -228,12 +252,12 @@ final class ProviderSettings {
         passesBackReasoning:
             reasoningPassback ?? builtin?.reasoningPassbackOverride,
         models: {
-          ...?builtin?.models,
-          for (final model in models?.values ?? const <ModelInfo>[])
+          for (final model in {...?builtin?.models, ...?models}.values)
             model.id: ModelInfo(
                 id: model.id,
                 name: model.name,
-                contextWindow: builtin?.models[model.id]?.contextWindow ??
+                contextWindow: contextWindows[model.id] ??
+                    builtin?.models[model.id]?.contextWindow ??
                     model.contextWindow,
                 maxOutput:
                     builtin?.models[model.id]?.maxOutput ?? model.maxOutput,

@@ -51,6 +51,10 @@ final class _ProviderEditor {
       fields(id)['name'] as String? ?? descriptor(id)?.name ?? id;
   Map<String, String> models(String id) =>
       providerModels(descriptor(id), fields(id));
+  Map<String, int> contextWindows(String id) =>
+      Map<String, int>.from(fields(id)['context_windows'] as Map? ?? {});
+  int automaticContextWindow(String id, String model) =>
+      descriptor(id)?.contextWindows[model] ?? draft.defaultContextWindow;
   String endpoint(String id) =>
       fields(id)['base_url'] as String? ?? descriptor(id)?.baseUrl ?? '';
   String keyField(String id) => draft.hasSecret(id, 'auth_token') ||
@@ -96,6 +100,7 @@ final class _ProviderEditor {
               : 'Unset',
     };
     final off = disabled(id);
+    final windows = contextWindows(id);
     final url = endpoint(id);
     return [
       if (query.isEmpty) ...[
@@ -129,6 +134,8 @@ final class _ProviderEditor {
             id: model.key,
             label:
                 '${off.contains(model.key) ? '☐' : '☑'} ${model.value}${id == defaultId && model.key == defaults['model'] ? ' · Default' : ''}'
+                ' · Context ${formatInteger(windows[model.key] ?? automaticContextWindow(id, model.key))} tokens'
+                '${windows.containsKey(model.key) ? '' : ' (auto)'}'
           ),
       (kind: _Kind.addModel, id: null, label: '+ Add model'),
       if (query.isEmpty)
@@ -148,7 +155,8 @@ final class _ProviderEditor {
     final title = id == null ? 'Providers & models' : name(id);
     final hint = switch (items[focus].kind) {
       _Kind.key => 'Enter replace · Ctrl-U clear',
-      _Kind.enabled || _Kind.model => 'Space toggle',
+      _Kind.enabled => 'Space toggle',
+      _Kind.model => 'Enter context window · Space toggle',
       _Kind.test => 'Enter test without credentials',
       _Kind.url => 'Enter edit',
       _ => 'Enter open',
@@ -168,8 +176,11 @@ final class _ProviderEditor {
           : text);
     }
     final back = query.isEmpty ? 'back' : 'clear';
+    final compactHint = items[focus].kind == _Kind.model
+        ? 'Enter edit/Space toggle'
+        : hint.split(' · ').first;
     final actions = panel._contentWidth < 54
-        ? '${draft.hasChanges ? 'F2 save · ' : ''}${hint.split(' · ').first} · Esc $back'
+        ? '${draft.hasChanges ? 'F2 save · ' : ''}$compactHint · Esc $back'
         : '$hint · Ctrl-S/F2 save · Esc $back';
     lines.add(message ?? actions);
     var contextLine = '${panel._scopeLine} · $search';
@@ -203,7 +214,7 @@ final class _ProviderEditor {
     }
   }
 
-  Future<void> activate(_Row row) async {
+  Future<void> activate(_Row row, {bool toggleModel = false}) async {
     final id = provider;
     if (id == null) {
       if (row.kind == _Kind.provider) {
@@ -256,13 +267,40 @@ final class _ProviderEditor {
           checks[url] = 'Failed · check URL and network access';
         }
       case _Kind.model:
-        final off = disabled(id);
-        if (!off.remove(row.id)) off.add(row.id!);
-        final target = enable(id);
-        if (off.isEmpty) {
-          target.remove('disabled_models');
+        final model = row.id!;
+        if (toggleModel) {
+          final off = disabled(id);
+          if (!off.remove(model)) off.add(model);
+          final target = enable(id);
+          if (off.isEmpty) {
+            target.remove('disabled_models');
+          } else {
+            target['disabled_models'] = off.toList();
+          }
         } else {
-          target['disabled_models'] = off.toList();
+          final windows = contextWindows(id);
+          final automatic = formatInteger(automaticContextWindow(id, model));
+          final value = await panel._edit(
+              'Context window (blank = $automatic)',
+              windows[model]?.toString() ?? '',
+              numeric: true,
+              validate: (text) => text.isEmpty || (int.tryParse(text) ?? 0) > 0
+                  ? null
+                  : 'Enter a positive token count');
+          if (value == null) return;
+          final window = int.tryParse(value);
+          if (window == windows[model]) return;
+          if (window == null) {
+            windows.remove(model);
+          } else {
+            windows[model] = window;
+          }
+          final target = enable(id);
+          if (windows.isEmpty) {
+            target.remove('context_windows');
+          } else {
+            target['context_windows'] = windows;
+          }
         }
       case _Kind.addModel:
         final text = await panel._edit('New model ID or id|Name', '',
@@ -371,7 +409,8 @@ final class _ProviderEditor {
           event is CharInput &&
               event.text == ' ' &&
               (row.kind == _Kind.enabled || row.kind == _Kind.model)) {
-        await activate(row);
+        await activate(row,
+            toggleModel: event is CharInput && event.text == ' ');
       } else if ((event is PasteInput || event is CharInput) &&
           row.kind == _Kind.key) {
         message = 'Press Enter to replace the credential';

@@ -128,6 +128,7 @@ members = ["local/org/model", "other/fallback-model"]
 wire = "openai" # anthropic | openai | gemini
 base_url = "http://127.0.0.1:8000"
 models = ["org/model|Local model"]
+context_windows = { "org/model" = 65536 } # tokens per model
 # api_key = "..."          # or the provider's environment variable
 # auth_token = "..."       # bearer auth on Anthropic wire
 requests_per_minute = 30
@@ -149,6 +150,11 @@ disabled_models = ["retired-model"]
 Built-in provider descriptors supply endpoints, credential-variable names and
 model catalogs; custom tables can override them. Config credentials precede
 environment values. A bare model reference defaults to the Anthropic wire.
+In Settings → Providers and models, select a model and press Enter to edit
+its context window in tokens. Clear the value to inherit the catalog limit
+or the 256,000-token default for custom models. Save with Ctrl-S or F2.
+The `context_windows` table maps model IDs to positive token counts and
+overrides the descriptor's context limit for each model.
 On the OpenAI-compatible wire, structured output defaults to `json_object`
 everywhere; strict `json_schema` is used only for hosts verified to support
 it (currently `api.openai.com`). Set `structured_output` to pin the mode for

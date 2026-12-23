@@ -34,7 +34,7 @@ const String modelsDevCacheFile = 'models.json';
 /// block. Generous rather than restrictive — a too-small window silently
 /// truncates long contexts, while a too-large one only risks a visible
 /// provider error.
-const int modelsDevDefaultContextWindow = 131072;
+const int modelsDevDefaultContextWindow = ModelInfo.defaultContextWindow;
 
 /// One catalogue model, merged from the catalogue record and the
 /// descriptor's own entry: catalogue limits and capability flags win

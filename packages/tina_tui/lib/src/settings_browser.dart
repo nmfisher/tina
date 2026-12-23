@@ -172,9 +172,9 @@ final class _SettingsBrowser {
         scopes: _global,
         value: 'Manage ›',
         open: _draft,
-        aliases: 'api key base url credentials',
+        aliases: 'api key base url credentials context window',
         description:
-            'Manage providers, credentials, endpoints and available models.');
+            'Manage providers, credentials, endpoints, models and context windows.');
     for (final provider in management.providerCatalog) {
       yield _SettingRow(
           'Providers',
