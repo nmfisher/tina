@@ -95,13 +95,23 @@ Omit pleasantries and reasoning that did not lead anywhere.
 /// counts a synthetic summary as the start of a real turn.
 const compactionSummaryMarker = '[earlier conversation summarized]\n\n';
 
-/// Estimate a request's input size in tokens. Characters over 4 is the
-/// old engine's rough and ready arithmetic; it is deliberately crude —
-/// the threshold is configuration, the estimate only has to be honest
-/// about order of magnitude. Lives in tina_core's token_estimators.dart
-/// beside the context budget's byte-based gauge, so the two can neither
-/// silently drift apart nor be unified by accident.
-final estimateInputTokens = estimateTranscriptTokensChars;
+/// Estimate a request's input size in tokens by its full serialized
+/// form — the system prompt, every message (tool-call inputs and images
+/// included) and the tool schemas — through the same function the
+/// provider policy uses to refuse an oversized request before sending
+/// it. The two MUST agree: a trigger that undercounts what the policy
+/// counts lets a request pass every check and fail at the provider.
+///
+/// [estimateTranscriptTokensChars] stays the transcript-text gauge for
+/// the split arithmetic below (a message's share of the kept tail,
+/// which is about transcript text and is pinned by its own tests).
+final estimateInputTokens = estimateRequestTokensUtf8For;
+
+/// The loop's prompt join: empty sections contribute nothing, the rest
+/// are separated by a blank line. Mirrors `AgentLoop._joinSections` so the
+/// size measured here is the string the request carries.
+String _joinSections(List<String> sections) =>
+    [for (final s in sections) if (s.isNotEmpty) s].join('\n\n');
 
 /// One split candidate: replace derived-message positions `from..to`
 /// with the summary, keep `to + 1..` verbatim.
@@ -319,19 +329,30 @@ final class CompactionPlugin extends AgentPlugin {
     if (_projectionServed) return; // a projection-owned view: served once
     final window = readContextWindow?.call();
     if (window == null || window <= 0) return;
-    final estimate = estimateInputTokens(c.promptSections.join('\n\n'), [
-      ...c.messages,
-      ...c.requestTail,
-    ]);
-    if (estimate <= window) return;
+    // The FULL request as the policy's guard will size it — system
+    // sections, messages (tool-call inputs and images included), pending
+    // session context, the request tail and the pinned tool schemas.
+    // And a fraction of the window, not the window itself: the gauge is
+    // bytes / 4, and a provider's tokenizer reads JSON, code and
+    // non-Latin text denser than that, so a request admitted at exactly
+    // the window can still be refused before compaction ever ran.
+    final estimate = estimateInputTokens(
+      system: _joinSections(c.promptSections),
+      messages: [
+        ...c.messages,
+        ...c.pendingSessionContext(),
+        ...c.requestTail,
+      ],
+      tools: c.pinnedTools,
+    );
+    if (estimate <= window * compactionBoundaryFraction) return;
     final view = loop.derive();
     final split = _splitAtTokenBoundary(view.messages, _keepTokens());
     if (split == null) return; // nothing to summarize: the policy refuses
-    var served = false;
     final cancel = _summaryCancel = CancelToken();
     unawaited(c.whenCancelled.then((_) => cancel.cancel('turn cancelled')));
     try {
-      served = await _compact(loop, view.messages, split, cancel);
+      await _compact(loop, view.messages, split, cancel);
     } finally {
       if (identical(_summaryCancel, cancel)) _summaryCancel = null;
     }
@@ -341,7 +362,7 @@ final class CompactionPlugin extends AgentPlugin {
     // the order contract — rebuilds the request from it. The core
     // derive is not that view; overwriting with it would send the
     // uncompacted history.
-    if (served) return;
+    if (_projectionServed) return;
     // The request is built from the context's copy: give it the view as
     // the derive now splices it, summary in place of the old half.
     c.messages = List.of(loop.derive().messages);
@@ -370,22 +391,45 @@ final class CompactionPlugin extends AgentPlugin {
       _nextTrigger = base * config.overThresholdMargin;
     }
     final view = loop.derive();
-    final estimate =
-        estimateInputTokens(loop.settings.systemPrompt, view.messages);
+    // The size of the NEXT request: the derived transcript with the real
+    // system prompt and tool schemas the turn just sent — the loop's own
+    // SessionSettings.systemPrompt is empty in the assembly (the prompt
+    // arrives as plugin sections), and tool schemas are part of what the
+    // provider counts. Measured through the same serialized-request gauge
+    // the policy refuses with, so a trigger and a refusal can never
+    // disagree about how large a request is.
+    final lastRequest = outcome != null && outcome.modelRequests.isNotEmpty
+        ? outcome.modelRequests.last
+        : null;
+    final system = lastRequest?.systemPrompt ?? _joinSections(c.promptSections);
+    final tools = lastRequest?.tools ?? c.pinnedTools;
+    final estimate = estimateInputTokens(
+      system: system,
+      messages: view.messages,
+      tools: tools,
+    );
     if (estimate < _nextTrigger) return;
     if (view.messages.length < config.minMessagesToCompact) return;
 
     final split = _splitAtTokenBoundary(view.messages, _keepTokens());
     if (split == null) return;
 
-    _nextTrigger = estimate * config.overThresholdMargin;
     final cancel = _summaryCancel = CancelToken();
     unawaited(c.whenCancelled.then((_) => cancel.cancel('turn cancelled')));
+    bool compacted;
     try {
-      await _compact(loop, view.messages, split, cancel);
+      compacted = await _compact(loop, view.messages, split, cancel);
     } finally {
       if (identical(_summaryCancel, cancel)) _summaryCancel = null;
     }
+    // Only a compaction that actually replaced history moves the trigger
+    // level: the level for the next firing is today's size times the
+    // margin, so the history must grow back before the trigger fires
+    // again (a borderline request does not thrash). A failed summary
+    // leaves the level where it was, so the next turn end re-checks the
+    // same history instead of waiting for it to grow back to today's
+    // size.
+    if (compacted) _nextTrigger = estimate * config.overThresholdMargin;
   }
 
   /// The split that keeps roughly [keepTokens] estimated transcript
@@ -493,11 +537,12 @@ final class CompactionPlugin extends AgentPlugin {
   }
 
   /// One compaction: the summary request for the (budget-fitted) range,
-  /// then the splice. Returns whether a [MessageProjection] served it —
-  /// false when the loop appended the [CompactedEntry], or when nothing
-  /// was summarized (cancelled, failed, or the loop changed under it).
-  /// A projection serving it is remembered: both triggers stand down
-  /// from then on (see [_projectionServed]).
+  /// then the splice. Returns true when the history actually changed — the
+  /// loop appended the [CompactedEntry], or a [MessageProjection] served
+  /// the splice — and false when nothing was summarized (cancelled, the
+  /// summary request failed, or the loop changed under it). A projection
+  /// serving it is remembered: both triggers stand down from then on (see
+  /// [_projectionServed]).
   Future<bool> _compact(AgentLoop loop, List<Message> messages, _Split split,
       CancelToken cancel) async {
     split = _fitSummaryBudget(messages, split);
@@ -507,7 +552,7 @@ final class CompactionPlugin extends AgentPlugin {
     final served =
         loop.compact(split.from, split.to, '$compactionSummaryMarker$summary');
     if (served) _projectionServed = true;
-    return served;
+    return true;
   }
 
   /// The derived-view indexes that start a turn: a real (non-synthetic)

@@ -79,6 +79,27 @@ final class _CompactionFixture extends AgentPlugin {
       context.promptSections.add('Stable head');
 }
 
+/// What the real assembly's prompt plugins do: the system prompt arrives
+/// as prompt sections, and the tools carry schemas. ~40000 tokens of
+/// prompt and one oversized tool schema are added on top of a transcript
+/// that is only a few tokens long.
+final class _BigPromptPlugin extends AgentPlugin {
+  @override
+  String get id => 'test/big-prompt';
+
+  @override
+  List<ToolSchema> get tools => [
+        ToolSchema(
+            name: 'big',
+            description: 'B' * 40000,
+            inputSchema: const {'type': 'object'}),
+      ];
+
+  @override
+  void onPrompt(TurnContext context) =>
+      context.promptSections.add('P' * 120000);
+}
+
 void main() {
   for (final callsTool in [false, true]) {
     test(
@@ -281,11 +302,15 @@ void main() {
     ]);
     final plugin = CompactionPlugin(
       config: const CompactionConfig(
-          thresholdTokens: 120,
-          // The full transcript is ~205 estimated tokens (tool-call
-          // inputs are not transcript text). 201 breaks the walk inside
-          // turn one, and the snap anchors the tail on turn two's user
-          // message — never severing the tool pair.
+          // The trigger is the serialized-request gauge: turns one and two
+          // together are ~220 estimated tokens, the full transcript ~350.
+          // 300 fires only after turn three.
+          thresholdTokens: 300,
+          // The split arithmetic is the transcript-text gauge: ~205
+          // tokens for the full transcript (tool-call inputs are not
+          // transcript text). 201 breaks the walk inside turn one, and
+          // the snap anchors the tail on turn two's user message — never
+          // severing the tool pair.
           keepRecentTokens: 201,
           minMessagesToCompact: 4),
     );
@@ -315,6 +340,73 @@ void main() {
         reason: 'summary + turn two (2 msgs) + turn three (2 msgs); '
             'turn one ran to four with the closing reply, all replaced');
     host.close();
+  });
+
+  test('the turn-end trigger measures the REAL request: plugin prompt '
+      'sections and tool schemas, not the empty settings prompt', () async {
+    // The real assembly supplies the system prompt as plugin sections
+    // (SessionSettings.systemPrompt stays empty) and advertises tool
+    // schemas. A request whose bulk is the prompt + tools, not the
+    // transcript, must still cross the trigger.
+    final provider = ScriptedProvider([
+      turn('a'),
+      turn('b'),
+      scriptedReply('summary'),
+    ]);
+    final plugin = CompactionPlugin(
+      config: const CompactionConfig(
+          thresholdTokens: 1000, keepRecentTokens: 100),
+    );
+    final host = Host.start(HostConfig(
+      providerFactory: (_) => provider,
+      workingDirectory: ws.path,
+      plugins: [plugin, _BigPromptPlugin()],
+    ));
+    addTearDown(host.close);
+    await host.session.loop.runTurn(const Input('one', id: 't1'));
+    await host.session.loop.runTurn(const Input('two', id: 't2'));
+    await settle();
+    expect(host.session.loop.log.whereType<CompactedEntry>(), hasLength(1),
+        reason: 'the ~40000-token prompt section alone crosses the 1000-token '
+            'trigger — a transcript-only estimate would have seen ~0');
+  });
+
+  test('a failed summary leaves the trigger level where it was', () async {
+    // Margin 1.5: the old code raised the level to estimate × 1.5 BEFORE
+    // the summary attempt, so a failed summary put the next firing out of
+    // reach until the history grew 50% larger. The level moves only when
+    // history was actually replaced.
+    final provider = ScriptedProvider([
+      turn('x' * 400),
+      turn('x' * 400),
+      [const StreamError('boom')],
+      turn('x' * 400),
+      scriptedReply('late summary'),
+    ]);
+    final plugin = CompactionPlugin(
+      config: const CompactionConfig(
+          // The trigger level starts at 30 × 2.0 = 60. Two short turns
+          // (~70 serialized tokens) cross it; the old code then raised
+          // the level to 70 × 2 = 140 before trying the summary, and a
+          // third turn (~105) never reached it again.
+          thresholdTokens: 30,
+          overThresholdMargin: 2.0,
+          keepRecentTokens: 100),
+    );
+    final host = Host.start(HostConfig(
+      providerFactory: (_) => provider,
+      workingDirectory: ws.path,
+      plugins: [plugin],
+    ));
+    addTearDown(host.close);
+    await host.session.loop.runTurn(const Input('one', id: 't1'));
+    await host.session.loop.runTurn(const Input('two', id: 't2'));
+    await settle();
+    expect(host.session.loop.log.whereType<CompactedEntry>(), isEmpty);
+    await host.session.loop.runTurn(const Input('three', id: 't3'));
+    await settle();
+    expect(host.session.loop.log.whereType<CompactedEntry>(), hasLength(1),
+        reason: 'the next turn end re-checks the same history and succeeds');
   });
 
   test(

@@ -283,4 +283,65 @@ void main() {
     expect(compactionOverflowSetting.id, 'tina/auto-compact/compact_on_overflow');
     expect(compactionOverflowSetting.defaultValue, isTrue);
   });
+
+  test('the boundary fires at the window fraction, not the ceiling: a '
+      'request under the window but over the fraction compacts first',
+      () async {
+    // The fat history is ~72K serialized tokens. Window 85000: the
+    // boundary fraction is 0.8 → 68000. The request sits between them.
+    final seed = await fatHistory();
+    final seedLoop = AgentLoop(
+        provider: ScriptedProvider(const []), plugins: const [], seedLog: seed);
+    final serialized = estimateRequestTokensUtf8For(
+        system: '', messages: seedLoop.derive().messages, tools: const []);
+    expect(serialized, greaterThan(68000));
+    expect(serialized, lessThan(85000),
+        reason: 'under the window, over the boundary fraction');
+
+    final p = ScriptedProvider([
+      scriptedReply('SUMMARY'),
+      scriptedReply('done'),
+    ]);
+    final plugin = CompactionPlugin(readContextWindow: () => 85000);
+    final loop = AgentLoop(provider: p, plugins: [plugin], seedLog: seed);
+    loop.mountPlugin(plugin);
+    await loop.runTurn(const Input('continue', id: 'now'));
+    expect(loop.log.whereType<CompactedEntry>(), hasLength(1),
+        reason: 'the boundary trigger has headroom below the ceiling');
+    expect(p.requests.first.messages.last.content
+        .whereType<TextBlock>().map((b) => b.text).join(),
+        contains('Summarize the conversation above'));
+  });
+
+  test('the triggers count tool-call inputs the transcript gauge skips',
+      () async {
+    // A turn whose request bulk is a file-writing tool call: its input is
+    // 40000 characters, none of them transcript text.
+    final provider = ScriptedProvider([
+      [
+        const ToolCallStart(id: 'w1', name: 'write'),
+        MessageComplete(content: [
+          const TextBlock('writing'),
+          ToolUseBlock(id: 'w1', name: 'write', input: {'body': 'z' * 40000}),
+        ], stopReason: 'tool_use'),
+      ],
+      scriptedReply('done'),
+    ]);
+    // Window 2000 tokens (boundary 1600): the tool-call input alone is
+    // ~10000 serialized tokens, though the transcript-text gauge says ~10.
+    final plugin = CompactionPlugin(readContextWindow: () => 2000);
+    final loop = AgentLoop(provider: provider, plugins: [plugin]);
+    loop.mountPlugin(plugin);
+    loop.registerExecutor('write', (_) async => const ToolResult('ok'));
+    await loop.runTurn(const Input('write it', id: 't1'));
+    // The turn's own second request carried the tool-call input and
+    // crossed the boundary, so the summary request went out first.
+    expect(
+        provider.requests.any((r) => r.systemPrompt.contains('summarizing')),
+        isTrue);
+    expect(estimateTranscriptTokensChars(
+            '', loop.derive().messages),
+        lessThan(1000),
+        reason: 'the text gauge never saw the bulk the serialized gauge did');
+  });
 }

@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'package:tina_host/tina_host.dart';
-import 'dart:convert';
 import 'dart:math' as math;
 import 'package:tina_engine_2/tina_engine_2.dart';
 import 'limits.dart';
@@ -467,18 +466,14 @@ final class _PolicyProvider extends LlmProvider
         // up saved configuration, including requests within a multi-step turn.
         _refreshConfiguration();
         final targets = this.targets;
-        final estimate = (utf8
-                    .encode(jsonEncode([
-                      system,
-                      messages.map((m) => m.toJson()).toList(),
-                      tools
-                          .map((t) => [t.name, t.description, t.inputSchema])
-                          .toList(),
-                      if (schema != null) schema.schema,
-                    ]))
-                    .length /
-                4)
-            .ceil();
+        // The same gauge the compaction plugin's triggers use — one
+        // function, so the trigger and this refusal can never disagree
+        // about whether a request fits the window.
+        final estimate = estimateRequestTokensUtf8For(
+            system: system,
+            messages: messages,
+            tools: tools,
+            schema: schema?.schema);
         final start = policy._rotation++ % targets.length;
         // At most one extra attempt for a response that produced only reasoning.
         var recovered = false;

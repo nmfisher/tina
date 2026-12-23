@@ -28,6 +28,7 @@ library;
 import 'dart:convert';
 
 import 'message.dart';
+import 'tools.dart';
 
 /// The context budget's default counter: UTF-8 bytes of the serialized
 /// request divided by 4, rounded up. Embedders may substitute a real
@@ -35,6 +36,29 @@ import 'message.dart';
 /// has to err on the visible side.
 int estimateRequestTokensUtf8(String serializedRequest) =>
     (utf8.encode(serializedRequest).length / 4).ceil();
+
+/// The compaction trigger's window gauge: the same serialized request
+/// [estimateRequestTokensUtf8] measures — the joined system prompt, every
+/// message (tool-call inputs and images included), the tool schemas —
+/// wrapped exactly as the provider policy sizes a request before sending
+/// it, so the two can never disagree about whether a request fits the
+/// window. The provider is the final authority; this is the closest
+/// guess tina has without a tokenizer.
+///
+/// [schema] is a structured-output schema, when one is attached; null
+/// for an ordinary request.
+int estimateRequestTokensUtf8For({
+  required String system,
+  required List<Message> messages,
+  required List<ToolSchema> tools,
+  Map<String, Object?>? schema,
+}) =>
+    estimateRequestTokensUtf8(jsonEncode([
+      system,
+      [for (final m in messages) m.toJson()],
+      [for (final t in tools) [t.name, t.description, t.inputSchema]],
+      if (schema != null) schema,
+    ]));
 
 /// The compaction trigger's estimate: transcript characters — text
 /// blocks, tool-result contents, reasoning — plus the system prompt,

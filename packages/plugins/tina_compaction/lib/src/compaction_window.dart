@@ -27,6 +27,15 @@ const double compactionWindowTriggerFraction = 0.80;
 /// meaningful recent tail instead of a fixed sliver.
 const double compactionWindowKeepRecentFraction = 0.10;
 
+/// The model-call boundary trigger: a request projected past this
+/// fraction of the window is compacted before it is sent. Deliberately
+/// ahead of the ceiling — the estimate is a byte-based gauge, and a
+/// provider's real tokenizer reads JSON, code and non-Latin text denser
+/// than four bytes per token, so a request admitted at exactly the
+/// window can still be refused by the provider. The turn-end trigger's
+/// own fraction is the same headroom.
+const double compactionBoundaryFraction = compactionWindowTriggerFraction;
+
 /// The summary request may carry at most this fraction of the window in
 /// history — the trigger's own headroom, for the summary prompt, the
 /// summary itself and the estimator's error. The request summarizes the
