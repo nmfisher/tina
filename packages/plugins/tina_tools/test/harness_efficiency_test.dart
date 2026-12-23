@@ -1,6 +1,8 @@
 import 'dart:io';
+import 'dart:convert';
 
 import 'package:test/test.dart';
+import 'package:tina_engine_2/tina_engine_2.dart';
 import 'package:tina_tools/tina_tools.dart';
 import 'package:tina_tools/src/toolchain_hints.dart';
 
@@ -21,6 +23,28 @@ class RecordingRunner implements ConfinedProcessRunner {
   }
 }
 
+final class HugeResultPlugin extends AgentPlugin {
+  @override
+  String get id => 'test/huge-result';
+  @override
+  List<ToolSchema> get tools =>
+      const [ToolSchema(name: 'huge', description: 'Fixture', inputSchema: {})];
+  @override
+  void mountOn(AgentLoop loop) => loop.registerExecutor(
+      'huge', (_) async => ToolResult('A' * 50000 + '中' * 1000 + 'end'));
+}
+
+final class ChangeFilePlugin extends AgentPlugin {
+  ChangeFilePlugin(this.file);
+  final File file;
+  @override
+  String get id => 'test/change-file';
+  @override
+  void beforeToolCall(TurnContext c) {
+    if (c.call?.id == 'a') file.writeAsStringSync('changed after prefetch');
+  }
+}
+
 void main() {
   late Directory workspace;
   late Directory data;
@@ -29,6 +53,115 @@ void main() {
     data = workspace.createTempSync('data-');
   });
   tearDown(() => workspace.deleteSync(recursive: true));
+
+  test(
+      'a plugin tool outside tina/tools is bounded and its output survives resume',
+      () async {
+    final tools = ToolsPlugin(
+        workspaceRoot: workspace.path, tinaDir: data, osSandbox: false);
+    final huge = HugeResultPlugin();
+    final provider = ScriptedProvider([
+      scriptedReply('',
+          calls: [const ToolUseBlock(id: 'huge', name: 'huge', input: {})]),
+      scriptedReply('done'),
+    ]);
+    final loop = AgentLoop(provider: provider, plugins: [tools, huge]);
+    loop.mountPlugin(tools);
+    loop.mountPlugin(huge);
+    await loop.runTurn(const Input('get a large result', id: 'one'));
+    final result = provider.requests.last.messages
+        .expand((m) => m.content)
+        .whereType<ToolResultBlock>()
+        .single;
+    expect(utf8.encode(result.content).length, lessThanOrEqualTo(24000));
+    final ref =
+        RegExp(r'tool-output/\d+').firstMatch(result.content)!.group(0)!;
+    expect(loop.derive().pluginStates['tina/tools']?[ref]?.value?['text'],
+        'A' * 50000 + '中' * 1000 + 'end');
+    final saved = loop.log;
+    tools.closeSession();
+    final resumedTools = ToolsPlugin(
+        workspaceRoot: workspace.path, tinaDir: data, osSandbox: false);
+    final resumed = ScriptedProvider([
+      scriptedReply('', calls: [
+        ToolUseBlock(
+            id: 'page',
+            name: 'read_tool_output',
+            input: {'ref': ref, 'offset': 50000, 'max_output_chars': 1000})
+      ]),
+      scriptedReply('done'),
+    ]);
+    final restored =
+        AgentLoop(provider: resumed, plugins: [resumedTools], seedLog: saved);
+    restored.mountPlugin(resumedTools);
+    addTearDown(resumedTools.closeSession);
+    await restored.runTurn(const Input('read the retained output', id: 'two'));
+    final page = resumed.requests.last.messages
+        .expand((m) => m.content)
+        .whereType<ToolResultBlock>()
+        .last;
+    expect(page.content, startsWith('中'));
+    expect(page.content, contains('next_offset:'));
+    expect(utf8.encode(page.content).length, lessThanOrEqualTo(1000));
+  });
+
+  test(
+      'ordinary model read batches share concurrent preparation, including duplicate reads',
+      () async {
+    File('${workspace.path}/a.txt').writeAsStringSync('first');
+    File('${workspace.path}/b.txt').writeAsStringSync('second');
+    final tools = ToolsPlugin(
+        workspaceRoot: workspace.path, tinaDir: data, osSandbox: false);
+    final provider = ScriptedProvider([
+      scriptedReply('', calls: [
+        const ToolUseBlock(id: 'a', name: 'read', input: {'filePath': 'a.txt'}),
+        const ToolUseBlock(id: 'b', name: 'read', input: {'filePath': 'b.txt'}),
+        const ToolUseBlock(
+            id: 'again', name: 'read', input: {'filePath': 'a.txt'}),
+      ]),
+      scriptedReply('done'),
+    ]);
+    final loop = AgentLoop(provider: provider, plugins: [tools]);
+    loop.mountPlugin(tools);
+    addTearDown(tools.closeSession);
+    await loop.runTurn(const Input('inspect files', id: 'one'));
+    expect(tools.batchReadStats.prefetched, 2);
+    expect(tools.batchReadStats.hits, 3);
+    final results = provider.requests.last.messages
+        .expand((m) => m.content)
+        .whereType<ToolResultBlock>()
+        .toList();
+    expect(results.map((r) => r.toolUseId), ['a', 'b', 'again']);
+    expect(results[0].content, contains('first'));
+    expect(results[1].content, contains('second'));
+  });
+
+  test(
+      'a file changed by a preceding guard never returns its prefetched contents',
+      () async {
+    final file = File('${workspace.path}/a.txt')..writeAsStringSync('old');
+    File('${workspace.path}/b.txt').writeAsStringSync('second');
+    final tools = ToolsPlugin(
+        workspaceRoot: workspace.path, tinaDir: data, osSandbox: false);
+    final change = ChangeFilePlugin(file);
+    final provider = ScriptedProvider([
+      scriptedReply('', calls: [
+        const ToolUseBlock(id: 'a', name: 'read', input: {'filePath': 'a.txt'}),
+        const ToolUseBlock(id: 'b', name: 'read', input: {'filePath': 'b.txt'}),
+      ]),
+      scriptedReply('done'),
+    ]);
+    final loop = AgentLoop(provider: provider, plugins: [tools, change]);
+    loop.mountPlugin(tools);
+    addTearDown(tools.closeSession);
+    await loop.runTurn(const Input('inspect files', id: 'one'));
+    final results = provider.requests.last.messages
+        .expand((m) => m.content)
+        .whereType<ToolResultBlock>()
+        .toList();
+    expect(results.first.content, contains('changed after prefetch'));
+    expect(tools.batchReadStats.hits, 1);
+  });
 
   test('large command output has a bounded preview and a pageable reference',
       () async {
@@ -52,13 +185,98 @@ void main() {
       'max_output_chars': 1000
     });
     expect(page.content, startsWith('middle'));
-    expect(page.content, contains('next offset: 6000'));
+    expect(page.content, contains('next offset: 5968'));
+    expect(utf8.encode(page.content).length, lessThanOrEqualTo(1000));
     final err = await jobs
         .inspect({'job_id': id, 'action': 'output', 'stream': 'stderr'});
     expect(err.content, 'warning');
     jobs.cut(12);
     expect((await jobs.inspect({'job_id': id, 'action': 'output'})).isError,
         isTrue);
+  });
+
+  test('process output remains pageable after resume and timings are recorded',
+      () async {
+    final tools = ToolsPlugin(
+        workspaceRoot: workspace.path,
+        tinaDir: data,
+        osSandbox: false,
+        mode: PermissionMode.yolo);
+    final provider = ScriptedProvider([
+      scriptedReply('', calls: [
+        ToolUseBlock(id: 'exec', name: 'exec', input: {
+          'program': '/usr/bin/printf',
+          'args': ['%s', '${'A' * 15000}middle${'Z' * 15000}'],
+          'max_output_chars': 1000,
+        }),
+      ]),
+      scriptedReply('done'),
+    ]);
+    final loop = AgentLoop(provider: provider, plugins: [tools]);
+    loop.mountPlugin(tools);
+    await loop.runTurn(const Input('capture command output', id: 'one'));
+    final result = provider.requests.last.messages
+        .expand((m) => m.content)
+        .whereType<ToolResultBlock>()
+        .single;
+    expect(result.isError, isFalse, reason: result.content);
+    expect(result.timingsMs.keys, containsAll(['spawn', 'subprocess']));
+    expect(result.content, contains('job_id: '));
+    final id =
+        RegExp(r'job_id: "([^"]+)"').firstMatch(result.content)!.group(1)!;
+    final saved = loop.log;
+    tools.closeSession();
+    final resumedTools = ToolsPlugin(
+        workspaceRoot: workspace.path,
+        tinaDir: data,
+        osSandbox: false,
+        mode: PermissionMode.yolo);
+    final resumed = ScriptedProvider([
+      scriptedReply('', calls: [
+        ToolUseBlock(id: 'page', name: 'process', input: {
+          'job_id': id,
+          'action': 'output',
+          'offset': 15000,
+          'max_output_chars': 1000,
+        }),
+      ]),
+      scriptedReply('done'),
+    ]);
+    final restored =
+        AgentLoop(provider: resumed, plugins: [resumedTools], seedLog: saved);
+    restored.mountPlugin(resumedTools);
+    addTearDown(resumedTools.closeSession);
+    await restored.runTurn(const Input('read command output', id: 'two'));
+    final page = resumed.requests.last.messages
+        .expand((m) => m.content)
+        .whereType<ToolResultBlock>()
+        .last;
+    expect(page.isError, isFalse, reason: page.content);
+    expect(page.content, startsWith('middle'));
+  });
+
+  test('regex search matches source and bounds pathological matching',
+      () async {
+    final source = File('${workspace.path}/source.dart');
+    source.writeAsStringSync('value123\nvalue456');
+    final sandbox = SandboxedFileSystem(const IoFileSystem(),
+        workspaceRoot: workspace.path, tinaDir: data);
+    final tool = SearchTool(
+        sandbox: sandbox,
+        runner: RecordingRunner(),
+        workspaceRoot: workspace.path);
+    final result = await tool
+        .execute({'path': source.path, 'query': r'value\d+', 'regex': true});
+    expect(result.isError, isFalse, reason: result.content);
+    expect(result.content, contains('source.dart:2: value456'));
+    source.writeAsStringSync('a' * 20000);
+    final pathological = await tool.execute({
+      'path': source.path,
+      'query': '(a+)+b',
+      'regex': true
+    }).timeout(const Duration(seconds: 5));
+    expect(pathological.content,
+        anyOf(contains('timed out'), contains('no matches')));
   });
 
   test('read-only system readers avoid approval after a workspace write grant',
@@ -105,6 +323,15 @@ void main() {
     expect(approvals, 1);
     expect(runner.requests.last.environment?['PUB_CACHE'], workspace.path);
     expect(runner.controls.last!.readOnly, isTrue);
+    final blocked = await gate.run((
+      command: '/bin/echo',
+      arguments: ['hello'],
+      workingDirectory: workspace.path,
+      environment: null,
+      stdin: null,
+      timeout: null
+    ), control: const ProcessControl(invocationEnvironment: {'PATH': '/tmp'}));
+    expect(blocked, isA<CommandRefused>());
     expect(
         (await exec.execute({
           'program': 'true',

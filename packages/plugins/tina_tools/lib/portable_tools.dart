@@ -44,5 +44,6 @@ export 'src/sandbox_violation.dart';
 export 'src/atomic_write.dart';
 export 'src/read_tool.dart';
 export 'src/read_many_tool.dart';
+export 'src/tool_output_budget.dart';
 export 'src/write_tool.dart';
 export 'src/edit_tool.dart';

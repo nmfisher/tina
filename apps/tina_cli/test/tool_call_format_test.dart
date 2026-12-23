@@ -151,41 +151,47 @@ endpoint = "http://127.0.0.1:${server.port}/judge"
         await plugin.beforeToolCall(skipped);
         expect(skipped.decision.kind, DecisionKind.allow);
         expect(bodies, hasLength(1));
+        final disabledWrapper = _call('bash', {
+          'command': 'cd /workspace; gh pr view 429',
+        });
+        await plugin.beforeToolCall(disabledWrapper);
+        expect(disabledWrapper.decision.kind, DecisionKind.allow);
+        expect(bodies, hasLength(1));
         assembly.settings.removeOverride(
           toolCallFormatSetting,
           SettingScope.session,
         );
         await plugin.beforeToolCall(skipped);
         expect(skipped.decision.kind, DecisionKind.allow);
-        expect(bodies, hasLength(2));
-        expect(bodies.last['state'], {
-          'tool': 'exec',
-          'current_task': 'inspect the PR',
-          'workspace': directory.path,
-          'input': {
-            'program': 'gh',
-            'args': ['pr', 'view', '429'],
-          },
-        });
-        expect(plugin.trace.snapshot.exchanges.last.outcome?.label, 'GOOD');
         expect(
-          plugin.trace.snapshot.exchanges.last.title,
-          'Command formatting',
+          bodies,
+          hasLength(1),
+          reason: 'routine exec stays local even when enabled',
         );
-        final file = _call('edit', {
+        final localFile = _call('edit', {
           'filePath': 'lib/main.dart',
           'oldString': 'private old contents',
           'newString': 'private new contents',
         });
-        await plugin.beforeToolCall(file);
-        expect(file.decision.kind, DecisionKind.allow);
-        expect(bodies, hasLength(3));
+        await plugin.beforeToolCall(localFile);
+        expect(localFile.decision.kind, DecisionKind.allow);
+        expect(bodies, hasLength(1), reason: 'workspace paths stay local');
+        final externalFile = _call('edit', {
+          'filePath': '/different/workspace/lib/main.dart',
+          'oldString': 'private old contents',
+          'newString': 'private new contents',
+        });
+        await plugin.beforeToolCall(externalFile);
+        expect(externalFile.decision.kind, DecisionKind.allow);
+        expect(bodies, hasLength(2));
         final state = bodies.last['state'] as Map;
         expect(state['workspace'], directory.path);
-        expect(state['input'], {'filePath': 'lib/main.dart'});
+        expect(state['input'], {
+          'filePath': '/different/workspace/lib/main.dart',
+        });
         expect(
           (state['path_context'] as Map)['resolved_lexically'],
-          '${directory.path}/lib/main.dart',
+          '/different/workspace/lib/main.dart',
         );
         expect((state['path_context'] as Map)['existence'], 'not_checked');
         expect(jsonEncode(state), isNot(contains('private')));

@@ -111,13 +111,15 @@ void main() {
     expect((SessionEntry.fromJson(started) as TurnStartedEntry).model, 'm');
 
     final block = const ToolResultBlock(
-        toolUseId: 'c', content: 'ok', elapsedMs: 7);
+        toolUseId: 'c', content: 'ok', elapsedMs: 7,
+        timingsMs: {'approval': 3, 'spawn': 1, 'subprocess': 2});
     final blockJson = Message(role: Role.user, content: [block]).toJson();
     final restored = Message.fromJson(
             jsonDecode(jsonEncode(blockJson)) as Map<String, dynamic>)
         .content
         .single as ToolResultBlock;
     expect(restored.elapsedMs, 7);
+    expect(restored.timingsMs, block.timingsMs);
 
     // Before the fields: no key, null value, same entries as ever.
     final oldEnded = SessionEntry.fromJson({
@@ -136,6 +138,7 @@ void main() {
       'content': 'ok',
     }) as ToolResultBlock;
     expect(oldBlock.elapsedMs, isNull);
+    expect(oldBlock.timingsMs, isEmpty);
   });
 
   test('a failure detail is bounded in the log', () async {

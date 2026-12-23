@@ -45,6 +45,7 @@ sealed class ContentBlock {
           guardMs: (j['guard_ms'] as num?)?.toInt(),
           executionMs: (j['execution_ms'] as num?)?.toInt(),
           resultHookMs: (j['result_hook_ms'] as num?)?.toInt(),
+          timingsMs: (j['timings_ms'] as Map?)?.cast<String, int>() ?? const {},
         );
       default:
         throw FormatException('Unknown content block type: $type');
@@ -105,6 +106,7 @@ class ToolResultBlock extends ContentBlock {
   final String content;
   final bool isError;
   final List<ImageBlock> images;
+
   /// Tool names activated by this result, retained for provider replay.
   final List<String> loadedTools;
 
@@ -117,6 +119,7 @@ class ToolResultBlock extends ContentBlock {
   final int? guardMs;
   final int? executionMs;
   final int? resultHookMs;
+  final Map<String, int> timingsMs;
 
   const ToolResultBlock({
     required this.toolUseId,
@@ -128,6 +131,7 @@ class ToolResultBlock extends ContentBlock {
     this.guardMs,
     this.executionMs,
     this.resultHookMs,
+    this.timingsMs = const {},
   });
 
   @override
@@ -143,6 +147,7 @@ class ToolResultBlock extends ContentBlock {
         if (guardMs != null) 'guard_ms': guardMs,
         if (executionMs != null) 'execution_ms': executionMs,
         if (resultHookMs != null) 'result_hook_ms': resultHookMs,
+        if (timingsMs.isNotEmpty) 'timings_ms': timingsMs,
       };
 }
 

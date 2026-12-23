@@ -6,10 +6,11 @@ import 'tool.dart';
 /// One request for independent file ranges. Paths that might require approval
 /// are read serially so approval dialogs cannot overlap.
 final class ReadManyTool implements Tool {
-  ReadManyTool(this.reader, {this.canReadConcurrently});
+  ReadManyTool(this.reader, {this.canReadConcurrently, this.concurrentExecute});
 
   final ReadTool reader;
   final bool Function(String path)? canReadConcurrently;
+  final Future<ToolResult> Function(Map<String, dynamic>)? concurrentExecute;
 
   @override
   ToolSchema get schema => const ToolSchema(
@@ -65,7 +66,8 @@ final class ReadManyTool implements Tool {
     }
     if (files.every((file) =>
         canReadConcurrently?.call(file['filePath'] as String) == true)) {
-      results.addAll(await Future.wait(files.map(reader.execute)));
+      results.addAll(
+          await Future.wait(files.map(concurrentExecute ?? reader.execute)));
     } else {
       for (final file in files) {
         results.add(await reader.execute(file));

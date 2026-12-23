@@ -155,6 +155,7 @@ abstract interface class ConfinedProcessRunner implements ProcessRunner {
 final class ProcessControl {
   const ProcessControl(
       {this.invocationEnvironment = const {},
+      this.maxOutputChars = 24000,
       this.networkRequested = false,
       this.networkReason,
       this.networkAllowed = false,
@@ -175,8 +176,10 @@ final class ProcessControl {
       this.onOutput,
       this.whenInputPending,
       this.background = false,
-      this.onStarted});
+      this.onStarted,
+      this.onTiming});
   final Map<String, String> invocationEnvironment;
+  final int maxOutputChars;
   final bool networkRequested;
   final String? networkReason;
 
@@ -212,12 +215,21 @@ final class ProcessControl {
 
   /// Return a job ID after approval and process startup, without waiting.
   final bool background;
+
   /// Called once the process exists, with its pid — the one moment the
   /// pid is known (jobs record it for a later resume).
   final void Function(int pid)? onStarted;
+  final void Function(String phase, Duration elapsed)? onTiming;
+
+  void reportTiming(String phase, Duration elapsed) {
+    try {
+      onTiming?.call(phase, elapsed);
+    } catch (_) {/* observational */}
+  }
 
   ProcessControl copyWith({
     Map<String, String>? invocationEnvironment,
+    int? maxOutputChars,
     bool? networkRequested,
     String? networkReason,
     bool? networkAllowed,
@@ -236,10 +248,12 @@ final class ProcessControl {
     List<String>? outputDirectories,
     bool clearDirectoryApproval = false,
     bool? background,
+    void Function(String, Duration)? onTiming,
   }) =>
       ProcessControl(
         invocationEnvironment:
             invocationEnvironment ?? this.invocationEnvironment,
+        maxOutputChars: maxOutputChars ?? this.maxOutputChars,
         networkRequested: networkRequested ?? this.networkRequested,
         networkReason: networkReason ?? this.networkReason,
         networkAllowed: networkAllowed ?? this.networkAllowed,
@@ -270,6 +284,7 @@ final class ProcessControl {
         whenInputPending: whenInputPending,
         background: background ?? this.background,
         onStarted: onStarted,
+        onTiming: onTiming ?? this.onTiming,
       );
 }
 
@@ -313,6 +328,7 @@ class IoProcessRunner implements ProcessRunner {
             ...control!.invocationEnvironment
           }
         : request.environment;
+    final spawnWatch = Stopwatch()..start();
     final Process process;
     try {
       process = await startCapturedProcess(request.command, request.arguments,
@@ -322,7 +338,10 @@ class IoProcessRunner implements ProcessRunner {
     } on ProcessException catch (e) {
       return CommandCompleted(
           exitCode: 127, stdout: '', stderr: e.message, note: 'spawn failed');
+    } finally {
+      control?.reportTiming('spawn', spawnWatch.elapsed);
     }
+    final runtimeWatch = Stopwatch()..start();
     final out = _CapturedOutput();
     control?.onStarted?.call(process.pid);
     final err = _CapturedOutput();
@@ -391,6 +410,7 @@ class IoProcessRunner implements ProcessRunner {
           : CommandCompleted(
               exitCode: result as int, stdout: out.text, stderr: err.text);
     } finally {
+      control?.reportTiming('subprocess', runtimeWatch.elapsed);
       finished.complete();
       timer.cancel();
       for (final subscription in subscriptions) {

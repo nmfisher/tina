@@ -99,6 +99,7 @@ final class PortableToolsPlugin extends AgentPlugin
   int get order => 10;
 
   final List<tt.Tool> _toolList = [];
+  final _outputBudget = tt.ToolOutputBudget();
 
   /// Wire the approval requester (the `tina/approvals` coordinator):
   /// boundary asks now route through the mode policy's request path —
@@ -156,6 +157,7 @@ final class PortableToolsPlugin extends AgentPlugin
     );
     _toolList.addAll([
       reader,
+      _outputBudget,
       tt.ReadManyTool(reader),
       tt.WriteTool(fs: _boundary, workspaceRoot: _boundary.workspaceRoot),
       tt.EditTool(fs: _boundary, workspaceRoot: _boundary.workspaceRoot),
@@ -171,6 +173,7 @@ final class PortableToolsPlugin extends AgentPlugin
   @override
   void mountOn(AgentLoop loop) {
     modePolicy.mountPolicy(loop, ownerId: id);
+    _outputBudget.mount(loop, id);
     _build();
     for (final tool in _toolList) {
       loop.registerContextExecutor(tool.schema.name, (input, context) {
@@ -225,21 +228,22 @@ final class _NoProcessRunner implements tt.ToolProcessRunnerView {
   /// no read-only searches run under wasm, so serve/capture stay inert.
   @override
   String? Function(String program, List<String> arguments)?
-      get readOnlySearchResolver => null;
+  get readOnlySearchResolver => null;
 
   @override
   set readOnlySearchResolver(
-      String? Function(String program, List<String> arguments)? value) {}
+    String? Function(String program, List<String> arguments)? value,
+  ) {}
 
   @override
   void Function(String program, List<String> arguments, List<String> files)?
-      get onReadOnlySearchCompleted => null;
+  get onReadOnlySearchCompleted => null;
 
   @override
   set onReadOnlySearchCompleted(
-      void Function(
-              String program, List<String> arguments, List<String> files)?
-          value) {}
+    void Function(String program, List<String> arguments, List<String> files)?
+    value,
+  ) {}
 }
 
 final class _NoCommandGrants implements tt.ToolCommandGrants {

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:tina_core/tina_core.dart';
@@ -158,6 +159,8 @@ final class ProcessJobs implements ProcessRunner {
   /// Called with the whole record set whenever it changes. Set by the
   /// plugin at mount; null when nobody persists (tests, a loop-less host).
   void Function(List<JobRecord>)? onChange;
+  void Function(String id, CommandCompleted result)? onRetainOutput;
+  CommandCompleted? Function(String id)? loadRetainedOutput;
   final List<JobRecord> _records = [];
   final _jobs = <String, _Job>{};
   final _outputHistory = <String, (int, CommandCompleted)>{};
@@ -277,6 +280,7 @@ final class ProcessJobs implements ProcessRunner {
     job.done = Future.sync(() => inner.run(request,
         control: ProcessControl(
           invocationEnvironment: control?.invocationEnvironment ?? const {},
+          maxOutputChars: control?.maxOutputChars ?? defaultOutputChars,
           readOnlyRequested: control?.readOnlyRequested,
           networkRequested: control?.networkRequested ?? false,
           networkReason: control?.networkReason,
@@ -307,6 +311,7 @@ final class ProcessJobs implements ProcessRunner {
             }
             control?.onStarted?.call(pid);
           },
+          onTiming: control?.onTiming,
           onOutput: (text, {isError = false}) {
             job.capture(text, isError);
             if (!job.detached) control?.onOutput?.call(text, isError: isError);
@@ -314,6 +319,16 @@ final class ProcessJobs implements ProcessRunner {
         ))).then((result) {
       job.outcome = result;
       _exited(job, result);
+      if (result is CommandCompleted &&
+          _jobs.containsKey(job.id) &&
+          utf8.encode(result.stdout).length +
+                  utf8.encode(result.stderr).length +
+                  48 >
+              (control?.maxOutputChars ?? defaultOutputChars)) {
+        // The output channels are already bounded by the process runner.
+        // Save each oversized result once, independently of the live job.
+        if (!_closing) onRetainOutput?.call(job.id, result);
+      }
       return result;
     }, onError: (Object error) {
       final result = CommandCompleted(
@@ -331,7 +346,10 @@ final class ProcessJobs implements ProcessRunner {
     }
     var result = await _wait(job, control);
     if (result is CommandCompleted &&
-        result.stdout.length + result.stderr.length > 1000) {
+        utf8.encode(result.stdout).length +
+                utf8.encode(result.stderr).length +
+                48 >
+            1000) {
       final record = _records.where((r) => r.id == job.id).firstOrNull;
       final retained = CommandCompleted(
           exitCode: result.exitCode,
@@ -435,7 +453,9 @@ final class ProcessJobs implements ProcessRunner {
     final id = requiredString(input, 'job_id');
     final job = _jobs[id];
     final action = input['action'] ?? 'status';
-    if (action == 'output') return _readOutput(id, job, input);
+    final limit = outputLimitFrom(input,
+        fallback: control?.maxOutputChars ?? defaultOutputChars);
+    if (action == 'output') return _readOutput(id, job, input, limit);
     final record = _records.where((r) => r.id == id).firstOrNull;
     if (job == null) {
       if (record != null && record.exited) {
@@ -455,18 +475,22 @@ final class ProcessJobs implements ProcessRunner {
     switch (action) {
       case 'cancel':
         job.stop();
-        return processOutcomeResult(_referenced(await job.done, id));
+        return processOutcomeResult(_referenced(await job.done, id),
+            maxOutputChars: limit);
       case 'wait':
         final ms = optionalInt(input, 'wait_ms');
         if (ms != null && ms < 0)
           return ToolResult.error('wait_ms must be nonnegative');
-        return processOutcomeResult(_referenced(
-            await _wait(job, control,
-                duration: ms == null ? null : Duration(milliseconds: ms)),
-            id));
+        return processOutcomeResult(
+            _referenced(
+                await _wait(job, control,
+                    duration: ms == null ? null : Duration(milliseconds: ms)),
+                id),
+            maxOutputChars: limit);
       case 'status':
         return processOutcomeResult(
-            _referenced(job.outcome ?? CommandRunning(id, job.output), id));
+            _referenced(job.outcome ?? CommandRunning(id, job.output), id),
+            maxOutputChars: limit);
       default:
         return ToolResult.error(
             'action must be status, wait, cancel or output');
@@ -486,8 +510,10 @@ final class ProcessJobs implements ProcessRunner {
             )
           : outcome;
 
-  ToolResult _readOutput(String id, _Job? job, Map<String, dynamic> input) {
-    final completed = _outputHistory[id]?.$2 ?? job?.outcome;
+  ToolResult _readOutput(
+      String id, _Job? job, Map<String, dynamic> input, int limit) {
+    final completed =
+        _outputHistory[id]?.$2 ?? job?.outcome ?? loadRetainedOutput?.call(id);
     final stream = input['stream'] ?? 'stdout';
     if (stream != 'stdout' && stream != 'stderr') {
       return ToolResult.error('stream must be stdout or stderr');
@@ -506,9 +532,27 @@ final class ProcessJobs implements ProcessRunner {
     if (offset is! int || offset < 0 || offset > output.length) {
       return ToolResult.error('offset must be between 0 and ${output.length}');
     }
-    final end = (offset + outputLimitFrom(input)).clamp(offset, output.length);
+    final prefix = running
+        ? 'Live combined stdout/stderr tail; offsets may shift before exit.\n'
+        : '';
+    // The cursor continues to count UTF-16 code units. Reserve space for the
+    // cursor itself and never cut a multibyte character out of the page.
+    var end = offset;
+    var bytes = utf8.encode(prefix).length;
+    for (final rune in output.substring(offset).runes) {
+      final length = rune <= 0x7f
+          ? 1
+          : rune <= 0x7ff
+              ? 2
+              : rune <= 0xffff
+                  ? 3
+                  : 4;
+      if (bytes + length > limit - 32) break;
+      bytes += length;
+      end += rune > 0xffff ? 2 : 1;
+    }
     final next = end < output.length ? '\n… (next offset: $end)' : '';
-    return ToolResult('${running ? 'Live combined stdout/stderr tail; offsets may shift before exit.\n' : ''}${output.substring(offset, end)}$next');
+    return ToolResult('$prefix${output.substring(offset, end)}$next');
   }
 
   Future<void> close() async {
@@ -534,7 +578,7 @@ final class ProcessJobTool implements Tool {
           name: 'process',
           description:
               'Inspect, wait for, or cancel a background process job from bash/exec. '
-              'Use action output with stream and offset to page retained output from a truncated result. Retention is session-local and bounded. '
+              'Use action output with stream and offset to page retained output from a truncated result. Oversized completed output can also be retained in the session log. '
               'Waiting yields immediately when new user input arrives. Jobs belong to this session; after a restart the tool reports what became of a job that was running (started before the last stop, whether its pid still lives) but cannot re-attach to it.',
           inputSchema: {
             'type': 'object',

@@ -25,6 +25,7 @@ import 'package:tina_tools/tina_tools.dart';
 import 'package:tina_settings/tina_settings.dart';
 import 'package:tina_approvals/tina_approvals.dart';
 import 'toolchain_hints.dart';
+import 'tool_output_budget.dart';
 
 abstract interface class ToolSessionSource implements ModePolicySource {
   PermissionMode get mode;
@@ -175,15 +176,24 @@ final class ToolsPlugin extends AgentPlugin
         isProtected: (target) => osPlan.isProtected(target) ||
             (home != null && sandboxPathUnder(target, home!.stateRoot)));
     final reader = ReadTool(fs: sandbox, workspaceRoot: workspaceRoot);
+    outputBudget = ToolOutputBudget(
+        readLimit: () =>
+            settings?.read(toolResultCharsSetting).value ??
+            ToolOutputBudget.defaultLimit);
     toolList = [
       LsTool(workspaceRoot: workspaceRoot, sandbox: sandbox),
       reader,
-      ReadManyTool(reader, canReadConcurrently: (raw) {
-        final target =
-            canonicalSandboxPath(resolveToolPath(raw, workspaceRoot));
-        return sandboxPathUnder(target, canonicalSandboxPath(workspaceRoot)) &&
-            !osPlan.isProtected(target);
-      }),
+      outputBudget,
+      ReadManyTool(reader,
+          concurrentExecute: (input) =>
+              sandbox.workspaceReadOnly(() => reader.execute(input)),
+          canReadConcurrently: (raw) {
+            final target =
+                canonicalSandboxPath(resolveToolPath(raw, workspaceRoot));
+            return sandboxPathUnder(
+                    target, canonicalSandboxPath(workspaceRoot)) &&
+                !osPlan.isProtected(target);
+          }),
       SearchTool(
           sandbox: sandbox,
           runner: processRunner,
@@ -376,6 +386,10 @@ final class ToolsPlugin extends AgentPlugin
   /// advertises ([toolSchemas]); their executors are registered by
   /// [mountOn].
   late final List<Tool> toolList;
+  late final ToolOutputBudget outputBudget;
+  final _batchReads = SpeculativeCache(maxEntries: 32);
+  final _batchIdentities = <String, (String, FileStat)>{};
+  SpeculativeStats get batchReadStats => _batchReads.stats;
 
   /// Read-only results, filled by [SpeculativePrefetch] during the
   /// prediction window and served by the wrapped executors in [mountOn].
@@ -487,6 +501,33 @@ final class ToolsPlugin extends AgentPlugin
         stateKey: jobRecordsKey,
         schemaVersion: 1,
         value: jobRecordsValue(records)));
+    processJobs.onRetainOutput = (jobId, result) => writeState(
+            PluginStateEntry.snapshot(
+                pluginId: id,
+                stateKey: 'process-output/$jobId',
+                schemaVersion: 1,
+                value: {
+              'exit_code': result.exitCode,
+              'stdout': result.stdout,
+              'stderr': result.stderr,
+              'cancelled': result.cancelled,
+              'timed_out': result.timedOut
+            }));
+    processJobs.loadRetainedOutput = (jobId) {
+      final value =
+          loop.derive().pluginStates[id]?['process-output/$jobId']?.value;
+      if (value == null ||
+          value['exit_code'] is! int ||
+          value['stdout'] is! String ||
+          value['stderr'] is! String) return null;
+      return CommandCompleted(
+          exitCode: value['exit_code'] as int,
+          stdout: value['stdout'] as String,
+          stderr: value['stderr'] as String,
+          cancelled: value['cancelled'] == true,
+          timedOut: value['timed_out'] == true,
+          outputReference: jobId);
+    };
     processJobs.restore(jobRecordsFrom(jobs?.value));
     _stopJobsState?.call();
     final jobsSubscription = loop.subscribe((entry, event) {
@@ -502,7 +543,87 @@ final class ToolsPlugin extends AgentPlugin
         commandApprovals.discardSessionApprovalsFrom(entry.toSeq, grants);
       });
     }
+    outputBudget.mount(loop, id);
+    loop.registerReadBatchPreparer(id, _prepareReadBatch);
     registerExecutors(loop.registerContextExecutor);
+  }
+
+  /// Prepare only a wholly independent batch of ordinary workspace file
+  /// reads. Do not cross mutations or external permission requests. The
+  /// usual guard/result hooks still run for every model-requested call, and
+  /// the cached result is reauthorized before it can enter the transcript.
+  Future<void> _prepareReadBatch(
+      List<ToolUse> calls, bool Function() cancelled) async {
+    _batchReads.clear();
+    _batchIdentities.clear();
+    if (calls.length < 2 || calls.any((call) => call.name != 'read') || _closed)
+      return;
+    final reader = toolList.firstWhere((tool) => tool.schema.name == 'read');
+    final root = canonicalSandboxPath(workingDirectory);
+    final eligible = <ToolUse>[];
+    final seen = <String>{};
+    for (final call in calls) {
+      final raw = call.input['filePath'];
+      if (raw is! String || raw.isEmpty) return;
+      try {
+        final target =
+            canonicalSandboxPath(resolveToolPath(raw, workingDirectory));
+        if (!sandboxPathUnder(target, root) || osPlan.isProtected(target))
+          return;
+      } on FileSystemException {
+        return;
+      }
+      final key = _batchReads.keyOf(call.name, call.input);
+      if (key != null && seen.add(key) && eligible.length < 32)
+        eligible.add(call);
+    }
+    for (var start = 0; start < eligible.length && !cancelled(); start += 4) {
+      await Future.wait(eligible.skip(start).take(4).map((call) async {
+        try {
+          final target = canonicalSandboxPath(resolveToolPath(
+              call.input['filePath'] as String, workingDirectory));
+          if (!sandboxPathUnder(target, root) || osPlan.isProtected(target))
+            return;
+          final before = await File(target).stat();
+          // Do not multiply the memory footprint of unusually large files.
+          if (before.type != FileSystemEntityType.file ||
+              before.size > 2 * 1024 * 1024) return;
+          final result =
+              await sandbox.workspaceReadOnly(() => reader.execute(call.input));
+          final after = await File(target).stat();
+          if (!cancelled() &&
+              !_closed &&
+              !result.isError &&
+              _sameFile(before, after)) {
+            final key = _batchReads.keyOf(call.name, call.input)!;
+            _batchIdentities[key] = (target, after);
+            _batchReads.put(call.name, call.input, result, speculative: true);
+          }
+        } catch (_) {/* The normal executor owns errors and approval. */}
+      }));
+    }
+  }
+
+  bool _sameFile(FileStat a, FileStat b) =>
+      a.type == b.type &&
+      a.size == b.size &&
+      a.modified == b.modified &&
+      a.changed == b.changed &&
+      a.mode == b.mode;
+
+  bool _currentBatchRead(Map<String, Object?> input) {
+    final key = _batchReads.keyOf('read', input);
+    final identity = _batchIdentities[key];
+    if (identity == null || _batchReads.peek('read', input) == null)
+      return false;
+    try {
+      final current = canonicalSandboxPath(
+          resolveToolPath(input['filePath'] as String, workingDirectory));
+      return current == identity.$1 &&
+          _sameFile(identity.$2, File(current).statSync());
+    } on FileSystemException {
+      return false;
+    }
   }
 
   /// The tool dispatch, wired through a register callback. Split from
@@ -531,6 +652,15 @@ final class ToolsPlugin extends AgentPlugin
         final invalidates = speculativeInvalidatingTools.contains(name);
         if (invalidates) _speculative.beginMutation();
         try {
+          if (name == 'read' && _currentBatchRead(input)) {
+            final refusal = await _validateSpeculativeRead(name, input);
+            if (refusal != null) return refusal;
+            if (_currentBatchRead(input)) {
+              final result = _batchReads.get(name, input);
+              if (result != null) return result;
+            }
+            return await t.execute(input);
+          }
           if (plain != null)
             return await _speculative.wrap(name, plain,
                 validate: (input) => _validateSpeculativeRead(name, input),
@@ -539,6 +669,9 @@ final class ToolsPlugin extends AgentPlugin
           if (t is ProcessJobTool) {
             return await t.execute(input,
                 control: ProcessControl(
+                    maxOutputChars:
+                        settings?.read(toolResultCharsSetting).value ??
+                            defaultOutputChars,
                     isCancelled: context.isCancelled,
                     whenCancelled: context.whenCancelled,
                     whenInputPending: context.whenInputPending,
@@ -547,6 +680,9 @@ final class ToolsPlugin extends AgentPlugin
           if (t is ProcessToolBase) {
             final result = await t.execute(input,
                 control: ProcessControl(
+                  maxOutputChars:
+                      settings?.read(toolResultCharsSetting).value ??
+                          defaultOutputChars,
                   isCancelled: context.isCancelled,
                   whenCancelled: context.whenCancelled,
                   whenInputPending: context.whenInputPending,
@@ -571,6 +707,8 @@ final class ToolsPlugin extends AgentPlugin
   void onInput(TurnContext c) {
     _speculativePrefetch.cancel();
     _speculative.clear();
+    _batchReads.clear();
+    _batchIdentities.clear();
     modePolicy.onInput(c);
   }
 
@@ -600,6 +738,8 @@ final class ToolsPlugin extends AgentPlugin
     _activeCall = null;
     _speculativePrefetch.cancel();
     _speculative.clear();
+    _batchReads.clear();
+    _batchIdentities.clear();
     modePolicy.onTurnEnd(c);
   }
 
@@ -612,6 +752,8 @@ final class ToolsPlugin extends AgentPlugin
     _stopPrefixState?.call();
     _stopJobsState?.call();
     _speculative.clear();
+    _batchReads.clear();
+    _batchIdentities.clear();
     unawaited(processJobs.close().whenComplete(() => home?.close()));
     modePolicy.closeSession();
   }

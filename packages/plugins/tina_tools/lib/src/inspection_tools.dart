@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:isolate';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
@@ -67,6 +69,7 @@ final class SearchTool extends ProcessToolBase {
   @override
   Future<ToolResult> execute(Map<String, dynamic> input,
       {ProcessControl? control}) async {
+    _RegexWorker? worker;
     try {
       final query = requiredString(input, 'query');
       final requestedRoot =
@@ -83,7 +86,8 @@ final class SearchTool extends ProcessToolBase {
             'Search query or result/context limit is out of range');
       }
       final caseSensitive = optionalBool(input, 'case_sensitive') ?? true;
-      final regex = input['regex'] == true
+      final requestedRegex = input['regex'] == true;
+      final regex = requestedRegex
           ? RegExp(query, caseSensitive: caseSensitive)
           : !caseSensitive
               ? RegExp(RegExp.escape(query), caseSensitive: false)
@@ -97,6 +101,8 @@ final class SearchTool extends ProcessToolBase {
         return ToolResult.error('Search path does not exist: $root');
       }
       final files = isFile ? [p.basename(root)] : await _files(root, control);
+      if (requestedRegex)
+        worker = await _RegexWorker.start(query, caseSensitive);
       final output = StringBuffer();
       var matches = 0;
       var skipped = 0;
@@ -141,12 +147,10 @@ final class SearchTool extends ProcessToolBase {
         if (binaryKind(bytes) != null || bytes.take(512).contains(0)) continue;
         final lines = const LineSplitter()
             .convert(utf8.decode(bytes, allowMalformed: true));
-        for (var index = 0; index < lines.length; index++) {
-          final line = lines[index];
-          final position = regex != null
-              ? regex.firstMatch(line)?.start ?? -1
-              : line.indexOf(query);
-          if (position < 0) continue;
+        final found = worker != null
+            ? await worker.find(lines, limit - matches, control?.whenCancelled)
+            : _localMatches(lines, query, regex, limit - matches);
+        for (final (index, position) in found) {
           for (var row = (index - context).clamp(0, lines.length);
               row <= (index + context).clamp(0, lines.length - 1);
               row++) {
@@ -176,6 +180,11 @@ final class SearchTool extends ProcessToolBase {
       return ToolResult.error(error.message);
     } on FileSystemException catch (error) {
       return ToolResult.error(error.message);
+    } on TimeoutException {
+      return ToolResult.error(
+          'Regular expression timed out; use a narrower or simpler pattern.');
+    } finally {
+      await worker?.close();
     }
   }
 
@@ -204,9 +213,11 @@ final class SearchTool extends ProcessToolBase {
               readOnlyRequested: true,
               isCancelled: control?.isCancelled,
               whenCancelled: control?.whenCancelled));
-      if (result is CommandCompleted &&
-          result.exitCode == 0 &&
-          !result.stdout.startsWith('[earlier output truncated]')) {
+      if (result is CommandCompleted && result.exitCode == 0) {
+        if (result.stdout.startsWith('[earlier output truncated]')) {
+          throw const FormatException(
+              'Git file enumeration was too large; narrow the search path.');
+        }
         return result.stdout
             .split('\u0000')
             .where((file) =>
@@ -219,6 +230,76 @@ final class SearchTool extends ProcessToolBase {
       }
     }
     return walkFiles(root)..sort();
+  }
+}
+
+List<(int, int)> _localMatches(
+    List<String> lines, String query, RegExp? regex, int limit) {
+  final matches = <(int, int)>[];
+  for (var index = 0; index < lines.length && matches.length < limit; index++) {
+    final position = regex != null
+        ? regex.firstMatch(lines[index])?.start ?? -1
+        : lines[index].indexOf(query);
+    if (position >= 0) matches.add((index, position));
+  }
+  return matches;
+}
+
+/// Dart's regular expressions can take exponential time. Execute arbitrary
+/// patterns off the agent's isolate and terminate a stalled matcher. The
+/// worker receives only text already read through the file sandbox.
+final class _RegexWorker {
+  _RegexWorker(this.isolate, this.port, this.replies, this.requests);
+  final Isolate isolate;
+  final ReceivePort port;
+  final StreamIterator<dynamic> replies;
+  final SendPort requests;
+
+  static Future<_RegexWorker> start(String pattern, bool caseSensitive) async {
+    final port = ReceivePort();
+    final replies = StreamIterator(port);
+    Isolate? isolate;
+    try {
+      isolate =
+          await Isolate.spawn(_run, (port.sendPort, pattern, caseSensitive));
+      final ready =
+          await replies.moveNext().timeout(const Duration(seconds: 2));
+      if (!ready || replies.current is! SendPort)
+        throw const FormatException('Regular expression worker unavailable');
+      return _RegexWorker(isolate, port, replies, replies.current as SendPort);
+    } catch (_) {
+      isolate?.kill(priority: Isolate.immediate);
+      port.close();
+      unawaited(replies.cancel());
+      rethrow;
+    }
+  }
+
+  static void _run((SendPort, String, bool) init) {
+    final regex = RegExp(init.$2, caseSensitive: init.$3);
+    final requests = ReceivePort();
+    init.$1.send(requests.sendPort);
+    requests.listen((message) {
+      final (List<String> lines, int limit) = message as (List<String>, int);
+      init.$1.send(_localMatches(lines, '', regex, limit));
+    });
+  }
+
+  Future<List<(int, int)>> find(
+      List<String> lines, int limit, Future<void>? cancelled) async {
+    requests.send((lines, limit));
+    final ready = await Future.any<bool>([
+      replies.moveNext(),
+      if (cancelled != null) cancelled.then((_) => false)
+    ]).timeout(const Duration(seconds: 2));
+    if (!ready) throw const FormatException('Search cancelled');
+    return (replies.current as List).cast<(int, int)>();
+  }
+
+  Future<void> close() async {
+    isolate.kill(priority: Isolate.immediate);
+    port.close();
+    await replies.cancel();
   }
 }
 

@@ -70,16 +70,27 @@ class ReadTool implements Tool {
     if (rawPath is! String || rawPath.isEmpty) {
       return ToolResult.error('filePath is required');
     }
+    final offset = input['offset'] ?? 1;
+    final limit = input['limit'] ?? defaultLimit;
+    final maxChars = input['max_chars'] ?? byteCap;
+    if (offset is! int || offset < 1 || limit is! int || limit < 1) {
+      return ToolResult.error('offset and limit must be positive integers');
+    }
+    if (maxChars is! int || maxChars < 1000 || maxChars > byteCap) {
+      return ToolResult.error('max_chars must be between 1000 and $byteCap');
+    }
     // The boundary precedes any existence probe: resolve and route the
     // operation through the wrapper BEFORE probing. run() makes the decision
     // (structural checks + table/approver) once at entry; the seam read
     // below re-guards internally and recognizes that decision instead of
     // asking again.
     final path = _routes.resolve(rawPath);
-    return _routes.run(FileOp.read, path, () => _read(path, input));
+    return _routes.run(
+        FileOp.read, path, () => _read(path, offset, limit, maxChars));
   }
 
-  Future<ToolResult> _read(String path, Map<String, dynamic> input) async {
+  Future<ToolResult> _read(
+      String path, int offset, int limit, int maxChars) async {
     if (!await fs.fileExists(path)) {
       return ToolResult.error('File not found: $path');
     }
@@ -98,11 +109,6 @@ class ReadTool implements Tool {
     final text = utf8.decode(bytes, allowMalformed: true);
     final lines = const LineSplitter().convert(text);
 
-    final offset = input['offset'] ?? 1;
-    final limit = input['limit'] ?? defaultLimit;
-    if (offset is! int || offset < 1 || limit is! int || limit < 1) {
-      return ToolResult.error('offset and limit must be positive integers');
-    }
     final startIdx = offset - 1;
     final endIdx = (startIdx + limit).clamp(0, lines.length);
     if (startIdx >= lines.length) {
@@ -110,8 +116,6 @@ class ReadTool implements Tool {
           '${lines.length} lines)');
     }
 
-    final maxChars =
-        (input['max_chars'] as int? ?? byteCap).clamp(1000, byteCap);
     final width = endIdx.toString().length;
     final out = StringBuffer();
     var bytesWritten = 0;

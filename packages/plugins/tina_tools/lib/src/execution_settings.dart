@@ -100,7 +100,22 @@ final pipelineExitCodesSetting = SettingDefinition<bool>(
   applyAt: ApplyAt.nextRequest,
 );
 
+/// Text budget for all tool results at the transcript boundary. A tool with
+/// an explicit per-call output limit may request a different bounded page.
+final toolResultCharsSetting = SettingDefinition<int>(
+  id: 'tina/tools/max_tool_result_chars',
+  label: 'Default tool result size',
+  description:
+      'Maximum UTF-8 bytes returned to the model per tool result. Larger text is retained separately and can be paged with read_tool_output.',
+  defaultValue: 24000,
+  kind: SettingKind.integer,
+  minimum: 1000,
+  maximum: 64000,
+  applyAt: ApplyAt.nextRequest,
+);
+
 final executionSettings = [
+  toolResultCharsSetting,
   commandWorkingDirectorySetting,
   commandPathSetting,
   commandEnvironmentSetting,

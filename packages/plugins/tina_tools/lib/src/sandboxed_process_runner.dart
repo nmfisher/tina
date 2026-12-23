@@ -15,6 +15,7 @@ import 'glob.dart' show fileGlobMatch;
 import 'permissions.dart';
 import 'tools_plugin_surface.dart';
 import 'process_runner.dart';
+import 'tool_input.dart';
 import 'read_only_commands.dart';
 import 'read_directories.dart';
 import 'os_sandbox_runner.dart';
@@ -274,6 +275,13 @@ final class SandboxedProcessRunner
     if (cancelled || control?.isCancelled?.call() == true) {
       return const CommandRefused('cancelled: command was not started');
     }
+    if (control?.invocationEnvironment.isNotEmpty == true) {
+      try {
+        processEnvironment({'env': control!.invocationEnvironment});
+      } on ToolValidationException catch (error) {
+        return CommandRefused(error.message);
+      }
+    }
     final outsideSandbox = control?.outsideSandboxRequested ?? false;
     final confined = inner is ConfinedProcessRunner &&
         (inner as ConfinedProcessRunner).confinesFilesystem;
@@ -378,7 +386,10 @@ final class SandboxedProcessRunner
     if (writesRequested &&
         !workspaceAllowed() &&
         requestWorkspaceWrite != null) {
-      if (!await requestWorkspaceWrite!()) {
+      final approvalWatch = Stopwatch()..start();
+      final granted = await requestWorkspaceWrite!();
+      control?.reportTiming('workspace_approval', approvalWatch.elapsed);
+      if (!granted) {
         return const CommandRefused('Workspace writes were not approved.');
       }
     }
@@ -487,6 +498,7 @@ final class SandboxedProcessRunner
       final approve = commandApprover;
       if (approve == null)
         return const CommandRefused('No command approver is configured.');
+      final approvalWatch = Stopwatch()..start();
       final answer = approve(
           request,
           CommandApproval(
@@ -508,6 +520,7 @@ final class SandboxedProcessRunner
               answer,
               control!.whenCancelled!.then((_) => Approval.no),
             ]));
+      control?.reportTiming('approval', approvalWatch.elapsed);
       if (result == Approval.no ||
           cancelled ||
           control?.isCancelled?.call() == true) {

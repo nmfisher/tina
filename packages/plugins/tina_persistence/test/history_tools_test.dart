@@ -101,6 +101,9 @@ void main() {
     expect(requests, isEmpty);
     final empty = await call('search_sessions', {'query': 'external secret'});
     expect(empty['results'], isEmpty);
+    final repeated = await call('search_sessions', {'query': 'external secret'});
+    expect(repeated['results'], isEmpty);
+    expect(repeated['pagination_hint'], contains('no matches again'));
     expect(requests, isEmpty);
     expect(File(local.store).existsSync(), true);
   });
@@ -366,6 +369,9 @@ void main() {
     expect(
         (recent['messages'] as List).map((m) => m['text']), ['third', 'last']);
     expect(recent['next_before_seq'], 4);
+    final repeat = await call('read_session', {'session_id': 's', 'limit': 2});
+    expect(repeat['messages'], recent['messages']);
+    expect(repeat['pagination_hint'], contains('next_before_seq'));
     final older = await call('read_session', {
       'session_id': 's',
       'limit': 2,

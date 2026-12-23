@@ -497,7 +497,8 @@ Message _freezeMessage(Message message) => Message(
               elapsedMs: block.elapsedMs,
               guardMs: block.guardMs,
               executionMs: block.executionMs,
-              resultHookMs: block.resultHookMs),
+              resultHookMs: block.resultHookMs,
+              timingsMs: Map.unmodifiable(block.timingsMs)),
           _ => block,
         })));
 ToolActivity _freezeActivity(ToolActivity event, ToolUse copy) {
@@ -513,6 +514,7 @@ ToolActivity _freezeActivity(ToolActivity event, ToolUse copy) {
             elapsed: result.elapsed,
             timedOut: result.timedOut,
             emptyOutput: result.emptyOutput,
+            timingsMs: Map.unmodifiable(result.timingsMs),
             images: List.unmodifiable(result.images))),
   };
 }

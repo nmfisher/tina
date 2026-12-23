@@ -270,6 +270,14 @@ final class AgentLoop {
   /// Remove a plugin. Dispatch re-checks liveness.
   void removePlugin(String id) {
     _byId.remove(id);
+    if (_resultLimiterOwner == id) {
+      _resultLimiter = null;
+      _resultLimiterOwner = null;
+    }
+    if (_batchPreparerOwner == id) {
+      _batchPreparer = null;
+      _batchPreparerOwner = null;
+    }
     for (final name in _executorOwners.keys
         .where((name) => _executorOwners[name] == id)
         .toList()) {
@@ -315,6 +323,36 @@ final class AgentLoop {
     }
     _executors[tool] = exec;
     if (owner != null) _executorOwners[tool] = owner;
+  }
+
+  // The tool owner can provide a bounded transcript projection and a
+  // read-only batch preparation callback. Actual guard/result hooks retain
+  // their established per-call ordering, including denial and cancellation.
+  ToolResult Function(ToolUse, ToolResult)? _resultLimiter;
+  String? _resultLimiterOwner;
+  Future<void> Function(List<ToolUse>, bool Function())? _batchPreparer;
+  String? _batchPreparerOwner;
+
+  void registerToolResultLimiter(
+      String owner, ToolResult Function(ToolUse, ToolResult) limiter) {
+    if (!_byId.containsKey(owner) ||
+        (_mounting != null && _mounting != owner) ||
+        (_resultLimiterOwner != null && _resultLimiterOwner != owner)) {
+      throw StateError('Invalid tool result limiter owner');
+    }
+    _resultLimiterOwner = owner;
+    _resultLimiter = limiter;
+  }
+
+  void registerReadBatchPreparer(String owner,
+      Future<void> Function(List<ToolUse>, bool Function()) prepare) {
+    if (!_byId.containsKey(owner) ||
+        (_mounting != null && _mounting != owner) ||
+        (_batchPreparerOwner != null && _batchPreparerOwner != owner)) {
+      throw StateError('Invalid read batch preparer owner');
+    }
+    _batchPreparerOwner = owner;
+    _batchPreparer = prepare;
   }
 
   final Map<String, ContextToolExecutor> _executors = {};
@@ -665,11 +703,13 @@ final class AgentLoop {
     bool observational = false,
     void Function(AgentPlugin p, TurnContext c)? keep,
     bool Function(TurnContext c)? stopWhen,
+    Map<String, int>? timings,
   }) async {
     for (final p in _inOrder()) {
       if (!observational && _cancel.cancelled) break;
       final copy = ctx.copy();
       Object? thrown;
+      final hookWatch = timings == null ? null : (Stopwatch()..start());
       final hookFuture = Future<void>.sync(
           () => withProviderPurpose('${p.id}/$phaseName', () => body(p, copy)));
       // Observe late errors: if cancellation wins the race below, the
@@ -685,6 +725,10 @@ final class AgentLoop {
         }
       } catch (e) {
         thrown = e;
+      } finally {
+        if (hookWatch != null && hookWatch.elapsedMilliseconds > 0) {
+          timings!['guard/${p.id}'] = hookWatch.elapsedMilliseconds;
+        }
       }
       if (thrown != null) {
         final failure = HookFailure(
@@ -701,7 +745,10 @@ final class AgentLoop {
       if (!observational && copy.stopRequest != null) {
         final stop = copy.stopRequest!;
         _stopRequest ??= StopRequest(
-            pluginId: p.id, code: stop.code, detail: stop.detail, failure: stop.failure);
+            pluginId: p.id,
+            code: stop.code,
+            detail: stop.detail,
+            failure: stop.failure);
       }
       if (!observational && _cancel.cancelled) {
         // The hook was abandoned mid-await, not completed: its writes are
@@ -936,7 +983,8 @@ final class AgentLoop {
         'onInput',
         (p, c) => p.onInput(c),
         keep: (p, c) {
-          if (c.input.text != beforeInput.text || c.input.id != beforeInput.id) {
+          if (c.input.text != beforeInput.text ||
+              c.input.id != beforeInput.id) {
             changedBy = p.id;
             _append(InputRewrittenEntry(
                 turnId: turnId,
@@ -1206,9 +1254,23 @@ final class AgentLoop {
         // why) travels in the result's content: the model reads exactly
         // this string.
         var dispatchStopped = false;
+        if (_inputs.isEmpty && !_cancel.cancelled) {
+          final prepare = _batchPreparer;
+          if (prepare != null) {
+            try {
+              await prepare(List.unmodifiable(toolCalls),
+                  () => _cancel.cancelled || _inputs.isNotEmpty);
+            } catch (_) {
+              // Preparation is an optimization. Each ordinary executor and
+              // its guards still run if the preparation cannot serve it.
+            }
+          }
+        }
         for (final call in toolCalls) {
           ToolResult result;
           int? guardMs, executionMs, resultHookMs;
+          final guardTimings = <String, int>{};
+          var limited = false;
           if (_inputs.isNotEmpty) {
             result = ToolResult('not executed: new user input received',
                 isError: true);
@@ -1255,6 +1317,7 @@ final class AgentLoop {
                     }
                   },
                   stopWhen: (c) => c.decision.kind != DecisionKind.allow,
+                  timings: guardTimings,
                 );
               } on _PhaseFailed {
                 // Fail closed: the guarded call never executes, the batch
@@ -1345,14 +1408,22 @@ final class AgentLoop {
                     executionMs ??= executionWatch.elapsedMilliseconds;
                     active = false;
                   }
-                  _toolActivity.add(ToolFinished(call, result));
                   // Only an executed call has an outcome worth remembering:
                   // the breaker counts identical failing executions.
                   breaker.recordExecution(call.name, call.input, result);
+                  final limiter = _resultLimiter;
+                  if (limiter != null) {
+                    result = limiter(call, result);
+                    limited = true;
+                  }
+                  _toolActivity.add(ToolFinished(call, result));
                 }
               }
             }
           }
+
+          final limiter = _resultLimiter;
+          if (!limited && limiter != null) result = limiter(call, result);
 
           // Step 5: append the result. Pairing holds even for a cancelled,
           // denied or skipped call: the core writes a result that says so.
@@ -1366,7 +1437,8 @@ final class AgentLoop {
                 elapsedMs: result.elapsed?.inMilliseconds,
                 guardMs: guardMs,
                 executionMs: executionMs,
-                resultHookMs: resultHookMs),
+                resultHookMs: resultHookMs,
+                timingsMs: {...guardTimings, ...result.timingsMs}),
           ]);
           _append(MessageAppendedEntry(
               turnId: turnId, message: message, at: _now()));

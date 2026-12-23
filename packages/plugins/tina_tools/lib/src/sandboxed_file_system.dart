@@ -73,6 +73,13 @@ class SandboxedFileSystem implements FileSystem, ToolBoundary, ToolSandboxView {
   // This permits atomic replacement without approving unrelated siblings.
   final Map<String, String> _temporaryTargets = {};
 
+  static final Object _workspaceReadOnly = Object();
+
+  /// Speculative batches may read only ordinary workspace files. A path
+  /// that changes or resolves outside the workspace fails before any ask.
+  Future<T> workspaceReadOnly<T>(Future<T> Function() body) =>
+      runZoned(body, zoneValues: {_workspaceReadOnly: this});
+
   /// Each operation gets a separate zone carrying its exact approved target.
   /// Nested operations can use active enclosing approvals without sharing
   /// their own approvals with sibling operations. Explicit expiry also covers
@@ -238,6 +245,11 @@ class SandboxedFileSystem implements FileSystem, ToolBoundary, ToolSandboxView {
     await assertOutsideTina(target);
     final approvedTarget = _temporaryTargets[target] ?? target;
     await assertOutsideTina(approvedTarget);
+    if (identical(Zone.current[_workspaceReadOnly], this)) {
+      if (op != FileOp.read)
+        throw SandboxViolation('Batch reads cannot write files');
+      await assertWithinProject(approvedTarget);
+    }
     final authorized = Zone.current[_authorizedOps] as _AuthorizationScope?;
     if (authorized?.allows(this, op, approvedTarget) == true) {
       return approvedTarget;

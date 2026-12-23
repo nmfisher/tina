@@ -25,6 +25,7 @@ final class SessionHistoryTools {
   final HistoryCatalog? catalog;
   String? currentSessionId;
   final _remembered = <String>{};
+  final _recentPages = <(String, String, int)>{};
   bool _closed = false;
 
   void registerStore() {
@@ -38,6 +39,7 @@ final class SessionHistoryTools {
   void close() {
     _closed = true;
     _remembered.clear();
+    _recentPages.clear();
   }
 
   List<ToolSchema> get tools => [
@@ -171,8 +173,19 @@ final class SessionHistoryTools {
             locations, query, limit, offset, excluded, currentStore);
         if (cancelled())
           return ToolResult.error('Session history request cancelled');
-        return ToolResult(
-            jsonEncode({'scope': scope, ..._annotateScratch(result)}));
+        final repeated = _repeatedPage((
+          'search/$scope',
+          jsonEncode([query.toLowerCase(), offset, limit]),
+          jsonEncode(result).hashCode,
+        ));
+        return ToolResult(jsonEncode({
+          'scope': scope,
+          if (repeated)
+            'pagination_hint': (result['results'] as List).isEmpty
+                ? 'This search returned no matches again. Change the query or finish searching.'
+                : 'This search page was returned earlier. Use next_offset as offset to continue, or stop if the cursor is null.',
+          ..._annotateScratch(result),
+        }));
       }
       if (name != 'read_session')
         throw const FormatException('Unknown history tool');
@@ -228,11 +241,17 @@ final class SessionHistoryTools {
           location, session, before, limit, messageSeq, textOffset);
       if (cancelled())
         return ToolResult.error('Session history request cancelled');
+      final pageKey = (location.id, session, jsonEncode(result).hashCode);
+      final repeated = _repeatedPage(pageKey);
       return ToolResult(jsonEncode({
         'session_id': session,
         'workspace': location.workspace,
         'store_id': location.id,
         'historical_text': true,
+        if (repeated)
+          'pagination_hint': messageSeq == null
+              ? 'This page was returned earlier. Use next_before_seq as before_seq to read older messages, or stop if the cursor is null.'
+              : 'This message page was returned earlier. Use next_text_offset as text_offset to continue, or stop if the cursor is null.',
         ..._annotateScratch(result),
       }));
     } on FormatException catch (e) {
@@ -240,6 +259,12 @@ final class SessionHistoryTools {
     } on Object {
       return ToolResult.error('$name: saved history is unavailable');
     }
+  }
+
+  bool _repeatedPage((String, String, int) key) {
+    final repeated = !_recentPages.add(key);
+    if (_recentPages.length > 32) _recentPages.remove(_recentPages.first);
+    return repeated;
   }
 
   Future<List<HistoryLocation>> _locations() async {

@@ -106,6 +106,7 @@ class ToolResult {
   /// True when the output channels carried zero characters (spilled output
   /// still counts — this reports the channels, not the visible tail).
   final bool? emptyOutput;
+  final Map<String, int> timingsMs;
   const ToolResult(
     this.content, {
     this.isError = false,
@@ -114,6 +115,7 @@ class ToolResult {
     this.elapsed,
     this.timedOut,
     this.emptyOutput,
+    this.timingsMs = const {},
   });
 
   factory ToolResult.error(String message) =>

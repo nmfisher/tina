@@ -1,8 +1,11 @@
+import 'dart:convert';
+
 import 'package:tina_core/tina_core.dart';
 
 import 'process_runner.dart';
 import 'tool.dart';
 import 'tool_input.dart';
+import 'tool_output_budget.dart' show boundedUtf8Preview;
 
 /// Shared plumbing for the two process tools: validate input, run one
 /// request through the runner, and translate the outcome into a tool result.
@@ -44,7 +47,8 @@ abstract class ProcessToolBase implements Tool {
     List<String> writeDirectories;
     try {
       invocationEnvironment = processEnvironment(input);
-      outputLimit = outputLimitFrom(input);
+      outputLimit = outputLimitFrom(input,
+          fallback: control?.maxOutputChars ?? defaultOutputChars);
       final access = input['access'];
       if (access != null &&
           !{'read-only', 'workspace-write'}.contains(access)) {
@@ -87,8 +91,15 @@ abstract class ProcessToolBase implements Tool {
       return ToolResult.error(e.message);
     }
     // Declare requirements; the runner reviews the whole invocation once.
+    final timings = <String, int>{};
+    final observer = control?.onTiming;
     control = (control ?? const ProcessControl()).copyWith(
       invocationEnvironment: invocationEnvironment,
+      maxOutputChars: outputLimit,
+      onTiming: (phase, elapsed) {
+        timings[phase] = (timings[phase] ?? 0) + elapsed.inMilliseconds;
+        observer?.call(phase, elapsed);
+      },
       readOnlyRequested: readOnly,
       networkRequested: network,
       networkReason: reason,
@@ -105,7 +116,9 @@ abstract class ProcessToolBase implements Tool {
     final outcome = await runner.run(request, control: control);
     watch.stop();
     return processOutcomeResult(outcome,
-        elapsed: watch.elapsed, maxOutputChars: outputLimit);
+        elapsed: watch.elapsed,
+        maxOutputChars: outputLimit,
+        timingsMs: Map.unmodifiable(timings));
   }
 
   /// Shared input validation: an optional timeout in seconds.
@@ -117,8 +130,9 @@ abstract class ProcessToolBase implements Tool {
 
 const defaultOutputChars = 24000;
 
-int outputLimitFrom(Map<String, dynamic> input) {
-  final value = input['max_output_chars'] ?? defaultOutputChars;
+int outputLimitFrom(Map<String, dynamic> input,
+    {int fallback = defaultOutputChars}) {
+  final value = input['max_output_chars'] ?? fallback;
   if (value is! int || value < 1000 || value > 64000) {
     throw const ToolValidationException(
         'max_output_chars must be between 1000 and 64000');
@@ -127,23 +141,30 @@ int outputLimitFrom(Map<String, dynamic> input) {
 }
 
 String boundedOutput(String output, int limit, {String? reference}) {
-  if (output.length <= limit) return output;
+  final bytes = utf8.encode(output);
+  if (bytes.length <= limit) return output;
   final notice =
       '\n… (output truncated from ${output.length} characters${reference == null ? '' : '; use process(action: "output", job_id: "$reference") to inspect retained output'}) …\n';
-  final remaining = (limit - notice.length).clamp(0, limit);
-  final head = remaining ~/ 2;
-  return '${output.substring(0, head)}$notice${output.substring(output.length - (remaining - head))}';
+  return boundedUtf8Preview(bytes, limit, notice);
 }
 
 ToolResult processOutcomeResult(RunOutcome outcome,
-    {Duration? elapsed, int maxOutputChars = defaultOutputChars}) {
+    {Duration? elapsed,
+    int maxOutputChars = defaultOutputChars,
+    Map<String, int> timingsMs = const {}}) {
   return switch (outcome) {
     CommandRunning(:final id, :final output) => ToolResult(
-        'Process is still running. Job ID: $id. Use process with job_id and '
-        'action status/wait/cancel; do not restart this command.\n${boundedOutput(output, maxOutputChars, reference: id)}',
-        elapsed: elapsed),
-    CommandRefused(:final reason) => ToolResult.error(reason),
-    CommandBlocked(:final reason) => ToolResult.error(reason),
+        boundedOutput(
+            'Process is still running. Job ID: $id. Use process with job_id and '
+            'action status/wait/cancel; do not restart this command.\n$output',
+            maxOutputChars,
+            reference: id),
+        elapsed: elapsed,
+        timingsMs: timingsMs),
+    CommandRefused(:final reason) =>
+      ToolResult(reason, isError: true, elapsed: elapsed, timingsMs: timingsMs),
+    CommandBlocked(:final reason) =>
+      ToolResult(reason, isError: true, elapsed: elapsed, timingsMs: timingsMs),
     CommandCompleted(
       :final exitCode,
       :final stdout,
@@ -158,7 +179,8 @@ ToolResult processOutcomeResult(RunOutcome outcome,
           isError: exitCode != 0 || cancelled || timedOut,
           elapsed: elapsed,
           timedOut: timedOut,
-          emptyOutput: stdout.isEmpty && stderr.isEmpty),
+          emptyOutput: stdout.isEmpty && stderr.isEmpty,
+          timingsMs: timingsMs),
   };
 }
 
