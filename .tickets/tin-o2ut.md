@@ -99,7 +99,7 @@ Decisions surfaced:
 | `apps/tina_cli` | 591 passed; `restart_terminal_test` "default backend, ANSI fallback…" fails identically on an untouched checkout in this container — environmental |
 | `packages/plugins/tina_providers` | 68 / 68 |
 | `packages/tina_tui` | 69 / 69 |
-| analyze | clean in every touched package and the consumers (`tina_wasm`, `classification`, `tina_compaction`, `tina_context`) |
+| analyze | clean in every touched package and the consumers (`tina_wasm`, `classification`, `tina_compaction`, `tina_dynamic_context`) |
 
 Pins updated to the new contract: the precedence table (null when nothing is
 derivable, the 256 000 cap, an explicit setting is not capped); the default

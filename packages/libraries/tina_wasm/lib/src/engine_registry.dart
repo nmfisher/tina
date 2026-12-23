@@ -7,7 +7,7 @@ library;
 
 import 'package:tina_approvals/tina_approvals.dart' as tina_approvals;
 import 'package:tina_activity/tina_activity.dart' show ActivityPlugin;
-import 'package:tina_context/tina_context.dart'
+import 'package:tina_dynamic_context/tina_dynamic_context.dart'
     show
         ContextPlugin,
         contextBudgetSetting,
@@ -58,7 +58,7 @@ const approvalRequester = tina_approvals.approvalRequester;
 // plugin consumes it (PortableToolsPlugin implements the interface).
 final toolSession = tt.toolProvider;
 
-// `tina/context`, as the native catalog serves it.
+// `tina/dynamic-context`, as the native catalog serves it.
 const _workingContext = PluginCapability<ContextPlugin>('tina/working-context');
 
 /// The wasm registry: every first-party plugin whose dependency tree
@@ -227,7 +227,7 @@ PluginRegistry<SessionPluginContext> wasmEngineRegistry({
         description: 'Maintains a queue of follow-up tasks distinct from the plan, and auto-advances when the current task completes.',
       ),
       PluginDefinition.dependingOn<SessionPluginContext, tt.ToolSessionSource>(
-        'tina/context',
+        'tina/dynamic-context',
         dependency: toolSession,
         provides: [_workingContext],
         settings: [contextBudgetSetting, contextResponseReserveSetting],
@@ -243,10 +243,10 @@ PluginRegistry<SessionPluginContext> wasmEngineRegistry({
         live: false,
       ),
       PluginDefinition.dependingOn<SessionPluginContext, ContextPlugin>(
-        'tina/context-tui',
+        'tina/dynamic-context-tui',
         dependency: _workingContext,
         create: (c, _) => PresentationPlugin<void>(
-          id: 'tina/context-tui',
+          id: 'tina/dynamic-context-tui',
           source: null,
           commands: [
             Command(
@@ -259,7 +259,7 @@ PluginRegistry<SessionPluginContext> wasmEngineRegistry({
             ),
           ],
         ),
-        description: 'Adds /context to inspect accepted working messages, estimated tokens, pending file edits and the latest accepted changes. Requires tina/context.',
+        description: 'Adds /context to inspect accepted working messages, estimated tokens, pending file edits and the latest accepted changes. Requires tina/dynamic-context.',
         live: true,
       ),
       // Compaction, as the native catalog mounts it (#131): the definition

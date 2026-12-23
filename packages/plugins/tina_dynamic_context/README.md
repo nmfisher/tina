@@ -1,12 +1,12 @@
 # Agent-managed working context
 
 This package implements persisted working context for tina. The app registers
-it as the experimental `tina/context` plugin, disabled by default. Enable it
+it as the experimental `tina/dynamic-context` plugin, disabled by default. Enable it
 in Settings → Plugins or set a workspace/global plugin override, then restart:
 
 ```toml
 [plugins.overrides]
-"tina/context" = true
+"tina/dynamic-context" = true
 ```
 
 The app allocates a separate temporary `live.json` for each primary conversation
@@ -17,7 +17,7 @@ while this plugin is actually loaded, including when disablement is pending
 restart. Child agents retain their existing plugin set.
 
 The append-only session log remains the audit trail. Accepted replacements
-are `tina/context` / `working_context` plugin-state snapshots in that same log.
+are `tina/dynamic-context` / `working_context` plugin-state snapshots in that same log.
 The model receives the latest eligible replacement plus later messages.
 `AgentLoop.derive()` continues to return its existing conversation view.
 
@@ -48,7 +48,7 @@ mirror's prompt tells the agent that target; the agent decides when and how to
 edit. Configure it in Settings or in TOML:
 
 ```toml
-[plugin_config."tina/context"]
+[plugin_config."tina/dynamic-context"]
 budget_tokens = 32000
 response_reserve_tokens = 2048
 ```
@@ -154,10 +154,10 @@ database size.
 
 ## Optional visualizer
 
-Enable the separate `tina/context-tui` plugin alongside `tina/context`, then use
+Enable the separate `tina/dynamic-context-tui` plugin alongside `tina/dynamic-context`, then use
 `/context`. The read-only panel shows accepted messages, revision, a token
 estimate, pending file status and latest accepted changes. It never applies
-file edits. See the [viewer](../tina_context_tui/README.md) for controls and limits.
+file edits. See the [viewer](../tina_dynamic_context_tui/README.md) for controls and limits.
 
 Embedders can inspect `workingContext`, `latestChange`, `fileStatus` and
 `lastEditReceipt` without console dependencies. The latest comparison is

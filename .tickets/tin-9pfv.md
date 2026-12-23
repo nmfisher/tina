@@ -132,7 +132,7 @@ Layers (one commit each): 21 config+resolution+migration+tests,
     — description already says DEPRECATED; it is the last override before
     the conversation model in `_classifierModel`.
   - KEPT, live (registered and read): terminalAlerts + theme (tina_chat);
-    contextBudget + contextResponseReserve (tina_context); the
+    contextBudget + contextResponseReserve (tina_dynamic_context); the
     providerLimitSettings group and per-provider generation settings;
     the four profile settings + classifierInstruction + classifierTimeout
     (tina_providers); reasoning + defaultModel (session-controls);

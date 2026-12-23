@@ -164,7 +164,7 @@ the very definition the registry mounts.
 Two things the mount exposed, which native never meets because
 `canCompact` is false while agent-managed context is active:
 
-- **Order.** Every wasm session mounts `tina/context`, whose
+- **Order.** Every wasm session mounts `tina/dynamic-context`, whose
   `MessageProjection` owns the request's view. Compaction (900) ran after
   it (800): the projection served the splice and compaction then
   overwrote `c.messages` with the **core** derive — the uncompacted

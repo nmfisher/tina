@@ -5,8 +5,8 @@ import 'package:tina/src/console_catalog.dart';
 import 'package:tina/src/snapshot_catalog.dart';
 import 'package:tina_classification_tui/tina_classification_tui.dart';
 import 'package:tina_console/tina_console.dart';
-import 'package:tina_context/tina_context.dart';
-import 'package:tina_context_tui/tina_context_tui.dart';
+import 'package:tina_dynamic_context/tina_dynamic_context.dart';
+import 'package:tina_dynamic_context_tui/tina_dynamic_context_tui.dart';
 import 'package:tina_engine_2/tina_engine_2.dart';
 import 'package:tina_host/tina_host.dart';
 import 'package:tina_plans/tina_plans.dart';
@@ -274,13 +274,13 @@ void main() {
     'context uses committed history, preserves edits on resume and only observes mirror status',
     () async {
       final directory = Directory.systemTemp.createTempSync(
-        'tina-context-connection-',
+        'tina-dynamic-context-connection-',
       );
       addTearDown(() => directory.deleteSync(recursive: true));
       final mirror = File('${directory.path}/context.json');
       final context = ContextPlugin(mirrorFile: mirror);
       final presentation = PresentationPlugin(
-        id: 'tina/context-tui',
+        id: 'tina/dynamic-context-tui',
         source: context.observation,
       );
       final host = _host([context, presentation], history: _history());
@@ -351,7 +351,7 @@ void main() {
 
       final resumedContext = ContextPlugin();
       final resumedPresentation = PresentationPlugin(
-        id: 'tina/context-tui',
+        id: 'tina/dynamic-context-tui',
         source: resumedContext.observation,
       );
       final resumed = _host([
@@ -380,7 +380,7 @@ void main() {
     () async {
       final context = ContextPlugin();
       final presentation = PresentationPlugin<void>(
-        id: 'tina/context-tui',
+        id: 'tina/dynamic-context-tui',
         source: null,
       );
       final provider = ControlledProvider();
@@ -420,7 +420,7 @@ void main() {
       final plans = PlansPlugin(terminal: _Terminal());
       final context = ContextPlugin();
       final presentation = PresentationPlugin(
-        id: 'tina/context-tui',
+        id: 'tina/dynamic-context-tui',
         source: context.observation,
       );
       final host = _host([plans, context, presentation], history: _history());

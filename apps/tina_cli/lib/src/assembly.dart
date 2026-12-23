@@ -697,7 +697,7 @@ final class SessionAssembly {
       openStore: persists ? openStore : null,
       contextLoaded: () =>
           assembled?.host.plugins
-              .any((plugin) => plugin.id == 'tina/context') ??
+              .any((plugin) => plugin.id == 'tina/dynamic-context') ??
           false,
       // The live scoreboard /memory stats shows: read at command time
       // from the assembled host's memory plugin (absent when the

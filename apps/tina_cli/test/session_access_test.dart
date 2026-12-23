@@ -8,7 +8,7 @@ import 'package:tina_approvals/tina_approvals.dart';
 import 'package:tina_approvals_tui/tina_approvals_tui.dart';
 import 'package:tina_chat_tui/tina_chat_tui.dart';
 import 'package:tina_console/tina_console.dart';
-import 'package:tina_context_tui/tina_context_tui.dart';
+import 'package:tina_dynamic_context_tui/tina_dynamic_context_tui.dart';
 import 'package:tina_engine_2/tina_engine_2.dart';
 import 'package:tina_host/tina_host.dart';
 import 'package:tina_mcp_tui/tina_mcp_tui.dart';
@@ -82,8 +82,8 @@ headers = { Authorization = "hidden" }
               'tina/mode',
               'tina/session-controls',
               'tina/approvals-tui',
-              'tina/context',
-              'tina/context-tui',
+              'tina/dynamic-context',
+              'tina/dynamic-context-tui',
               'tina/mcp',
             ],
           ),

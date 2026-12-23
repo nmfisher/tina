@@ -6,7 +6,7 @@ import 'package:test/test.dart';
 import 'package:tina_activity_tui/tina_activity_tui.dart';
 import 'package:tina_chat_tui/tina_chat_tui.dart';
 import 'package:tina_console/tina_console.dart';
-import 'package:tina_context_tui/tina_context_tui.dart';
+import 'package:tina_dynamic_context_tui/tina_dynamic_context_tui.dart';
 import 'package:tina_engine_2/tina_engine_2.dart';
 import 'package:tina_host/tina_host.dart';
 import 'package:tina/src/console_catalog.dart';
@@ -87,8 +87,8 @@ void main() {
       'tina/chat-tui',
       'tina/activity-tui',
       'tina/session-controls',
-      'tina/context',
-      'tina/context-tui'
+      'tina/dynamic-context',
+      'tina/dynamic-context-tui'
     ]);
     final first = _Client(runtime)..attach();
     final second = _Client(runtime);

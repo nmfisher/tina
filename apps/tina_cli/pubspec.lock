@@ -546,20 +546,6 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
-  tina_context:
-    dependency: "direct main"
-    description:
-      path: "../../packages/plugins/tina_context"
-      relative: true
-    source: path
-    version: "0.1.0"
-  tina_context_tui:
-    dependency: "direct main"
-    description:
-      path: "../../packages/plugins/tina_context_tui"
-      relative: true
-    source: path
-    version: "0.1.0"
   tina_core:
     dependency: "direct main"
     description:
@@ -571,6 +557,20 @@ packages:
     dependency: "direct main"
     description:
       path: "../../packages/plugins/tina_cwd_tui"
+      relative: true
+    source: path
+    version: "0.1.0"
+  tina_dynamic_context:
+    dependency: "direct main"
+    description:
+      path: "../../packages/plugins/tina_dynamic_context"
+      relative: true
+    source: path
+    version: "0.1.0"
+  tina_dynamic_context_tui:
+    dependency: "direct main"
+    description:
+      path: "../../packages/plugins/tina_dynamic_context_tui"
       relative: true
     source: path
     version: "0.1.0"

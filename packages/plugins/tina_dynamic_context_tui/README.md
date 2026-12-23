@@ -1,15 +1,15 @@
 # Working-context viewer
 
-`tina/context-tui` is an optional, read-only console companion to `tina/context`.
+`tina/dynamic-context-tui` is an optional, read-only console companion to `tina/dynamic-context`.
 Enable the context plugin first, then the viewer in Settings → Plugins:
 
 ```toml
 [plugins.overrides]
-"tina/context" = true
-"tina/context-tui" = true
+"tina/dynamic-context" = true
+"tina/dynamic-context-tui" = true
 ```
 
-Restart if `tina/context` was not already loaded. Once it is loaded, the viewer
+Restart if `tina/dynamic-context` was not already loaded. Once it is loaded, the viewer
 can be enabled or disabled live. Both plugins are disabled by default.
 
 Use `/context` to open the inspector. Tab (or `T`) cycles through three views:

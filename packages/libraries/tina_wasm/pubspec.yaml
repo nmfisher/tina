@@ -17,8 +17,8 @@ dependencies:
     path: ../../../packages/plugins/tina_approvals
   tina_activity:
     path: ../../../packages/plugins/tina_activity
-  tina_context:
-    path: ../../../packages/plugins/tina_context
+  tina_dynamic_context:
+    path: ../../../packages/plugins/tina_dynamic_context
   tina_grok_guard:
     path: ../../../packages/plugins/tina_grok_guard
   tina_chat:

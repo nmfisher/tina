@@ -4,8 +4,8 @@ import 'dart:io';
 import 'package:test/test.dart';
 import 'package:tina_console/tina_console.dart';
 import 'package:tina_console/testing.dart';
-import 'package:tina_context/tina_context.dart';
-import 'package:tina_context_tui/tina_context_tui.dart';
+import 'package:tina_dynamic_context/tina_dynamic_context.dart';
+import 'package:tina_dynamic_context_tui/tina_dynamic_context_tui.dart';
 import 'package:tina_engine_2/tina_engine_2.dart';
 
 class TestIo implements Stdio {
@@ -59,7 +59,7 @@ void main() {
   late Screen screen;
   late LineEditor editor;
   setUp(() {
-    dir = Directory.systemTemp.createTempSync('tina-context-view-');
+    dir = Directory.systemTemp.createTempSync('tina-dynamic-context-view-');
     mirror = File('${dir.path}/live.json');
     context = ContextPlugin(mirrorFile: mirror);
     loop = AgentLoop(

@@ -1,4 +1,4 @@
-name: tina_context_tui
+name: tina_dynamic_context_tui
 description: Read-only working-context and edit viewer for the console.
 version: 0.1.0
 publish_to: none
@@ -11,7 +11,7 @@ dependencies:
     path: ../../tina_engine_2
   tina_console:
     path: ../../tina_console
-  tina_context:
-    path: ../tina_context
+  tina_dynamic_context:
+    path: ../tina_dynamic_context
 dev_dependencies:
   test: ^1.25.0

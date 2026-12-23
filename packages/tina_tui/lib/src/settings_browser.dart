@@ -71,7 +71,7 @@ final class _SettingsBrowser {
         'tina/turn-policy' ||
         'tina/subagents' ||
         'tina/goals' ||
-        'tina/context' ||
+        'tina/dynamic-context' ||
         'tina/auto-compact' =>
           'Limits',
         'tina/chat-tui' || 'tina/console' => 'Appearance',

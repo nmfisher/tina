@@ -130,7 +130,7 @@ final class CompactionPlugin extends AgentPlugin {
   @override
   final String id;
 
-  /// Before the working-context projection (`tina/context`, order 800)
+  /// Before the working-context projection (`tina/dynamic-context`, order 800)
   /// and after everything else that shapes a request's size.
   ///
   /// The projection matters: when it serves a boundary splice — it owns
@@ -253,7 +253,7 @@ final class CompactionPlugin extends AgentPlugin {
 
   /// A [MessageProjection] served a compaction this session: the view
   /// the request is built from is projection-owned (the wasm
-  /// composition mounts `tina/context` on every session), and by the
+  /// composition mounts `tina/dynamic-context` on every session), and by the
   /// projection contract it serves ONE splice — its view has diverged
   /// from the core derive ever after, so a later splice is refused and
   /// the between-turns trigger would address positions it no longer

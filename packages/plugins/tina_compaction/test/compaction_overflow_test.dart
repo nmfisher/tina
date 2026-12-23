@@ -58,7 +58,7 @@ Future<({AgentLoop loop, ScriptedProvider provider, CompactionPlugin plugin})>
 int chars(List<Message> messages) => messages
     .fold(0, (n, m) => n + m.content.whereType<TextBlock>().fold(0, (k, b) => k + b.text.length));
 
-/// Stands in for the working-context projection (`tina/context`): owns
+/// Stands in for the working-context projection (`tina/dynamic-context`): owns
 /// the view the request is built from, serves every splice itself, and
 /// rebuilds the request from its view in its own `beforeModelCall`. The
 /// splice's positions address the core derive, which only grows by
@@ -234,7 +234,7 @@ void main() {
       'a projection that serves the splice keeps the request on its own '
       'view: compaction runs before it and never overwrites with the '
       'core derive', () async {
-    // The wasm composition's shape: tina/context (order 800) owns the
+    // The wasm composition's shape: tina/dynamic-context (order 800) owns the
     // request's view and serves every splice itself; compaction must
     // run before it, so its post-splice view is what the request is
     // built from — the core derive still holds the uncompacted history.

@@ -119,7 +119,7 @@ final class ContextPlugin extends AgentPlugin implements MessageProjection {
     if (_sessionMirror) {
       if (_ownedDirectory != null)
         throw StateError('Context session already open');
-      _ownedDirectory = Directory.systemTemp.createTempSync('tina-context-');
+      _ownedDirectory = Directory.systemTemp.createTempSync('tina-dynamic-context-');
       _mirror = ContextFileMirror(File('${_ownedDirectory!.path}/live.json'));
     }
     return null;

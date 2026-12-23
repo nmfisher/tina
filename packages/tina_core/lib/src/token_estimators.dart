@@ -31,7 +31,7 @@ import 'message.dart';
 
 /// The context budget's default counter: UTF-8 bytes of the serialized
 /// request divided by 4, rounded up. Embedders may substitute a real
-/// tokenizer ([ContextTokenCounter] in tina_context); this default only
+/// tokenizer ([ContextTokenCounter] in tina_dynamic_context); this default only
 /// has to err on the visible side.
 int estimateRequestTokensUtf8(String serializedRequest) =>
     (utf8.encode(serializedRequest).length / 4).ceil();

@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:test/test.dart';
-import 'package:tina_context/tina_context.dart';
+import 'package:tina_dynamic_context/tina_dynamic_context.dart';
 import 'package:tina_engine_2/tina_engine_2.dart';
 
 Message text(String value) =>
@@ -28,7 +28,7 @@ void main() {
   late Directory dir;
   late File file;
   setUp(() {
-    dir = Directory.systemTemp.createTempSync('tina-context-mirror-');
+    dir = Directory.systemTemp.createTempSync('tina-dynamic-context-mirror-');
     file = File('${dir.path}/session/live.json');
   });
   tearDown(() => dir.deleteSync(recursive: true));

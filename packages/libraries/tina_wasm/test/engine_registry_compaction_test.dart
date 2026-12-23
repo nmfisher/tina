@@ -5,7 +5,7 @@
 /// through the same `SessionAssembly.start` — carries the two native
 /// settings, and a request that projects past the window is compacted at
 /// the model-call boundary and goes out compacted. Every wasm session
-/// also mounts `tina/context`, whose projection owns the request's view:
+/// also mounts `tina/dynamic-context`, whose projection owns the request's view:
 /// the first overflow is served through it (a working-context snapshot,
 /// no CompactedEntry, the request rebuilt from the projection), and the
 /// plugin then stands down for the session instead of asking for a
@@ -24,7 +24,7 @@ import 'dart:io';
 
 import 'package:tina/src/session_context.dart';
 import 'package:tina_compaction/tina_compaction.dart';
-import 'package:tina_context/tina_context.dart'
+import 'package:tina_dynamic_context/tina_dynamic_context.dart'
     show
         ContextPlugin,
         defaultContextBudgetTokens,
@@ -150,7 +150,7 @@ void main() {
     expect(loop.hookFailures, isEmpty);
   });
 
-  test('with tina/context mounted (every wasm session), the first overflow '
+  test('with tina/dynamic-context mounted (every wasm session), the first overflow '
       'is served through its projection; the plugin then stands down', () async {
     final provider = ScriptedProvider([
       scriptedReply('SUMMARY: the earlier work'),
@@ -175,7 +175,7 @@ void main() {
     expect(loop.log.whereType<CompactedEntry>(), isEmpty);
     final snapshots = loop.log
         .whereType<PluginStateEntry>()
-        .where((e) => e.pluginId == 'tina/context')
+        .where((e) => e.pluginId == 'tina/dynamic-context')
         .toList();
     expect(snapshots, hasLength(1));
     final sent = provider.requests.last.messages;
@@ -193,7 +193,7 @@ void main() {
     expect(
         loop.log
             .whereType<PluginStateEntry>()
-            .where((e) => e.pluginId == 'tina/context'),
+            .where((e) => e.pluginId == 'tina/dynamic-context'),
         hasLength(1),
         reason: 'one snapshot, not two');
     // /compact says why it stands down rather than failing oddly.

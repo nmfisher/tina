@@ -3,7 +3,7 @@ import 'package:tina_activity/tina_activity.dart';
 import 'package:classification/plugin.dart';
 import 'package:tina_approvals/tina_approvals.dart';
 import 'package:tina_chat/tina_chat.dart';
-import 'package:tina_context/tina_context.dart';
+import 'package:tina_dynamic_context/tina_dynamic_context.dart';
 import 'package:tina_engine_2/tina_engine_2.dart';
 import 'package:tina_host/tina_host.dart';
 import 'package:tina_mcp/tina_mcp.dart';

@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:test/test.dart';
-import 'package:tina_context/tina_context.dart';
+import 'package:tina_dynamic_context/tina_dynamic_context.dart';
 import 'package:tina_engine_2/tina_engine_2.dart';
 import 'package:tina_persistence/tina_persistence.dart';
 
@@ -344,7 +344,7 @@ void main() {
   });
 
   test('SQLite close/reopen restores the same next model input', () async {
-    final dir = Directory.systemTemp.createTempSync('tina-context-');
+    final dir = Directory.systemTemp.createTempSync('tina-dynamic-context-');
     addTearDown(() => dir.deleteSync(recursive: true));
     final path = '${dir.path}/session.sqlite';
     PluginSession session(bool resuming) => PluginSession(

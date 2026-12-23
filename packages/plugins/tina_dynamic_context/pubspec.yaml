@@ -1,4 +1,4 @@
-name: tina_context
+name: tina_dynamic_context
 description: Opt-in agent-managed working context with an editable file mirror.
 publish_to: none
 version: 0.1.0

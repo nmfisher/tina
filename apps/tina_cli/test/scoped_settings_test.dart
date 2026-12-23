@@ -230,18 +230,18 @@ classifier_instruction = "Untrusted preference"
 
   test('All plugin scopes validate hidden consumers before writing any layer',
       () {
-    app.settings.set(field('tina/context/enabled'), true, SettingScope.global);
+    app.settings.set(field('tina/dynamic-context/enabled'), true, SettingScope.global);
     app.settings
-        .set(field('tina/context-tui/enabled'), true, SettingScope.global);
+        .set(field('tina/dynamic-context-tui/enabled'), true, SettingScope.global);
     app.settings
-        .set(field('tina/context-tui/enabled'), false, SettingScope.workspace);
+        .set(field('tina/dynamic-context-tui/enabled'), false, SettingScope.workspace);
     final beforeGlobal = global.readAsStringSync();
     final local = File(app.settingsBackend.workspacePath);
     final beforeWorkspace = local.readAsStringSync();
     final beforeSession = Map.of(app.settings.layer(SettingScope.session));
     expect(
         () => app.settingsBackend.setPluginInAllScopes(
-            app.settings, field('tina/context/enabled'), false),
+            app.settings, field('tina/dynamic-context/enabled'), false),
         throwsArgumentError);
     expect(global.readAsStringSync(), beforeGlobal);
     expect(local.readAsStringSync(), beforeWorkspace);

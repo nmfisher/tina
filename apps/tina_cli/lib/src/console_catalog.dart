@@ -10,7 +10,7 @@ import 'package:tina_engine_2/tina_engine_2.dart';
 import 'package:tina_host/tina_host.dart';
 import 'package:tina_chat_tui/tina_chat_tui.dart';
 import 'package:tina_activity_tui/tina_activity_tui.dart';
-import 'package:tina_context_tui/tina_context_tui.dart';
+import 'package:tina_dynamic_context_tui/tina_dynamic_context_tui.dart';
 import 'package:tina_self_update/tina_self_update.dart';
 import 'package:tina_mcp/tina_mcp.dart';
 import 'package:tina_mcp_tui/tina_mcp_tui.dart';
@@ -72,7 +72,7 @@ ConsoleContribution? connectionViewFor(
       'tina/classification' =>
         ClassificationView(ConnectionClassificationObservation(connection)),
       'tina/tasks' => TaskOverviewView(ConnectionTaskObservation(connection)),
-      'tina/context-tui' =>
+      'tina/dynamic-context-tui' =>
         ContextView(context: ConnectionContextObservation(connection)),
       'tina/mode' => ModeView(mode: ConnectionModeObservation(connection)),
       'tina/session-controls' =>

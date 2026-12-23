@@ -6,7 +6,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:tina_console/tina_console.dart';
 import 'package:tina_engine_2/tina_engine_2.dart';
-import 'package:tina_context/observation.dart';
+import 'package:tina_dynamic_context/observation.dart';
 
 /// Read-only presentation: never synchronizes the mirror or writes session state.
 final class ContextView implements ConsoleContribution, ConsoleCommandHandler {

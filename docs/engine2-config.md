@@ -304,12 +304,12 @@ function tool.
 
 ## Agent-managed context
 
-Experimental `tina/context` is disabled by default. Enable it through Settings
+Experimental `tina/dynamic-context` is disabled by default. Enable it through Settings
 → Plugins, or add an override to global config or `<workspace>/.tina/config`:
 
 ```toml
 [plugins.overrides]
-"tina/context" = true
+"tina/dynamic-context" = true
 ```
 
 Restart to apply the change. Each primary conversation gets a separate editable
@@ -326,10 +326,10 @@ process exit. Child agents retain their existing plugin set. The default budget
 is 32,000 tokens with 2,048 reserved for the response. The agent sees estimated
 request usage and receives reminders at 25%, 50% and 75% of the total budget.
 These are guidance, not a hard request limit. See the
-[context package](../packages/plugins/tina_context/README.md).
+[context package](../packages/plugins/tina_dynamic_context/README.md).
 
-Also set `"tina/context-tui" = true` under `[plugins.overrides]` for the optional
-`/context` visualizer. It requires `tina/context`; once that plugin is loaded,
+Also set `"tina/dynamic-context-tui" = true` under `[plugins.overrides]` for the optional
+`/context` visualizer. It requires `tina/dynamic-context`; once that plugin is loaded,
 the viewer can be toggled live. Context shows collapsible messages and tool
 exchanges; Changes shows removals/additions; Details shows file and revision
 information. Tab or T switches views, ↑↓ selects, Space/Enter expands, and

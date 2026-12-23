@@ -120,12 +120,12 @@ the dependency requirement does not imply that every scope has a saved override.
 Columns show the actual saved values, and masked scope changes refresh metadata
 even when the current conversation's effective configuration stays the same.
 
-Experimental agent-managed context is disabled by default. Enable `tina/context`
+Experimental agent-managed context is disabled by default. Enable `tina/dynamic-context`
 in Settings → Plugins, or add this to the workspace `.tina/config`, then restart:
 
 ```toml
 [plugins.overrides]
-"tina/context" = true
+"tina/dynamic-context" = true
 ```
 
 Each primary conversation gets a separate temporary `live.json` identified in
@@ -135,12 +135,12 @@ the next model request. The original log stays intact, and persistence saves
 accepted edits for resume. Automatic compaction and `/compact` pause while the
 plugin is loaded. The setting applies to interactive and headless sessions;
 child agents retain their existing context policy. See the
-[context plugin](../../packages/plugins/tina_context/README.md) for the format and recovery rules.
+[context plugin](../../packages/plugins/tina_dynamic_context/README.md) for the format and recovery rules.
 
-For a read-only visualizer, also enable `tina/context-tui` and open `/context`.
+For a read-only visualizer, also enable `tina/dynamic-context-tui` and open `/context`.
 It shows accepted messages, estimated tokens, pending file status and the latest
 accepted replacement. `T` switches messages/changes, arrows scroll and Esc closes.
-The viewer can be toggled live once `tina/context` is loaded; it never applies edits.
+The viewer can be toggled live once `tina/dynamic-context` is loaded; it never applies edits.
 
 Plugin authors opt into live changes with `PluginDefinition(live: true)` (or
 `registry.register(..., description: "...", live: true)`). Every definition

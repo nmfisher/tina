@@ -144,12 +144,12 @@ then one whole-file write of the session's full size at exit.
   #1641 verbatim (log size × flush rate). The guard is in §5.
 
 **F2 — the context mirror rewrites the whole working context per model
-call (opt-in).** `tina_context/lib/src/context_plugin.dart:269-284`
+call (opt-in).** `tina_dynamic_context/lib/src/context_plugin.dart:269-284`
 calls `mirror.synchronize` in `beforeModelCall`, which always ends in
 `_publish` (`context_file_mirror.dart:107-124`): the entire message list
 as indented JSON, `writeAsStringSync(..., flush: true)` (an fsync) into a
 temp file, renamed over `live.json` in a session temp dir.
-- Not default: `tina/context` is absent from `defaultPluginIds`
+- Not default: `tina/dynamic-context` is absent from `defaultPluginIds`
   (`assembly_config.dart:44-66`) and marked experimental
   (`plugin_catalog.dart:685-712`).
 - Worst case (reasoned): at the default 32 000-token budget
@@ -410,7 +410,7 @@ history_catalog}.dart`, `packages/tina_sqlite/lib/src/{database,
 entry_log,json_lines}.dart`, `packages/libraries/tina_wasm/lib/src/
 {wasi_session_store,wasm_persistence_plugin,preloaded_settings_backend,
 wasm_process_port}.dart` and `bin/{engine,tui}.dart`,
-`packages/plugins/tina_context/lib/src/{context_plugin,
+`packages/plugins/tina_dynamic_context/lib/src/{context_plugin,
 context_file_mirror,context_settings}.dart`,
 `packages/plugins/tina_subagents/lib/src/subagents_plugin.dart`,
 `packages/plugins/tina_channel/lib/src/{channel_watcher,

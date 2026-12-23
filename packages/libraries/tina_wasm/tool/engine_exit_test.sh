@@ -204,8 +204,8 @@ enabled = [
   "tina/token-rate-tui",
   "tina/activity-tui",
   "tina/tasks",
-  "tina/context",
-  "tina/context-tui",
+  "tina/dynamic-context",
+  "tina/dynamic-context-tui",
   "tina/nonexistent-probe",
 ]
 EOF

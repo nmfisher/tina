@@ -10,7 +10,7 @@
 /// `canCompact` pause applies while agent-managed context is active
 /// (the file mirror), and the wasm context plugin has no mirror —
 /// nothing is agent-managed here — so compaction stays enabled and,
-/// `tina/context` being mounted on every wasm session, its projection
+/// `tina/dynamic-context` being mounted on every wasm session, its projection
 /// serves the splice: a working-context snapshot in place of a
 /// `CompactedEntry`. By that projection's accept-or-throw contract it
 /// serves one splice per session; the plugin then stands down (see

@@ -1,4 +1,4 @@
-import 'package:tina_context/observation.dart';
+import 'package:tina_dynamic_context/observation.dart';
 import 'package:tina_engine_2/tina_engine_2.dart';
 import 'package:tina_host/tina_host.dart';
 
@@ -19,7 +19,7 @@ final class ConnectionContextObservation implements ContextObservation {
     final attachment = _connection.attach();
     try {
       final snapshot = attachment.initial;
-      final data = snapshot.features['tina/context'] as Map?;
+      final data = snapshot.features['tina/dynamic-context'] as Map?;
       if (data == null) {
         throw StateError('Context details unavailable');
       }

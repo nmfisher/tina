@@ -35,10 +35,10 @@ dependencies:
     path: ../../packages/plugins/tina_compaction
   tina_console:
     path: ../../packages/tina_console
-  tina_context:
-    path: ../../packages/plugins/tina_context
-  tina_context_tui:
-    path: ../../packages/plugins/tina_context_tui
+  tina_dynamic_context:
+    path: ../../packages/plugins/tina_dynamic_context
+  tina_dynamic_context_tui:
+    path: ../../packages/plugins/tina_dynamic_context_tui
   tina_core:
     path: ../../packages/tina_core
   tina_cwd_tui:

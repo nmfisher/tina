@@ -246,8 +246,8 @@ final class _TuiRun implements wasi_cli.Run {
           'tina/token-rate-tui',
           'tina/activity-tui',
           'tina/tasks',
-          'tina/context',
-          'tina/context-tui',
+          'tina/dynamic-context',
+          'tina/dynamic-context-tui',
           // Compaction, as the native default set mounts it: the
           // pre-ceiling behavior (#131) over the same provider and
           // settings.

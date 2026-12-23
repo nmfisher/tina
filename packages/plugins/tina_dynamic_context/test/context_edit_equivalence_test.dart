@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:test/test.dart';
-import 'package:tina_context/tina_context.dart';
+import 'package:tina_dynamic_context/tina_dynamic_context.dart';
 import 'package:tina_engine_2/tina_engine_2.dart';
 
 Message text(String value, [Role role = Role.user]) =>
@@ -67,7 +67,7 @@ void main() {
 
   test('mirror rejects via the shared verdict and reports the collapsed receipt',
       () {
-    final dir = Directory.systemTemp.createTempSync('tina-context-equiv-');
+    final dir = Directory.systemTemp.createTempSync('tina-dynamic-context-equiv-');
     addTearDown(() => dir.deleteSync(recursive: true));
     final file = File('${dir.path}/live.json');
     final base =
@@ -103,7 +103,7 @@ void main() {
   });
 
   test('mirror accepts through the shared verdict and bumps revision', () {
-    final dir = Directory.systemTemp.createTempSync('tina-context-equiv-');
+    final dir = Directory.systemTemp.createTempSync('tina-dynamic-context-equiv-');
     addTearDown(() => dir.deleteSync(recursive: true));
     final file = File('${dir.path}/live.json');
     final base =

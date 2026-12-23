@@ -75,7 +75,7 @@ These are mounted contributions; none is part of the stage-2 wasm build.
 | `tina_self_update` | 3 files | downloads release tarballs, verifies, replaces binary | **never in wasm** — plugin stays native-only, not mounted |
 | `tina_subagents` | 2 files | spawns child tina processes | stage 3+: a wasm assembly mounts subagents differently (in-engine) or not at all |
 | `tina_sqlite` | 1 file + `package:sqlite3` | **`dart:ffi` (transitive, via sqlite3)** | stage 5: ffi does not exist in wasm; wasm build must exclude the sqlite seam and mount a different store |
-| `file_tree`, `attractor`, `tina_context`, `tina_file_resources`, `tina_shell`, `tina_step_limit`, `tina_workflows`, `tina_web_search`, `tina_goals`, `tina_mode`, `tina_providers`, `tina_approvals` (+rest) | 1–10 files each | file reads for config/context, small process helpers | stages 3–4, same ports |
+| `file_tree`, `attractor`, `tina_dynamic_context`, `tina_file_resources`, `tina_shell`, `tina_step_limit`, `tina_workflows`, `tina_web_search`, `tina_goals`, `tina_mode`, `tina_providers`, `tina_approvals` (+rest) | 1–10 files each | file reads for config/context, small process helpers | stages 3–4, same ports |
 | `tina_console`, `dart_notcurses`, `tina_tui`, `*_tui` | many | **`dart:ffi` (notcurses)**, terminals | never in wasm — the engine is headless by construction; `frontend-exclusion` in the architecture policy already keeps them out of the engine |
 | `apps/tina_cli` | many | owns stdin/stdout, **signals** (`ProcessSignal`), **`exitCode`**, process restart, PTY | never in wasm — the composition root; a wasm build replaces this layer with its own assembly |
 

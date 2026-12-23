@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:tina_engine_2/tina_engine_2.dart';
 
-const contextPluginId = 'tina/context';
+const contextPluginId = 'tina/dynamic-context';
 const workingContextKey = 'working_context';
 
 /// A detached, immutable message list, including nested tool inputs.

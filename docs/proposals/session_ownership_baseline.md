@@ -93,7 +93,7 @@ their definition overrides that.
 | `tina/providers/<limit>` | G/W/S; next request | Existing conversation/subagent budgets and request limits; do not accidentally share counters across independent sessions. |
 | `tina/providers/<provider>/max_output`, `thinking` | G/W/S; next request | Provider generation configuration and inherited values; thinking selection remains one composite choice. |
 | `tina/step-limit/max_steps_per_turn` | G/W/S; next request | Step-limit runtime feature; 0 means unlimited. Legacy standalone editor is global-only. |
-| `tina/context/budget_tokens`, `response_reserve_tokens` | G/W/S; next request | Context feature; retain cross-field budget validation and current accepted context. |
+| `tina/dynamic-context/budget_tokens`, `response_reserve_tokens` | G/W/S; next request | Context feature; retain cross-field budget validation and current accepted context. |
 | `tina/subagents/max_sub_agent_depth`, `max_sub_agent_concurrency` | G/W/S; next request/future spawns | Subagent feature; existing children continue under their current execution context. |
 | Provider credentials/model catalog/configuration | Provider editor currently edits global configuration | Configuration/model access; generic client snapshots must not contain credential values. |
 | MCP server definitions, command/args/cwd/env/URL/headers/timeout | MCP contribution currently exposes global edits | MCP feature/configuration; preserve disabled-by-default additions and next-message application. Secret fields need explicit editor handling. |

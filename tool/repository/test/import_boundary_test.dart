@@ -165,7 +165,7 @@ Future<void> main() async {
     for (final source in [
       'packages/plugins/tina_plans_tui/lib/tina_plans_tui.dart',
       'packages/plugins/tina_classification_tui/lib/tina_classification_tui.dart',
-      'packages/plugins/tina_context_tui/lib/tina_context_tui.dart',
+      'packages/plugins/tina_dynamic_context_tui/lib/tina_dynamic_context_tui.dart',
     ]) {
       expect(
         violations(source, {
@@ -173,8 +173,8 @@ Future<void> main() async {
           'packages/classification/lib/plugin.dart',
           'packages/classification/lib/typesafe_classifier.dart',
           'packages/classification/lib/src/input/category_learner.dart',
-          'packages/plugins/tina_context/lib/src/context_plugin.dart',
-          'packages/plugins/tina_context/lib/src/context_file_mirror.dart',
+          'packages/plugins/tina_dynamic_context/lib/src/context_plugin.dart',
+          'packages/plugins/tina_dynamic_context/lib/src/context_file_mirror.dart',
           'apps/tina_cli/lib/src/assembly.dart',
         }),
         isEmpty,
@@ -190,7 +190,7 @@ Future<void> main() async {
         'dart_notcurses',
         'tina_chat_tui',
         'tina_activity_tui',
-        'tina_context_tui',
+        'tina_dynamic_context_tui',
         'tina_cwd_tui',
         'tina_approvals_tui',
         'tina_plans_tui',
@@ -254,7 +254,7 @@ Future<void> main() async {
         'dart_notcurses',
         'tina_chat_tui',
         'tina_activity_tui',
-        'tina_context_tui',
+        'tina_dynamic_context_tui',
         'tina_cwd_tui',
         'tina_approvals_tui',
         'tina_plans_tui',

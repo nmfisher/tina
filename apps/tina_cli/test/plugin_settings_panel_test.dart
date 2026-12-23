@@ -109,18 +109,18 @@ void main() {
         'workspace context can be promoted to All while its viewer requires it ($scoped)',
         () async {
       app.pluginSettings.apply(
-          'tina/context', true, PluginScope.workspace, app.pluginManager);
+          'tina/dynamic-context', true, PluginScope.workspace, app.pluginManager);
       app.pluginSettings.apply(
-          'tina/context-tui', true, PluginScope.session, app.pluginManager);
+          'tina/dynamic-context-tui', true, PluginScope.session, app.pluginManager);
       app.settings.reload();
       // Use the production settings path for its session override too.
       if (scoped)
-        app.settings.set(app.settings.catalog['tina/context-tui/enabled'], true,
+        app.settings.set(app.settings.catalog['tina/dynamic-context-tui/enabled'], true,
             PluginScope.session);
       await drive([
         CharInput('Plugin scopes'),
         enter,
-        CharInput('tina/context'),
+        CharInput('tina/dynamic-context'),
         scoped ? ArrowKey(ArrowDirection.left) : ArrowKey(ArrowDirection.right),
         space,
         if (!scoped) escape, // live viewer awaits the context plugin's restart
@@ -128,19 +128,19 @@ void main() {
         escape, escape,
       ], resizeEachKey: false, scoped: scoped);
       expect(
-          app.pluginSettings.overrideValue('tina/context', PluginScope.global),
+          app.pluginSettings.overrideValue('tina/dynamic-context', PluginScope.global),
           true);
       await drive([
         CharInput('Plugin scopes'),
         enter,
-        CharInput('tina/context-tui'),
+        CharInput('tina/dynamic-context-tui'),
         scoped ? ArrowKey(ArrowDirection.left) : ArrowKey(ArrowDirection.right),
         space,
         if (!scoped) escape,
         escape,
         escape, escape,
       ], resizeEachKey: false, scoped: scoped);
-      for (final id in ['tina/context', 'tina/context-tui']) {
+      for (final id in ['tina/dynamic-context', 'tina/dynamic-context-tui']) {
         for (final scope in PluginScope.values) {
           expect(app.pluginSettings.overrideValue(id, scope), true,
               reason: '$id ${scope.name}');
@@ -156,7 +156,7 @@ void main() {
               (_) => throw StateError(
                   'Viewing metadata must not load this plugin'),
               description: 'Release notes'));
-      for (final id in ['tina/context', 'tina/context-tui']) {
+      for (final id in ['tina/dynamic-context', 'tina/dynamic-context-tui']) {
         expect(app.host.plugins.any((p) => p.id == id), true, reason: id);
         expect(app.pluginSettings.scopedState(id, PluginScope.global).enabled,
             true);
@@ -178,7 +178,7 @@ void main() {
       try {
         expect(independent.commands['context'], isNotNull);
         expect(
-            independent.host.plugins.any((p) => p.id == 'tina/context'), true);
+            independent.host.plugins.any((p) => p.id == 'tina/dynamic-context'), true);
       } finally {
         independent.close();
       }

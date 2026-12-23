@@ -15,7 +15,7 @@ import 'package:test/test.dart';
 import 'package:tina_console/tina_console.dart';
 import 'package:tina_console/testing.dart' show AnsiBackend;
 import 'package:tina/src/console_catalog.dart';
-import 'package:tina_context_tui/tina_context_tui.dart';
+import 'package:tina_dynamic_context_tui/tina_dynamic_context_tui.dart';
 import 'package:tina_engine_2/tina_engine_2.dart';
 import 'package:tina_mode/tina_mode.dart' show ModePlugin;
 import 'package:tina/tui.dart';
@@ -88,8 +88,8 @@ void main() {
   test('/context opens immediately during a busy model turn', () async {
     final config = File('${ws.path}/context-config')
       ..writeAsStringSync(
-          '[default]\nmodel="scripted"\n[plugins]\nenabled=["tina/context", "tina/context-tui"]\n'
-          '[plugin_config."tina/context"]\nbudget_tokens=16000\nresponse_reserve_tokens=1024\n');
+          '[default]\nmodel="scripted"\n[plugins]\nenabled=["tina/dynamic-context", "tina/dynamic-context-tui"]\n'
+          '[plugin_config."tina/dynamic-context"]\nbudget_tokens=16000\nresponse_reserve_tokens=1024\n');
     final ready = Completer<void>();
     final release = Completer<void>();
     final provider = _WaitingProvider(ready, release);
@@ -104,7 +104,7 @@ void main() {
         layout: ScreenLayout.fromSize(100, 24, split: false));
     final editor = LineEditor(screen: screen);
     final viewer = createConsoleView(
-        session.host.plugins.singleWhere((p) => p.id == 'tina/context-tui'),
+        session.host.plugins.singleWhere((p) => p.id == 'tina/dynamic-context-tui'),
         connection: testConnection(host: session.host)) as ContextView;
     final attachment = ConsoleAttachment.attach(
         viewer, ConsoleContext(screen: screen, editor: editor));

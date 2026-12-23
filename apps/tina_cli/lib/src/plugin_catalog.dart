@@ -38,7 +38,7 @@ import 'package:tina_memory/default_store.dart';
 import 'package:tina_memory/tina_memory.dart' show MemoryPlugin;
 import 'package:tina_goals/tina_goals.dart';
 import 'package:tina_compaction/tina_compaction.dart';
-import 'package:tina_context/tina_context.dart';
+import 'package:tina_dynamic_context/tina_dynamic_context.dart';
 import 'package:tina_subagents/tina_subagents.dart';
 import 'package:tina_file_resources/tina_file_resources.dart';
 import 'package:tina_settings/tina_settings.dart';
@@ -695,7 +695,7 @@ PluginRegistry<SessionPluginContext> firstPartyPlugins() => PluginRegistry(
       live: true,
     ),
     PluginDefinition.dependingOn<SessionPluginContext, ToolSessionSource>(
-      'tina/context',
+      'tina/dynamic-context',
       dependency: toolProvider,
       provides: [_workingContext],
       settings: [contextBudgetSetting, contextResponseReserveSetting],
@@ -722,10 +722,10 @@ PluginRegistry<SessionPluginContext> firstPartyPlugins() => PluginRegistry(
       live: false,
     ),
     PluginDefinition.dependingOn<SessionPluginContext, ContextPlugin>(
-      'tina/context-tui',
+      'tina/dynamic-context-tui',
       dependency: _workingContext,
       create: (c, _) => PresentationPlugin<void>(
-        id: 'tina/context-tui',
+        id: 'tina/dynamic-context-tui',
         source: null,
         commands: [
           Command(
@@ -739,7 +739,7 @@ PluginRegistry<SessionPluginContext> firstPartyPlugins() => PluginRegistry(
         ],
       ),
       description:
-          'Adds /context to inspect accepted working messages, estimated tokens, pending file edits and the latest accepted changes. Requires tina/context.',
+          'Adds /context to inspect accepted working messages, estimated tokens, pending file edits and the latest accepted changes. Requires tina/dynamic-context.',
       live: true,
     ),
     PluginDefinition.dependingOn2<

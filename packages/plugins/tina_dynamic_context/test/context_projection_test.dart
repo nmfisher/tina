@@ -6,7 +6,7 @@
 library;
 
 import 'package:test/test.dart';
-import 'package:tina_context/tina_context.dart';
+import 'package:tina_dynamic_context/tina_dynamic_context.dart';
 import 'package:tina_engine_2/tina_engine_2.dart';
 
 Message text(String value, [Role role = Role.user]) =>

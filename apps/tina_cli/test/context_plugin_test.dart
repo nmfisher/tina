@@ -1,11 +1,11 @@
 import 'support/human.dart';
 import 'package:tina/src/console_catalog.dart';
-import 'package:tina_context_tui/tina_context_tui.dart';
+import 'package:tina_dynamic_context_tui/tina_dynamic_context_tui.dart';
 import 'support/session_connection.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:test/test.dart';
-import 'package:tina_context/tina_context.dart';
+import 'package:tina_dynamic_context/tina_dynamic_context.dart';
 import 'package:tina_compaction/tina_compaction.dart';
 import 'package:tina_engine_2/tina_engine_2.dart';
 import 'package:tina/session.dart';
@@ -52,7 +52,7 @@ void main() {
   late Directory root, workspace;
   late File config;
   setUp(() {
-    root = Directory.systemTemp.createTempSync('tina-context-app-');
+    root = Directory.systemTemp.createTempSync('tina-dynamic-context-app-');
     workspace = Directory('${root.path}/workspace')..createSync();
     config = File('${root.path}/global')
       ..writeAsStringSync('[default]\nmodel="scripted"\n');
@@ -66,7 +66,7 @@ void main() {
   void enable() {
     final local = File('${workspace.path}/.tina/config');
     local.parent.createSync(recursive: true);
-    local.writeAsStringSync('[plugins.overrides]\n"tina/context" = true\n');
+    local.writeAsStringSync('[plugins.overrides]\n"tina/dynamic-context" = true\n');
   }
 
   ContextPlugin context(SessionAssembly app) =>
@@ -78,11 +78,11 @@ void main() {
     addTearDown(app.close);
     expect(app.host.plugins.whereType<ContextPlugin>(), isEmpty);
     expect(app.tools.sandbox.grants.isEmpty, isTrue);
-    expect(app.pluginSettings.state('tina/context').enabled, isFalse);
-    expect(app.pluginSettings.state('tina/context-tui').enabled, isFalse);
+    expect(app.pluginSettings.state('tina/dynamic-context').enabled, isFalse);
+    expect(app.pluginSettings.state('tina/dynamic-context-tui').enabled, isFalse);
     expect(app.commands['context'], isNull);
     expect(
-        app.pluginSettings.registry.definition('tina/context').live, isFalse);
+        app.pluginSettings.registry.definition('tina/dynamic-context').live, isFalse);
   });
 
   test('viewer binds to the loaded context and can be toggled live', () {
@@ -93,11 +93,11 @@ void main() {
     final plugin = context(app);
     final before = app.host.session.loop.log.length;
     app.pluginSettings.apply(
-        'tina/context-tui', true, PluginScope.workspace, app.pluginManager);
+        'tina/dynamic-context-tui', true, PluginScope.workspace, app.pluginManager);
     expect(app.pluginManager.lastError, isNull);
     expect(app.commands['context'], isNotNull);
     final declaration =
-        app.host.plugins.singleWhere((p) => p.id == 'tina/context-tui');
+        app.host.plugins.singleWhere((p) => p.id == 'tina/dynamic-context-tui');
     final view = createConsoleView(declaration,
         connection: testConnection(host: app.host))! as ContextView;
     expect(view.context, isA<ConnectionContextObservation>());
@@ -108,9 +108,9 @@ void main() {
     expect(app.host.session.loop.log.length, before);
     // Disabling the provider cascades its live viewer off in the same write.
     app.pluginSettings.apply(
-        'tina/context', false, PluginScope.workspace, app.pluginManager);
+        'tina/dynamic-context', false, PluginScope.workspace, app.pluginManager);
     expect(app.commands['context'], isNull);
-    expect(app.pluginSettings.state('tina/context-tui').enabled, isFalse);
+    expect(app.pluginSettings.state('tina/dynamic-context-tui').enabled, isFalse);
     expect(context(app), same(plugin));
     expect(app.tools.sandbox.grants.length, 1);
   });
@@ -122,9 +122,9 @@ void main() {
     addTearDown(app.close);
     // Enabling the viewer brings its not-selected provider along.
     app.pluginSettings.apply(
-        'tina/context-tui', true, PluginScope.workspace, app.pluginManager);
-    expect(app.pluginSettings.state('tina/context').enabled, isTrue);
-    expect(app.pluginSettings.state('tina/context-tui').enabled, isTrue);
+        'tina/dynamic-context-tui', true, PluginScope.workspace, app.pluginManager);
+    expect(app.pluginSettings.state('tina/dynamic-context').enabled, isTrue);
+    expect(app.pluginSettings.state('tina/dynamic-context-tui').enabled, isTrue);
     expect(app.commands['context'], isNull);
     expect(app.host.plugins.whereType<ContextPlugin>(), isEmpty);
     final restarted = SessionAssembly.start(
@@ -132,7 +132,7 @@ void main() {
     addTearDown(restarted.close);
     expect(restarted.commands['context'], isNotNull);
     final declaration =
-        restarted.host.plugins.singleWhere((p) => p.id == 'tina/context-tui');
+        restarted.host.plugins.singleWhere((p) => p.id == 'tina/dynamic-context-tui');
     final view = createConsoleView(declaration,
         connection: testConnection(host: restarted.host))! as ContextView;
     expect(view.context, isA<ConnectionContextObservation>());
@@ -232,9 +232,9 @@ void main() {
         isFalse);
     expect(app.host.session.loop.log.whereType<CompactedEntry>(), isEmpty);
     app.pluginSettings
-        .apply('tina/context', false, PluginScope.workspace, app.pluginManager);
+        .apply('tina/dynamic-context', false, PluginScope.workspace, app.pluginManager);
     expect(app.host.plugins.whereType<ContextPlugin>(), hasLength(1));
-    expect(app.pluginSettings.changeStatus('tina/context', app.pluginManager),
+    expect(app.pluginSettings.changeStatus('tina/dynamic-context', app.pluginManager),
         'pending restart');
     await app.handleCommand('/compact');
     expect(provider.callCount, 3);
@@ -256,7 +256,7 @@ void main() {
       await app.host.send(prompt);
     }
     app.pluginSettings
-        .apply('tina/context', true, PluginScope.workspace, app.pluginManager);
+        .apply('tina/dynamic-context', true, PluginScope.workspace, app.pluginManager);
     expect(app.host.plugins.whereType<ContextPlugin>(), isEmpty);
     await app.handleCommand('/compact');
     expect(provider.callCount, 4);

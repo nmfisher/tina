@@ -500,7 +500,7 @@ packages:
       path: "../../../apps/tina_cli"
       relative: true
     source: path
-    version: "0.10.38"
+    version: "0.11.2"
   tina_activity:
     dependency: "direct main"
     description:
@@ -585,20 +585,6 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
-  tina_context:
-    dependency: "direct main"
-    description:
-      path: "../../plugins/tina_context"
-      relative: true
-    source: path
-    version: "0.1.0"
-  tina_context_tui:
-    dependency: transitive
-    description:
-      path: "../../plugins/tina_context_tui"
-      relative: true
-    source: path
-    version: "0.1.0"
   tina_core:
     dependency: "direct main"
     description:
@@ -610,6 +596,20 @@ packages:
     dependency: transitive
     description:
       path: "../../plugins/tina_cwd_tui"
+      relative: true
+    source: path
+    version: "0.1.0"
+  tina_dynamic_context:
+    dependency: "direct main"
+    description:
+      path: "../../plugins/tina_dynamic_context"
+      relative: true
+    source: path
+    version: "0.1.0"
+  tina_dynamic_context_tui:
+    dependency: transitive
+    description:
+      path: "../../plugins/tina_dynamic_context_tui"
       relative: true
     source: path
     version: "0.1.0"

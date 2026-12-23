@@ -22,7 +22,7 @@
     "tina_workflows",
     "tina_system_instruction",
     "tina_compaction",
-    "tina_context",
+    "tina_dynamic_context",
     "tina_plans",
     "tina_plans_tui",
     "tina_classification_tui",
@@ -35,7 +35,7 @@
     "tina_self_update",
     "tina_providers",
     "tina_activity_tui",
-    "tina_context_tui",
+    "tina_dynamic_context_tui",
     "tina_cwd_tui",
     "tina_tasks_tui",
     "tina_token_rate_tui",
@@ -68,7 +68,7 @@
     "tina_tui",
     "tina_approvals_tui",
     "tina_activity_tui",
-    "tina_context_tui",
+    "tina_dynamic_context_tui",
     "tina_cwd_tui",
     "tina_tasks_tui",
     "tina_token_rate_tui",
@@ -182,7 +182,7 @@
       "lib",
       "test"
     ],
-    "tina_context": [
+    "tina_dynamic_context": [
       "lib",
       "test"
     ],
@@ -276,7 +276,7 @@
       "tool",
       "hook"
     ],
-    "tina_context_tui": [
+    "tina_dynamic_context_tui": [
       "lib",
       "test"
     ],
@@ -401,7 +401,7 @@
     "tina_workflows": "packages/plugins/tina_workflows",
     "tina_system_instruction": "packages/plugins/tina_system_instruction",
     "tina_compaction": "packages/plugins/tina_compaction",
-    "tina_context": "packages/plugins/tina_context",
+    "tina_dynamic_context": "packages/plugins/tina_dynamic_context",
     "tina_plans": "packages/plugins/tina_plans",
     "tina_plans_tui": "packages/plugins/tina_plans_tui",
     "tina_classification_tui": "packages/plugins/tina_classification_tui",
@@ -422,7 +422,7 @@
     "tina_settings": "packages/libraries/tina_settings",
     "tina_io": "packages/libraries/tina_io",
     "tina_wasm": "packages/libraries/tina_wasm",
-    "tina_context_tui": "packages/plugins/tina_context_tui",
+    "tina_dynamic_context_tui": "packages/plugins/tina_dynamic_context_tui",
     "tina_cwd_tui": "packages/plugins/tina_cwd_tui",
     "tina_token_rate_tui": "packages/plugins/tina_token_rate_tui",
     "tina_mcp_tui": "packages/plugins/tina_mcp_tui",
@@ -436,7 +436,7 @@
     "tina_plugin_registry": "packages/libraries/tina_plugin_registry"
   },
   "runtimeDependencies": {
-    "tina_context": [
+    "tina_dynamic_context": [
       "tina_engine_2",
       "tina_settings"
     ],
@@ -566,8 +566,8 @@
       "tina_classification_tui",
       "tina_compaction",
       "tina_console",
-      "tina_context",
-      "tina_context_tui",
+      "tina_dynamic_context",
+      "tina_dynamic_context_tui",
       "tina_core",
       "tina_cwd_tui",
       "tina_engine_2",
@@ -606,10 +606,10 @@
       "tina_web_search",
       "toml"
     ],
-    "tina_context_tui": [
+    "tina_dynamic_context_tui": [
       "tina_engine_2",
       "tina_console",
-      "tina_context",
+      "tina_dynamic_context",
       "tina_host"
     ],
     "tina_cwd_tui": [
