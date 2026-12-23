@@ -342,7 +342,7 @@ void main() {
     });
     await bash.execute({'command': '/bin/echo hello'});
     expect(approvals, 0);
-    expect(runner.requests.last.command, '/bin/echo');
+    expect(runner.requests.last.command, canonicalSandboxPath('/bin/echo'));
     expect(
         runner.controls.every((control) =>
             control!.readOnly && control.workspaceWriteAllowed == false),
