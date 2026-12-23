@@ -12,6 +12,7 @@ final class RequestLimits {
       this.minIntervalMs = 0,
       this.maxConcurrent = 4,
       this.rateLimitRetries = 5,
+      this.serverErrorRetries = 2,
       this.emptyResponseRetries = 2});
   final int globalTokens, sessionTokens, turnTokens, requestTokens, childTokens;
   final int childDepth,
@@ -24,6 +25,12 @@ final class RequestLimits {
   /// on its own per-turn budget (see provider_policy.dart). 0 disables
   /// the retry loop: a 429 is terminal immediately.
   final int rateLimitRetries;
+
+  /// Extra attempts a pre-publication HTTP 5xx (520, 502, 503, …) may
+  /// take with backoff, on its own per-request budget (see
+  /// provider_policy.dart). 0 disables the loop: a 5xx fails over or
+  /// surfaces immediately.
+  final int serverErrorRetries;
 
   /// Extra attempts an EMPTY completion may take — a response that ended
   /// cleanly (stop / DONE) with no text, no reasoning and no tool call —
@@ -56,6 +63,7 @@ final class RequestLimits {
         minIntervalMs: read('min_request_interval_ms'),
         maxConcurrent: read('max_concurrent_requests', 4),
         rateLimitRetries: read('rate_limit_retries', 5),
+        serverErrorRetries: read('server_error_retries', 2),
         emptyResponseRetries: read('empty_response_retries', 2));
   }
 }

@@ -26,6 +26,13 @@ both attempts are booked. OpenAI-compatible terminal errors preserve the model,
 finish reason, requested output limit and reported usage instead of reporting
 a generic missing completion. No partial tool arguments become executable.
 
+A pre-publication HTTP 5xx (502, 503, Cloudflare 520, …) is tried on the
+other pool members first; when none succeeds, the last member is retried
+with backoff on its own per-request budget (`server_error_retries`, default
+2; 0 makes the first 5xx surface or fail over immediately), separate from
+the 429 budget, the empty-completion budget and the shared recovery. A 5xx
+after output has been published stays terminal.
+
 An EMPTY completion — a response that ends cleanly (`finish_reason=stop`,
 or `[DONE]`) with no text, no reasoning and no tool call — is not a turn.
 The policy resends the same request on its own per-request budget

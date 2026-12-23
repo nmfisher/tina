@@ -350,12 +350,26 @@ max_sub_agent_concurrency = 3
 requests_per_minute = 0
 min_request_interval_ms = 0
 max_concurrent_requests = 4
+rate_limit_retries = 5
+server_error_retries = 2
+empty_response_retries = 2
 ```
 
 Token/rate caps default to unlimited (`0`). Depth/concurrency for subagents
 use literal counts, so `0` prevents spawning. Request concurrency `0` is
 unlimited; otherwise it caps each provider's concurrent requests. The global
 RPM limit spaces starts across all providers in this app session.
+
+`rate_limit_retries` is the extra-attempt budget for a pre-publication HTTP
+429, with exponential backoff (1 s doubling to a 60 s cap) and `Retry-After`
+precedence. `server_error_retries` is the matching budget for a
+pre-publication HTTP 5xx (502, 503, Cloudflare 520, …); the pool is still
+tried first, and once every member failed the last member is retried with
+backoff (1 s doubling to a 30 s cap) before the error surfaces.
+`empty_response_retries` resends the same request when the model stops
+cleanly with no text, reasoning or tool call. Each budget is separate from
+the others and from the shared reasoning/output-limit recovery; `0` disables
+a loop so the failure is immediate.
 
 Budgets count reported input, output, cache-read and cache-write tokens. Global
 means this running app and its children, not a persistent account-wide quota.

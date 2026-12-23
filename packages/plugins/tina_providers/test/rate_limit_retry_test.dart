@@ -393,7 +393,7 @@ void main() {
     expect(h.waits, isEmpty);
   });
 
-  test('503 keeps the shared-recovery path, not the 429 loop', () async {
+  test('503 uses the server-error budget, not the 429 loop', () async {
     final member = Scripted([
       [const StreamError('unavailable', statusCode: 503)],
       [const StreamError('unavailable', statusCode: 503)],
@@ -403,11 +403,11 @@ void main() {
 
     final events = await run(h.policy.mainProvider('x'));
 
-    // Single member: the pool budget is one attempt, so the first 503
-    // surfaces — no 429-style backoff notices or waits.
-    expect(h.member.calls, 1);
-    expect(h.waits, isEmpty);
-    expect(events.whereType<StreamError>().single.statusCode, 503);
+    // Two 5xx failures with the default 2-retry server-error budget:
+    // the third attempt (answer) serves the request. No 429 notices.
+    expect(h.member.calls, 3);
+    expect(h.waits, [const Duration(seconds: 1), const Duration(seconds: 2)]);
+    expect(events.whereType<StreamError>(), isEmpty);
     expect(events.whereType<StreamNotice>().map((n) => n.text),
         isNot(contains(contains('rate limited - attempt'))));
   });

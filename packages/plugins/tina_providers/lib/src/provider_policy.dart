@@ -9,7 +9,8 @@ import 'limits.dart';
 /// sockets): retries of the SAME member, before any pool failover —
 /// a network failure is usually machine-wide, so failing over would
 /// only burn the pool. HTTP-level failures (429/5xx) never take this
-/// path; they keep the cooldown gate and pool behavior.
+/// path; they have their own retry loops (429 and 5xx) and keep the
+/// cooldown gate and pool behavior.
 const int transportRetryLimit = 15;
 
 /// The first retry waits ~1s; each next wait doubles, capped here.
@@ -39,6 +40,25 @@ const Duration rateLimitBackoffCap = Duration(seconds: 60);
 /// The wall-clock cap below enforces the envelope: a retry whose wait
 /// would push the cumulative total past it surfaces instead.
 const Duration rateLimitBackoffWorstCase = Duration(minutes: 5);
+
+/// Extra attempts a pre-publication HTTP 5xx (520, 502, 503, …) may
+/// take on its OWN per-request budget, with backoff, before the error
+/// fails over or surfaces. A gateway/server error is usually transient,
+/// so a single-member pool retries the same request instead of ending
+/// the turn on the first failure. Separate from the 429 budget, the
+/// empty-completion budget and the shared recovery. 0 (the
+/// `server_error_retries` setting) disables the loop: a 5xx is terminal
+/// (or fails over) immediately.
+const int serverErrorRetryLimit = 2;
+
+/// The first 5xx retry waits ~1s; each next wait doubles, capped here
+/// (same schedule shape as the 429 and transport paths).
+const Duration serverErrorBackoffFirst = Duration(seconds: 1);
+const Duration serverErrorBackoffCap = Duration(seconds: 30);
+
+/// Worst case cumulative 5xx wait before surfacing (at the default
+/// budget: 1+2 = 3s).
+const Duration serverErrorBackoffWorstCase = Duration(minutes: 3);
 
 /// Extra attempts an EMPTY completion may take on its OWN per-request
 /// budget: a response that ended cleanly (finish_reason=stop / DONE) with
@@ -468,6 +488,10 @@ final class _PolicyProvider extends LlmProvider
         // capped so a throttled turn surfaces instead of hanging.
         var rateLimitRetries = 0;
         var rateLimitWaited = Duration.zero;
+        // The 5xx budget is per REQUEST (one send), like the 429 budget
+        // above, and separate from it and from the shared recovery.
+        var serverErrorRetries = 0;
+        var serverErrorWaited = Duration.zero;
         // The empty-completion budget is per REQUEST (one send), like the
         // 429 budget above, and separate from both it and the shared
         // recovery: a 429 never spends it, and an empty completion never
@@ -817,15 +841,52 @@ final class _PolicyProvider extends LlmProvider
                 transient: true));
             return;
           }
-          if (published ||
-              error.requiresUserAction ||
-              !retryable ||
-              attempt + 1 == attempts) {
+          if (published || error.requiresUserAction || !retryable) {
             output.add(error);
             return;
           }
-          output.add(StreamNotice(
-              'Pool member ${target.id} failed; trying the next member.'));
+          if (attempt + 1 < attempts) {
+            output.add(StreamNotice(
+                'Pool member ${target.id} failed; trying the next member.'));
+            continue;
+          }
+          // Dedicated 5xx loop: once the pool is exhausted, a
+          // pre-publication server error (Cloudflare 520, 502, 503, …)
+          // retries with backoff on its OWN per-request budget, so a
+          // transient gateway failure does not end the turn on the first
+          // attempt when there is no other member to fail over to. A
+          // healthy member is still tried first (failover above). The
+          // gate cooldown still applies on 503. Exhausted (or disabled),
+          // the error surfaces below unchanged.
+          if ((error.statusCode ?? 0) >= 500) {
+            final limit = policy.limits.serverErrorRetries;
+            if (limit > 0 && serverErrorRetries < limit) {
+              final base =
+                  serverErrorBackoffFirst * (1 << serverErrorRetries);
+              final capped =
+                  base > serverErrorBackoffCap ? serverErrorBackoffCap : base;
+              final u = policy.transportJitter?.call() ??
+                  _transportRandomInstance.nextDouble();
+              final delay = Duration(
+                  milliseconds:
+                      (capped.inMilliseconds * (0.5 + 0.5 * u)).round());
+              if (serverErrorWaited + delay <= serverErrorBackoffWorstCase) {
+                serverErrorRetries++;
+                serverErrorWaited += delay;
+                output.add(StreamNotice('server error (HTTP '
+                    '${error.statusCode}) - attempt '
+                    '${serverErrorRetries + 1}/${limit + 1}, '
+                    'next in ~${delay.inSeconds}s'));
+                final waited =
+                    await policy.transportWait(delay, cancelled.future);
+                if (!waited || !live) return; // cancellation wins
+                attempts = attempt + 2; // room for exactly this retry
+                continue pool;
+              }
+            }
+          }
+          output.add(error);
+          return;
         }
       } catch (error) {
         if (live) output.add(StreamError('provider policy failed: $error'));

@@ -86,7 +86,10 @@ Future<void> main(List<String> args) async {
     'max_sub_agent_concurrency',
     'requests_per_minute',
     'min_request_interval_ms',
-    'max_concurrent_requests'
+    'max_concurrent_requests',
+    'rate_limit_retries',
+    'server_error_retries',
+    'empty_response_retries'
   };
   final themeKeys = {
     'theme.variant',
