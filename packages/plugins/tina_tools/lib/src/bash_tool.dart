@@ -141,6 +141,19 @@ class BashTool extends ProcessToolBase {
               'description':
                   'Additional existing directories to read and write for this invocation and its children. Includes creation, deletion and renaming. Reviewed with the command; network and protected-path restrictions remain. Use the narrowest existing parent.'
             },
+            'env': {
+              'type': 'object',
+              'additionalProperties': {'type': 'string'},
+              'description':
+                  'Per-call environment overrides, e.g. PUB_CACHE. HOME, PATH and loader variables are managed by tina.',
+            },
+            'max_output_chars': {
+              'type': 'integer',
+              'minimum': 1000,
+              'maximum': 64000,
+              'description':
+                  'Maximum returned output characters (default 24000). Larger output can be inspected by reference using process.',
+            },
             'working_directory': {
               'type': 'string',
               'description':
@@ -197,6 +210,7 @@ class BashTool extends ProcessToolBase {
     final String command;
     final String? directory;
     try {
+      validateProcessFields(input, schema.inputSchema);
       directory = processWorkingDirectory(
           input, readWorkingDirectory?.call() ?? workingDirectory);
       command = requiredString(input, 'command');

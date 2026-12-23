@@ -13,6 +13,11 @@ String commandText(String program, Iterable<Object?> args) =>
 
 String _path(Map<String, dynamic> input) =>
     '${input['filePath'] ?? input['path'] ?? '.'}';
+ToolDescription describeSearch(Map<String, dynamic> input) =>
+    ToolDescription(title: 'Search file contents', target: _path(input), fields: {
+      'Query': '${input['query'] ?? ''}',
+      if (input['glob'] != null) 'File pattern': '${input['glob']}',
+    });
 ToolDescription describeRead(Map<String, dynamic> input) =>
     ToolDescription(title: 'Read file', target: _path(input), fields: {
       if (input['offset'] != null) 'Start line': '${input['offset']}',
@@ -35,8 +40,8 @@ ToolDescription describeBash(Map<String, dynamic> input) => ToolDescription(
         target: '${input['command'] ?? ''}',
         fields: {
           'Command': '${input['command'] ?? ''}',
-          if (input['working_directory'] != null)
-            'Directory': '${input['working_directory']}',
+          if (input['working_directory'] != null || input['workdir'] != null)
+            'Directory': '${input['working_directory'] ?? input['workdir']}',
         });
 ToolDescription describeExec(Map<String, dynamic> input) {
   final program =
@@ -80,13 +85,14 @@ ToolDescription describeExec(Map<String, dynamic> input) {
       target: command,
       fields: {
         'Command': command,
-        if (input['working_directory'] != null)
-          'Directory': '${input['working_directory']}',
+        if (input['working_directory'] != null || input['workdir'] != null)
+          'Directory': '${input['working_directory'] ?? input['workdir']}',
       });
 }
 
 ToolDescription describeProcess(Map<String, dynamic> input) => ToolDescription(
     title: switch (input['action']) {
+      'output' => 'Read retained process output',
       'cancel' => 'Stop background process',
       'wait' => 'Wait for background process',
       _ => 'Check background process',

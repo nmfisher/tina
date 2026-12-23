@@ -270,7 +270,11 @@ final class ProviderPolicyPlugin extends AgentPlugin implements ModelAccess {
     _global.estimated += estimated;
   }
 
-  void _book(_Spend spend, bool child, String turnId, TokenUsage usage) {
+  void _book(_Spend spend, bool child, String turnId, TokenUsage usage,
+      {required String model,
+      required String providerTarget,
+      required String purpose,
+      required int elapsedMs}) {
     final value = EntryUsage.fromTokens(usage);
     final estimated = usage.estimated ? _tokens(value) : 0;
     final measured = usage.estimated ? const EntryUsage() : value;
@@ -280,6 +284,10 @@ final class ProviderPolicyPlugin extends AgentPlugin implements ModelAccess {
         usage: measured,
         estimatedTokens: estimated,
         child: child,
+        model: model,
+        providerTarget: providerTarget,
+        purpose: purpose,
+        elapsedMs: elapsedMs,
         at: DateTime.now().toUtc().toIso8601String()));
   }
 
@@ -441,6 +449,7 @@ final class _PolicyProvider extends LlmProvider
     var live = true;
     void Function()? settleActive;
     final turnId = policy._turnId;
+    final purpose = providerRequestPurpose ?? (child ? 'child' : 'agent');
     void cancel() {
       if (!live) return;
       live = false;
@@ -536,6 +545,7 @@ final class _PolicyProvider extends LlmProvider
             published = false;
             reasoned = false;
             empty = null;
+            final attemptWatch = Stopwatch()..start();
             if (gate.waiting)
               output
                   .add(StreamNotice('Waiting for ${target.id} request slot…'));
@@ -582,7 +592,11 @@ final class _PolicyProvider extends LlmProvider
                       TokenUsage(
                           inputTokens: estimate,
                           outputTokens: 0,
-                          estimated: true));
+                          estimated: true),
+                  model: model,
+                  providerTarget: target.id,
+                  purpose: purpose,
+                  elapsedMs: attemptWatch.elapsedMilliseconds);
             }
 
             settleActive = settle;

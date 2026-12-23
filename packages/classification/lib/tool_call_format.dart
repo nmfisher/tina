@@ -74,6 +74,7 @@ final class ToolCallFormatReviewer {
     this.readTimeout,
     this.readWorkspace,
     this.maxRewrites = 2,
+    this.reviewRoutineCalls = true,
   }) {
     if (maxRewrites < 0) throw ArgumentError.value(maxRewrites, 'maxRewrites');
   }
@@ -87,6 +88,7 @@ final class ToolCallFormatReviewer {
     String Function()? readWorkspace,
   }) => ToolCallFormatReviewer(
     terminal: terminal,
+    reviewRoutineCalls: false,
     enabled: enabled,
     readTimeout: readTimeout,
     readWorkspace: readWorkspace,
@@ -103,6 +105,10 @@ final class ToolCallFormatReviewer {
   final Duration Function()? readTimeout;
   final String Function()? readWorkspace;
   final int maxRewrites;
+
+  /// Routine calls use local validation in the CLI. Explicit reviewers can
+  /// still request a full judgment for each call.
+  final bool reviewRoutineCalls;
   JudgmentCancellation? _active;
   bool _closed = false;
   String? _inputId;
@@ -195,6 +201,10 @@ final class ToolCallFormatReviewer {
       }
     }
 
+    if (!reviewRoutineCalls && _routineCall(call, workspace, resolvedPath)) {
+      _rejected = 0;
+      return;
+    }
     final token = JudgmentCancellation();
     _active = token;
     final stopped = Completer<void>();
@@ -320,6 +330,39 @@ final class ToolCallFormatReviewer {
       lease?.close();
       if (identical(_active, token)) _active = null;
     }
+  }
+
+  bool _routineCall(ToolUse call, String? workspace, String? resolvedPath) {
+    if (_fileTools.contains(call.name)) {
+      return workspace != null &&
+          resolvedPath != null &&
+          (p.equals(workspace, resolvedPath) ||
+              p.isWithin(workspace, resolvedPath));
+    }
+    if (call.name == 'exec') {
+      final program = call.input['program'];
+      final args = call.input['args'];
+      return program is String &&
+          program.isNotEmpty &&
+          !{
+            'sh',
+            'bash',
+            'zsh',
+            'dash',
+            'fish',
+            'env',
+          }.contains(p.basename(program)) &&
+          (args == null || args is List && args.every((arg) => arg is String));
+    }
+    final command = call.input['command'];
+    if (command is! String || command.isEmpty) return true;
+    // Ordinary commands and pipelines need no presentation judgment. Keep
+    // the optional reviewer for explicit wrappers and substantial scripts.
+    return command.length <= 2000 &&
+        !command.contains('\n') &&
+        !RegExp(
+          r'(^|[;&]\s*)cd\s|\b(?:bash|sh|zsh)\s+-c\b|\b(?:function|for|while)\s',
+        ).hasMatch(command);
   }
 
   void _reject(TurnContext context, {required bool fileCall, String? detail}) {

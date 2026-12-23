@@ -230,6 +230,8 @@ void attachModePolicy(ToolsPlugin plugin) {
       target: commandDescription.target,
       fields: {
         ...commandDescription.fields,
+        if (review.invocationEnvironment.isNotEmpty)
+          'Environment overrides': review.invocationEnvironment.keys.join(', '),
         if (unconfined) 'Access': 'Host filesystem and network',
         if (network && !unconfined)
           'Network': review.networkReason ?? 'Requested for this invocation',
@@ -261,6 +263,8 @@ void attachModePolicy(ToolsPlugin plugin) {
         'arguments': request.arguments,
         'cwd': request.workingDirectory,
         'stdin': request.stdin,
+        if (review.invocationEnvironment.isNotEmpty)
+          'environment_overrides': review.invocationEnvironment,
         'runtime_read_paths': plugin.osPlan.runtimeReadPaths,
         'required_permissions': [
           for (final p in review.requiredPermissions) p.name

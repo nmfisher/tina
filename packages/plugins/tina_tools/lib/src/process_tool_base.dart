@@ -33,6 +33,8 @@ abstract class ProcessToolBase implements Tool {
   Future<ToolResult> runRequest(ProcessRequest request,
       {ProcessControl? control, Map<String, dynamic> input = const {}}) async {
     bool? readOnly;
+    late final Map<String, String> invocationEnvironment;
+    late final int outputLimit;
     bool network;
     bool background;
     bool outsideSandbox;
@@ -41,6 +43,8 @@ abstract class ProcessToolBase implements Tool {
     List<String> readDirectories;
     List<String> writeDirectories;
     try {
+      invocationEnvironment = processEnvironment(input);
+      outputLimit = outputLimitFrom(input);
       final access = input['access'];
       if (access != null &&
           !{'read-only', 'workspace-write'}.contains(access)) {
@@ -84,6 +88,7 @@ abstract class ProcessToolBase implements Tool {
     }
     // Declare requirements; the runner reviews the whole invocation once.
     control = (control ?? const ProcessControl()).copyWith(
+      invocationEnvironment: invocationEnvironment,
       readOnlyRequested: readOnly,
       networkRequested: network,
       networkReason: reason,
@@ -99,7 +104,8 @@ abstract class ProcessToolBase implements Tool {
     final watch = Stopwatch()..start();
     final outcome = await runner.run(request, control: control);
     watch.stop();
-    return processOutcomeResult(outcome, elapsed: watch.elapsed);
+    return processOutcomeResult(outcome,
+        elapsed: watch.elapsed, maxOutputChars: outputLimit);
   }
 
   /// Shared input validation: an optional timeout in seconds.
@@ -109,11 +115,32 @@ abstract class ProcessToolBase implements Tool {
   }
 }
 
-ToolResult processOutcomeResult(RunOutcome outcome, {Duration? elapsed}) {
+const defaultOutputChars = 24000;
+
+int outputLimitFrom(Map<String, dynamic> input) {
+  final value = input['max_output_chars'] ?? defaultOutputChars;
+  if (value is! int || value < 1000 || value > 64000) {
+    throw const ToolValidationException(
+        'max_output_chars must be between 1000 and 64000');
+  }
+  return value;
+}
+
+String boundedOutput(String output, int limit, {String? reference}) {
+  if (output.length <= limit) return output;
+  final notice =
+      '\n… (output truncated from ${output.length} characters${reference == null ? '' : '; use process(action: "output", job_id: "$reference") to inspect retained output'}) …\n';
+  final remaining = (limit - notice.length).clamp(0, limit);
+  final head = remaining ~/ 2;
+  return '${output.substring(0, head)}$notice${output.substring(output.length - (remaining - head))}';
+}
+
+ToolResult processOutcomeResult(RunOutcome outcome,
+    {Duration? elapsed, int maxOutputChars = defaultOutputChars}) {
   return switch (outcome) {
     CommandRunning(:final id, :final output) => ToolResult(
         'Process is still running. Job ID: $id. Use process with job_id and '
-        'action status/wait/cancel; do not restart this command.\n$output',
+        'action status/wait/cancel; do not restart this command.\n${boundedOutput(output, maxOutputChars, reference: id)}',
         elapsed: elapsed),
     CommandRefused(:final reason) => ToolResult.error(reason),
     CommandBlocked(:final reason) => ToolResult.error(reason),
@@ -122,9 +149,12 @@ ToolResult processOutcomeResult(RunOutcome outcome, {Duration? elapsed}) {
       :final stdout,
       :final stderr,
       :final cancelled,
-      :final timedOut
+      :final timedOut,
+      :final outputReference
     ) =>
-      ToolResult(_report(exitCode, stdout, stderr),
+      ToolResult(
+          boundedOutput(_report(exitCode, stdout, stderr), maxOutputChars,
+              reference: outputReference),
           isError: exitCode != 0 || cancelled || timedOut,
           elapsed: elapsed,
           timedOut: timedOut,

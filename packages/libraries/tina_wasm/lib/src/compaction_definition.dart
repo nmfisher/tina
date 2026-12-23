@@ -1,5 +1,5 @@
 /// `tina/auto-compact` as the wasm engine's registry mounts it — the
-/// same plugin and the same two settings the native catalog mounts
+/// same plugin and the context-window settings the native catalog mounts
 /// (#131's pre-ceiling behavior), over the same seams: the window is
 /// resolved live through the assembly's `currentContextWindow` (the wasm
 /// roots start the same `SessionAssembly`, so it is populated there
@@ -53,6 +53,8 @@ PluginDefinition<SessionPluginContext> wasmCompactionDefinition() =>
         // compacted at the model-call boundary before it is sent.
         readOverflowEnabled: () =>
             c.settings?.read(compactionOverflowSetting).value ?? true,
+        // Reserve the projection's single supported splice for overflow.
+        readUncachedThreshold: () => 0,
       ),
       settings: [compactionThresholdSetting, compactionOverflowSetting],
       description:

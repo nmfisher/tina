@@ -64,11 +64,13 @@ class CommandCompleted extends RunOutcome {
   final String? note;
   final bool cancelled;
   final bool timedOut;
+  final String? outputReference;
   const CommandCompleted(
       {required this.exitCode,
       required this.stdout,
       required this.stderr,
       this.note,
+      this.outputReference,
       this.cancelled = false,
       this.timedOut = false});
 }
@@ -117,6 +119,7 @@ final class CommandApproval {
     this.networkReason,
     this.sandboxReason,
     this.authorization,
+    this.invocationEnvironment = const {},
     this.readDirectory,
     this.directoryAccess = const ProcessDirectoryAccess.empty(),
     bool Function()? isActive,
@@ -128,6 +131,7 @@ final class CommandApproval {
   final Set<ProcessPermission> requiredPermissions;
   final Set<ProcessPermission> missingPermissions;
   final AuthorizationRequest? authorization;
+  final Map<String, String> invocationEnvironment;
   final String? networkReason;
   final String? sandboxReason;
   final String? readDirectory;
@@ -150,7 +154,8 @@ abstract interface class ConfinedProcessRunner implements ProcessRunner {
 /// No loop or terminal dependency.
 final class ProcessControl {
   const ProcessControl(
-      {this.networkRequested = false,
+      {this.invocationEnvironment = const {},
+      this.networkRequested = false,
       this.networkReason,
       this.networkAllowed = false,
       this.outsideSandboxRequested = false,
@@ -171,6 +176,7 @@ final class ProcessControl {
       this.whenInputPending,
       this.background = false,
       this.onStarted});
+  final Map<String, String> invocationEnvironment;
   final bool networkRequested;
   final String? networkReason;
 
@@ -211,6 +217,7 @@ final class ProcessControl {
   final void Function(int pid)? onStarted;
 
   ProcessControl copyWith({
+    Map<String, String>? invocationEnvironment,
     bool? networkRequested,
     String? networkReason,
     bool? networkAllowed,
@@ -231,6 +238,8 @@ final class ProcessControl {
     bool? background,
   }) =>
       ProcessControl(
+        invocationEnvironment:
+            invocationEnvironment ?? this.invocationEnvironment,
         networkRequested: networkRequested ?? this.networkRequested,
         networkReason: networkReason ?? this.networkReason,
         networkAllowed: networkAllowed ?? this.networkAllowed,
@@ -297,12 +306,19 @@ class IoProcessRunner implements ProcessRunner {
             timedOut: reason == 'timeout');
     if (control?.isCancelled?.call() == true)
       return stopped('cancelled', '', '');
+    final environment = control?.approvedEnvironment == null &&
+            control?.invocationEnvironment.isNotEmpty == true
+        ? {
+            ...(request.environment ?? Platform.environment),
+            ...control!.invocationEnvironment
+          }
+        : request.environment;
     final Process process;
     try {
       process = await startCapturedProcess(request.command, request.arguments,
           workingDirectory: request.workingDirectory,
-          environment: request.environment,
-          includeParentEnvironment: request.environment == null);
+          environment: environment,
+          includeParentEnvironment: environment == null);
     } on ProcessException catch (e) {
       return CommandCompleted(
           exitCode: 127, stdout: '', stderr: e.message, note: 'spawn failed');

@@ -2,9 +2,19 @@
 /// event and usage types live in `stream.dart`.
 library;
 
+import 'dart:async';
+
 import 'message.dart';
 import 'stream.dart';
 import 'tools.dart';
+
+// Purpose travels with the asynchronous request, including background plugin
+// work. It is local accounting metadata and never part of a provider prompt.
+final _providerPurposeKey = Object();
+String? get providerRequestPurpose =>
+    Zone.current[_providerPurposeKey] as String?;
+T withProviderPurpose<T>(String purpose, T Function() action) =>
+    runZoned(action, zoneValues: {_providerPurposeKey: purpose});
 
 abstract class LlmProvider {
   /// The model this provider serves. The provider never changes it;

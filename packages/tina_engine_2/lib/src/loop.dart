@@ -670,7 +670,8 @@ final class AgentLoop {
       if (!observational && _cancel.cancelled) break;
       final copy = ctx.copy();
       Object? thrown;
-      final hookFuture = Future<void>.sync(() => body(p, copy));
+      final hookFuture = Future<void>.sync(
+          () => withProviderPurpose('${p.id}/$phaseName', () => body(p, copy)));
       // Observe late errors: if cancellation wins the race below, the
       // hook's eventual failure must not surface as an unhandled zone
       // error. Racing still delivers the error synchronously thrown or
@@ -1207,6 +1208,7 @@ final class AgentLoop {
         var dispatchStopped = false;
         for (final call in toolCalls) {
           ToolResult result;
+          int? guardMs, executionMs, resultHookMs;
           if (_inputs.isNotEmpty) {
             result = ToolResult('not executed: new user input received',
                 isError: true);
@@ -1241,6 +1243,7 @@ final class AgentLoop {
                 ..decision = const Decision.allow();
               String? deniedBy;
               var guardFailed = false;
+              final guardWatch = Stopwatch()..start();
               try {
                 ctx = await _phase(
                   ctx,
@@ -1258,6 +1261,8 @@ final class AgentLoop {
                 // stops here, and the error result below keeps pairing.
                 guardFailed = true;
                 dispatchStopped = true;
+              } finally {
+                guardMs = guardWatch.elapsedMilliseconds;
               }
               if (guardFailed) {
                 result = ToolResult(
@@ -1283,6 +1288,7 @@ final class AgentLoop {
                   final cancel = _cancel;
                   var active = true;
                   _toolActivity.add(ToolStarted(call));
+                  final executionWatch = Stopwatch()..start();
                   try {
                     var recorded = await exec(
                         call.input,
@@ -1306,7 +1312,9 @@ final class AgentLoop {
                             }
                           },
                         ));
+                    executionMs = executionWatch.elapsedMilliseconds;
                     ctx.toolResult = recorded;
+                    final resultWatch = Stopwatch()..start();
                     var resultPhaseFailed = false;
                     try {
                       ctx = await _phase(ctx, 'afterToolResult',
@@ -1319,6 +1327,8 @@ final class AgentLoop {
                       // holds; the turn continues to the next round.
                       resultPhaseFailed = true;
                       dispatchStopped = true;
+                    } finally {
+                      resultHookMs = resultWatch.elapsedMilliseconds;
                     }
                     if (resultPhaseFailed) {
                       result = ToolResult(
@@ -1332,6 +1342,7 @@ final class AgentLoop {
                   } catch (e) {
                     result = ToolResult('tool threw: $e', isError: true);
                   } finally {
+                    executionMs ??= executionWatch.elapsedMilliseconds;
                     active = false;
                   }
                   _toolActivity.add(ToolFinished(call, result));
@@ -1352,7 +1363,10 @@ final class AgentLoop {
                 images: result.images,
                 loadedTools: result.loadedTools,
                 isError: result.isError,
-                elapsedMs: result.elapsed?.inMilliseconds),
+                elapsedMs: result.elapsed?.inMilliseconds,
+                guardMs: guardMs,
+                executionMs: executionMs,
+                resultHookMs: resultHookMs),
           ]);
           _append(MessageAppendedEntry(
               turnId: turnId, message: message, at: _now()));

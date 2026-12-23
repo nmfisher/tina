@@ -42,3 +42,16 @@ final compactionOverflowSetting = SettingDefinition<bool>(
     defaultValue: true,
     kind: SettingKind.toggle,
     applyAt: ApplyAt.nextRequest);
+
+/// An efficiency threshold for models with no reported prefix-cache hits.
+final uncachedCompactionThresholdSetting = SettingDefinition<int>(
+    id: 'tina/auto-compact/uncached_threshold_tokens',
+    label: 'Uncached context threshold',
+    description: 'When an acting-model request reports this many input tokens '
+        'and no cache reads or writes, compact older history before the next '
+        'request, even on a model with a much larger window. 0 disables this '
+        'efficiency trigger. Ordinary overflow compaction still applies.',
+    defaultValue: 120000,
+    kind: SettingKind.integer,
+    minimum: 0,
+    applyAt: ApplyAt.nextRequest);

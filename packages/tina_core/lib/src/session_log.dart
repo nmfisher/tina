@@ -254,6 +254,10 @@ sealed class SessionEntry {
               EntryUsage.fromJson(Map<String, dynamic>.from(j['usage'] as Map)),
           estimatedTokens: (j['estimated_tokens'] as num?)?.toInt() ?? 0,
           child: j['child'] == true,
+          model: j['model'] as String?,
+          providerTarget: j['provider_target'] as String?,
+          purpose: j['purpose'] as String?,
+          elapsedMs: (j['elapsed_ms'] as num?)?.toInt(),
           at: at,
           seq: stamped,
         );
@@ -590,12 +594,20 @@ final class UsageRecordedEntry extends SessionEntry {
       this.usage = const EntryUsage(),
       this.estimatedTokens = 0,
       this.child = false,
+      this.model,
+      this.providerTarget,
+      this.purpose,
+      this.elapsedMs,
       this.at = '',
       super.seq});
   final String turnId;
   final EntryUsage usage;
   final int estimatedTokens;
   final bool child;
+  final String? model;
+  final String? providerTarget;
+  final String? purpose;
+  final int? elapsedMs;
   final String at;
   @override
   String get kind => kindName;
@@ -605,6 +617,10 @@ final class UsageRecordedEntry extends SessionEntry {
       usage: usage,
       estimatedTokens: estimatedTokens,
       child: child,
+      model: model,
+      providerTarget: providerTarget,
+      purpose: purpose,
+      elapsedMs: elapsedMs,
       at: at,
       seq: seq);
   @override
@@ -614,6 +630,10 @@ final class UsageRecordedEntry extends SessionEntry {
         'usage': usage.toJson(),
         'estimated_tokens': estimatedTokens,
         'child': child,
+        if (model != null) 'model': model,
+        if (providerTarget != null) 'provider_target': providerTarget,
+        if (purpose != null) 'purpose': purpose,
+        if (elapsedMs != null) 'elapsed_ms': elapsedMs,
         if (at.isNotEmpty) 'at': at
       };
   @override
@@ -623,10 +643,14 @@ final class UsageRecordedEntry extends SessionEntry {
       usage == other.usage &&
       estimatedTokens == other.estimatedTokens &&
       child == other.child &&
+      model == other.model &&
+      providerTarget == other.providerTarget &&
+      purpose == other.purpose &&
+      elapsedMs == other.elapsedMs &&
       at == other.at;
   @override
-  int get hashCode =>
-      Object.hash(kindName, turnId, usage, estimatedTokens, child, at);
+  int get hashCode => Object.hash(kindName, turnId, usage, estimatedTokens,
+      child, model, providerTarget, purpose, elapsedMs, at);
 }
 
 /// History was compacted: derived-message positions [replacedFrom]..

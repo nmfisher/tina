@@ -92,6 +92,43 @@ final class _Projection extends AgentPlugin implements MessageProjection {
 }
 
 void main() {
+  test('uncached measured usage compacts early and keeps a closed recent batch',
+      () async {
+    final provider = ScriptedProvider([
+      scriptedReply('',
+          calls: [const ToolUseBlock(id: 'a', name: 'read', input: {})]),
+      scriptedReply('',
+          calls: [const ToolUseBlock(id: 'b', name: 'read', input: {})]),
+      scriptedReply('handoff'),
+      scriptedReply('done'),
+    ]);
+    final plugin = CompactionPlugin(readContextWindow: () => 1000000);
+    final loop = AgentLoop(provider: provider, plugins: [plugin]);
+    loop.mountPlugin(plugin);
+    var count = 0;
+    loop.registerExecutor('read', (_) async {
+      count++;
+      loop.recordUsage(UsageRecordedEntry(
+          turnId: 't1',
+          model: provider.model,
+          purpose: 'agent',
+          usage: EntryUsage(inputTokens: count == 1 ? 50000 : 130000)));
+      return ToolResult('x' * 100000);
+    });
+    await loop.runTurn(const Input('read two files', id: 't1'));
+    expect(provider.requests, hasLength(4));
+    final finalRequest = provider.requests.last;
+    expect(finalRequest.messages.first.isSynthetic, isTrue);
+    final calls = finalRequest.messages
+        .expand((m) => m.content)
+        .whereType<ToolUseBlock>();
+    final results = finalRequest.messages
+        .expand((m) => m.content)
+        .whereType<ToolResultBlock>();
+    expect(calls.map((call) => call.id), ['b']);
+    expect(results.map((result) => result.toolUseId), ['b']);
+  });
+
   test(
     'first turn overflow includes completed tool pairs from the turn',
     () async {

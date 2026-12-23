@@ -503,13 +503,16 @@ class ModePlugin extends AgentPlugin implements ModeControl, ModePolicySource {
       final judge = classifier;
       final result = judge == null
           ? const PermissionJudgment(null, 'not configured')
-          : await judge.classify(
-              evidence,
-              whenCancelled: Future.any([
-                if (turn != null) turn.whenCancelled,
-                _changed.future,
-                _closedSignal.future,
-              ]),
+          : await withProviderPurpose(
+              'approval',
+              () => judge.classify(
+                evidence,
+                whenCancelled: Future.any([
+                  if (turn != null) turn.whenCancelled,
+                  _changed.future,
+                  _closedSignal.future,
+                ]),
+              ),
             );
       if (invalid()) return ApprovalDecision.deny;
       if (revision != policyRevision) return reconsider();

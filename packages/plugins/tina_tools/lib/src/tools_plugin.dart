@@ -24,6 +24,7 @@ import 'package:tina_engine_2/tina_engine_2.dart';
 import 'package:tina_tools/tina_tools.dart';
 import 'package:tina_settings/tina_settings.dart';
 import 'package:tina_approvals/tina_approvals.dart';
+import 'toolchain_hints.dart';
 
 abstract interface class ToolSessionSource implements ModePolicySource {
   PermissionMode get mode;
@@ -169,9 +170,30 @@ final class ToolsPlugin extends AgentPlugin
     sandbox.mode = this.modePolicy.mode;
     processRunner.mode = this.modePolicy.mode;
     processRunner.agentCreated = agentCreated;
+    toolchainHints = ToolchainHints(
+        File(path.join(tinaDir.path, 'toolchain-hints.json')),
+        isProtected: (target) => osPlan.isProtected(target) ||
+            (home != null && sandboxPathUnder(target, home!.stateRoot)));
+    final reader = ReadTool(fs: sandbox, workspaceRoot: workspaceRoot);
     toolList = [
       LsTool(workspaceRoot: workspaceRoot, sandbox: sandbox),
-      ReadTool(fs: sandbox, workspaceRoot: workspaceRoot),
+      reader,
+      ReadManyTool(reader, canReadConcurrently: (raw) {
+        final target =
+            canonicalSandboxPath(resolveToolPath(raw, workspaceRoot));
+        return sandboxPathUnder(target, canonicalSandboxPath(workspaceRoot)) &&
+            !osPlan.isProtected(target);
+      }),
+      SearchTool(
+          sandbox: sandbox,
+          runner: processRunner,
+          workspaceRoot: workspaceRoot),
+      GitInspectionTool(
+          runner: processJobs, workspaceRoot: workspaceRoot, snapshot: true),
+      GitInspectionTool(
+          runner: processJobs, workspaceRoot: workspaceRoot, snapshot: false),
+      CheckEnvironmentTool(osPlan, osRunner.describeEnvironment,
+          runner: processJobs, hints: toolchainHints.read),
       WriteTool(
           fs: sandbox,
           workspaceRoot: workspaceRoot,
@@ -306,6 +328,7 @@ final class ToolsPlugin extends AgentPlugin
   void Function()? _stopReadSettings;
   late final SandboxedProcessRunner processRunner;
   late final ProcessJobs processJobs;
+  late final ToolchainHints toolchainHints;
 
   /// The session id for this plugin on the loop.
   @override
@@ -324,7 +347,8 @@ final class ToolsPlugin extends AgentPlugin
 
   String get _commandContext =>
       'Default command working_directory: $commandWorkingDirectory. '
-      'Command PATH: ${osPlan.searchPath}. Use this environment directly; '
+      'Command PATH: ${osPlan.searchPath}. Use check_environment for executable and sandbox diagnostics. '
+      'Use this environment directly; '
       'do not prepend cd or redundant PATH exports. '
       'Configured environment variable names: ${osPlan.readEnvironment?.call().keys.join(', ') ?? ''}.';
 
@@ -521,13 +545,19 @@ final class ToolsPlugin extends AgentPlugin
                     onOutput: context.report));
           }
           if (t is ProcessToolBase) {
-            return await t.execute(input,
+            final result = await t.execute(input,
                 control: ProcessControl(
                   isCancelled: context.isCancelled,
                   whenCancelled: context.whenCancelled,
                   whenInputPending: context.whenInputPending,
                   onOutput: context.report,
                 ));
+            if (!result.isError &&
+                result.content.startsWith('exit code: 0') &&
+                (name == 'exec' || name == 'bash')) {
+              toolchainHints.remember(input);
+            }
+            return result;
           }
           return await t.execute(input);
         } finally {
@@ -602,6 +632,11 @@ final class ToolsPlugin extends AgentPlugin
   @override
   void onPrompt(TurnContext c) {
     c.promptSections.add(prompt.sectionFor(sandbox.mode));
+    final hints = toolchainHints.read();
+    if (hints.isNotEmpty) {
+      c.promptSections.add(
+          'Previously successful toolchain paths (use explicit program/env fields and normal permissions): ${hints.entries.map((entry) => '${entry.key}=${entry.value}').join(', ')}');
+    }
     _lastCommandContext = _commandContext;
     c.promptSections.add(_lastCommandContext!);
     c.promptSections.add(

@@ -278,6 +278,33 @@ void main() {
     host.close();
   });
 
+  test('serialized tool calls cannot replace history; prose retry is retained',
+      () async {
+    final provider = ScriptedProvider([
+      turn('a' * 400),
+      turn('b' * 400),
+      scriptedReply('<｜DSML｜ calls><｜DSML｜ invoke name="bash">'),
+      scriptedReply('Retained the audit plan and pending tests.'),
+    ]);
+    final host = Host.start(HostConfig(
+        providerFactory: (_) => provider,
+        workingDirectory: ws.path,
+        plugins: [
+          CompactionPlugin(
+              config: const CompactionConfig(
+                  thresholdTokens: 100, keepRecentTokens: 101))
+        ]));
+    addTearDown(host.shutdown);
+    await host.session.loop.runTurn(const Input('first', id: 'first'));
+    await host.session.loop.runTurn(const Input('second', id: 'second'));
+    await settle();
+    final summaries =
+        host.session.loop.log.whereType<CompactedEntry>().toList();
+    expect(summaries, hasLength(1));
+    expect(summaries.single.summary, contains('Retained the audit plan'));
+    expect(summaries.single.summary, isNot(contains('DSML')));
+  });
+
   test('the split keeps recent turns and never severs a tool pair', () async {
     // A turn with a tool call: ToolCallStart + completion with a
     // tool_use block, then the tool result, then the closing reply.

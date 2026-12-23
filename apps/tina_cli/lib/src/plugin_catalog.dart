@@ -109,9 +109,9 @@ final toolCallFormatSetting = SettingDefinition<bool>(
   id: 'tina/classification/tool_call_format',
   label: 'Check tool calls before running',
   description:
-      'Use the configured Typesafe model to check command formatting and file paths. '
-      'Ask the agent to rewrite concrete command or path mistakes before approval '
-      'and execution. Requires tina/classification and a Typesafe API key.',
+      'Validate routine commands and workspace file paths locally. Use Typesafe '
+      'for more involved command formatting and external path reviews. Requires '
+      'tina/classification and a Typesafe API key for remote reviews.',
   defaultValue: true,
   kind: SettingKind.toggle,
   applyAt: ApplyAt.nextRequest,
@@ -688,8 +688,10 @@ PluginRegistry<SessionPluginContext> firstPartyPlugins() => PluginRegistry(
         // compacted at the model-call boundary before it is sent.
         readOverflowEnabled: () =>
             c.settings?.read(compactionOverflowSetting).value ?? true,
+        readUncachedThreshold: () =>
+            c.settings?.read(uncachedCompactionThresholdSetting).value ?? 120000,
       ),
-      settings: [compactionThresholdSetting, compactionOverflowSetting],
+      settings: [compactionThresholdSetting, compactionOverflowSetting, uncachedCompactionThresholdSetting],
       description:
           'Summarizes older conversation history when context grows large to make room for more work. The trigger follows the active model\'s context window (80% by default) and can be overridden in settings; a request that would not fit the window is compacted before it is sent.',
       live: true,

@@ -100,6 +100,32 @@ TurnContext _context({
 
 void main() {
   test(
+    'routine commands and workspace file paths need no remote format judgment',
+    () async {
+      final reviewer = ToolCallFormatReviewer(
+        terminal: _Output(),
+        readWorkspace: () => '/workspace/project',
+        reviewRoutineCalls: false,
+        open: () => throw StateError('routine call must be validated locally'),
+      );
+      for (final context in [
+        _context(tool: 'bash', input: {'command': 'git show HEAD | head -20'}),
+        _context(
+          tool: 'exec',
+          input: {
+            'program': 'git',
+            'args': ['status'],
+          },
+        ),
+        _context(tool: 'read', input: {'filePath': 'lib/example.dart'}),
+      ]) {
+        await reviewer.review(context);
+        expect(context.decision.kind, DecisionKind.allow);
+      }
+    },
+  );
+
+  test(
     'file path rewrites precede permission review and preserve edit contents',
     () async {
       const correct = '/Volumes/T7/projects/zombie_golf/lib/main.dart';

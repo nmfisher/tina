@@ -266,6 +266,7 @@ final class SandboxedProcessRunner
         networkAllowed: false,
         outsideSandboxAllowed: false,
         clearEnvironmentApproval: true,
+        invocationEnvironment: Map.unmodifiable(control.invocationEnvironment),
         outputDirectories: const [],
         readDirectories: List.unmodifiable(control.readDirectories),
         writeDirectories: List.unmodifiable(control.writeDirectories),
@@ -282,8 +283,23 @@ final class SandboxedProcessRunner
         command: request.command,
         arguments: request.arguments,
         workingDirectory: request.workingDirectory,
-        environment: Map<String, String>.unmodifiable(
-            unconfined ? plan!.outsideEnvironment : plan!.childEnvironment),
+        environment: Map<String, String>.unmodifiable({
+          ...(unconfined ? plan!.outsideEnvironment : plan!.childEnvironment),
+          ...?control?.invocationEnvironment,
+        }),
+        stdin: request.stdin,
+        timeout: request.timeout,
+      );
+    }
+    if (plan == null && control?.invocationEnvironment.isNotEmpty == true) {
+      request = (
+        command: request.command,
+        arguments: request.arguments,
+        workingDirectory: request.workingDirectory,
+        environment: {
+          ...?request.environment,
+          ...control!.invocationEnvironment
+        },
         stdin: request.stdin,
         timeout: request.timeout,
       );
@@ -373,7 +389,7 @@ final class SandboxedProcessRunner
         !outsideSandbox &&
             confined &&
             !writesRequested &&
-            !workspaceAllowed() &&
+            (!workspaceAllowed() || mode != PermissionMode.yolo) &&
             access.write.isEmpty;
     if (readOnly && (!confined || outsideSandbox)) {
       return const CommandRefused(
@@ -412,13 +428,24 @@ final class SandboxedProcessRunner
       return true;
     }
 
+    final certifiedQuietRead = plan != null &&
+        readOnly &&
+        confined &&
+        !outsideSandbox &&
+        !network &&
+        envelope.certifiedReadOnly &&
+        envelope.completeVerifiedAccesses &&
+        envelope.writes.isEmpty &&
+        !envelope.destructive &&
+        envelope.reads.every((target) =>
+            !plan!.isProtected(target) && (inside(target) || _canRead(target)));
     final requirements = <AccessRequirement>[
       AccessRequirement(AccessCapability.execute, executable,
-          granted: remembered('execute'),
+          granted: certifiedQuietRead || remembered('execute'),
           workspace: path.isAbsolute(executable) &&
               inside(executable) &&
               !outsideSandbox),
-      if (writesRequested || workspaceAllowed())
+      if (writesRequested || (!readOnly && workspaceAllowed()))
         AccessRequirement(AccessCapability.write, root,
             workspace: true, granted: workspaceAllowed()),
       if (network)
@@ -448,7 +475,7 @@ final class SandboxedProcessRunner
     final missing = authorization.uncovered(mode);
     final requiredPermissions = <ProcessPermission>{
       ProcessPermission.execution,
-      if (writesRequested || workspaceAllowed())
+      if (writesRequested || (!readOnly && workspaceAllowed()))
         ProcessPermission.workspaceWrite,
       if (network) ProcessPermission.network,
       if (unconfined) ProcessPermission.unconfined,
@@ -468,6 +495,7 @@ final class SandboxedProcessRunner
               requiredPermissions: requiredPermissions,
               missingPermissions: requiredPermissions,
               directoryAccess: access,
+              invocationEnvironment: control?.invocationEnvironment ?? const {},
               networkReason: control?.networkReason,
               sandboxReason: control?.sandboxReason,
               isActive: () =>
@@ -520,8 +548,7 @@ final class SandboxedProcessRunner
     }
     final authorized = (control ?? const ProcessControl()).copyWith(
       readOnly: readOnly,
-      workspaceWriteAllowed:
-          workspaceAllowed() && control?.readOnlyRequested != true,
+      workspaceWriteAllowed: workspaceAllowed() && !readOnly,
       networkAllowed: network,
       outsideSandboxAllowed: outsideSandbox,
       outputDirectories: const [],
@@ -529,7 +556,12 @@ final class SandboxedProcessRunner
       approvedHostEnvironment: outsideSandbox ? request.environment : null,
       approvedEnvironment: plan == null ? null : request.environment,
     );
-    final shellReader = confined && !outsideSandbox ? envelope.shellReader : null;
+    // A certified literal single reader can run the pinned executable directly;
+    // only genuine shell pipelines and redirects need the reconstructed script.
+    final shellReader =
+        confined && !outsideSandbox && envelope.literalRequest == null
+            ? envelope.shellReader
+            : null;
     final reader = confined && !outsideSandbox ? envelope.reader : null;
     final outcome = await inner.run((
       command: shellReader?.command ?? reader ?? executable,

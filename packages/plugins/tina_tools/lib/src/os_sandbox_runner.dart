@@ -541,6 +541,9 @@ final class OsSandboxRunner implements ConfinedProcessRunner {
     final plan = this
         .plan
         .withDirectoryAccess(access, environment: control?.approvedEnvironment);
+    // Only the gate's reviewed snapshot supplies overrides to the jail.
+    // The raw process backend must not merge unapproved invocation variables.
+    control = control?.copyWith(invocationEnvironment: const {});
     if (control?.outsideSandboxRequested == true &&
         (control?.outsideSandboxAllowed != true ||
             control?.networkAllowed != true)) {

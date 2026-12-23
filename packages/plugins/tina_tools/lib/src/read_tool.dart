@@ -27,7 +27,7 @@ class ReadTool implements Tool {
             workspaceRoot: workspaceRoot);
 
   static const int defaultLimit = 2000;
-  static const int byteCap = 50 * 1024;
+  static const int byteCap = 24000;
 
   @override
   ToolSchema get schema => const ToolSchema(
@@ -35,7 +35,7 @@ class ReadTool implements Tool {
         name: 'read',
         description:
             'Read a text file. Returns lines numbered "N: <line>". Default '
-            'limit is 2000 lines and ~50KB. Use offset/limit (1-indexed) for '
+            'limit is 2000 lines and 24000 characters. Use offset/limit (1-indexed) for '
             'larger files. Images and other binaries are named and refused '
             'with their format — tina cannot view images, and no retry will '
             'change that; SVG markup is returned as text.',
@@ -50,6 +50,11 @@ class ReadTool implements Tool {
               'type': 'integer',
               'description': '1-indexed first line to include.',
             },
+            'max_chars': {
+              'type': 'integer',
+              'minimum': 1000,
+              'maximum': byteCap
+            },
             'limit': {
               'type': 'integer',
               'description': 'Maximum number of lines to include.',
@@ -61,8 +66,8 @@ class ReadTool implements Tool {
 
   @override
   Future<ToolResult> execute(Map<String, dynamic> input) async {
-    final rawPath = input['filePath'] as String?;
-    if (rawPath == null || rawPath.isEmpty) {
+    final rawPath = input['filePath'];
+    if (rawPath is! String || rawPath.isEmpty) {
       return ToolResult.error('filePath is required');
     }
     // The boundary precedes any existence probe: resolve and route the
@@ -93,10 +98,10 @@ class ReadTool implements Tool {
     final text = utf8.decode(bytes, allowMalformed: true);
     final lines = const LineSplitter().convert(text);
 
-    final offset = (input['offset'] as int?) ?? 1;
-    final limit = (input['limit'] as int?) ?? defaultLimit;
-    if (offset < 1) {
-      return ToolResult.error('offset must be >= 1');
+    final offset = input['offset'] ?? 1;
+    final limit = input['limit'] ?? defaultLimit;
+    if (offset is! int || offset < 1 || limit is! int || limit < 1) {
+      return ToolResult.error('offset and limit must be positive integers');
     }
     final startIdx = offset - 1;
     final endIdx = (startIdx + limit).clamp(0, lines.length);
@@ -105,10 +110,12 @@ class ReadTool implements Tool {
           '${lines.length} lines)');
     }
 
+    final maxChars =
+        (input['max_chars'] as int? ?? byteCap).clamp(1000, byteCap);
     final width = endIdx.toString().length;
     final out = StringBuffer();
     var bytesWritten = 0;
-    var lastIncluded = startIdx;
+    var lastIncluded = startIdx - 1;
     // An SVG is an image written as text: the model can read the markup,
     // so it is returned — with the file named for what it is.
     if (offset == 1 && looksLikeSvg(bytes)) {
@@ -128,15 +135,20 @@ class ReadTool implements Tool {
     for (var i = startIdx; i < endIdx; i++) {
       final lineNo = (i + 1).toString().padLeft(width);
       final entry = '$lineNo: ${lines[i]}\n';
-      if (bytesWritten + entry.length > byteCap) {
-        out.write('… (truncated at $byteCap bytes)\n');
+      if (bytesWritten + entry.length > maxChars) {
+        if (bytesWritten == 0) {
+          out.write(
+              '${entry.substring(0, maxChars - 80)}… (line $lineNo truncated)\n');
+          lastIncluded = i;
+        }
+        out.write('… (output limit reached; use offset ${lastIncluded + 2})\n');
         break;
       }
       out.write(entry);
       bytesWritten += entry.length;
       lastIncluded = i;
     }
-    if (lastIncluded + 1 < lines.length && bytesWritten <= byteCap) {
+    if (lastIncluded + 1 < lines.length && bytesWritten <= maxChars) {
       out.write(
           '… (${lines.length - (lastIncluded + 1)} more lines; use offset/limit)\n');
     }

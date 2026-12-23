@@ -35,6 +35,8 @@ export 'src/process_runner.dart';
 export 'src/process_jobs.dart';
 export 'src/process_tool_base.dart';
 export 'src/read_tool.dart';
+export 'src/read_many_tool.dart';
+export 'src/inspection_tools.dart';
 export 'src/read_directories.dart';
 export 'src/write_directories.dart';
 export 'src/sandbox_failure.dart';

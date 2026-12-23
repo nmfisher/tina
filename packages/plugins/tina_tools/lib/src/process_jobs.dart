@@ -160,6 +160,8 @@ final class ProcessJobs implements ProcessRunner {
   void Function(List<JobRecord>)? onChange;
   final List<JobRecord> _records = [];
   final _jobs = <String, _Job>{};
+  final _outputHistory = <String, (int, CommandCompleted)>{};
+  static const _outputHistoryLimit = 16;
   int _next = 0;
   bool _closed = false;
 
@@ -193,6 +195,7 @@ final class ProcessJobs implements ProcessRunner {
   /// A cut to [toSeq]: the records first written at or after it go, with
   /// the live jobs behind them stopped — the rewind rejected that work.
   void cut(int toSeq) {
+    _outputHistory.removeWhere((_, entry) => entry.$1 >= toSeq);
     final dropped = _records.where((r) => r.seq >= toSeq).toList();
     if (dropped.isEmpty) return;
     for (final record in dropped) {
@@ -273,6 +276,7 @@ final class ProcessJobs implements ProcessRunner {
     final commandLine = _commandLine(request);
     job.done = Future.sync(() => inner.run(request,
         control: ProcessControl(
+          invocationEnvironment: control?.invocationEnvironment ?? const {},
           readOnlyRequested: control?.readOnlyRequested,
           networkRequested: control?.networkRequested ?? false,
           networkReason: control?.networkReason,
@@ -325,7 +329,25 @@ final class ProcessJobs implements ProcessRunner {
         if (!job.detached && control?.isCancelled?.call() == true) job.stop();
       }));
     }
-    final result = await _wait(job, control);
+    var result = await _wait(job, control);
+    if (result is CommandCompleted &&
+        result.stdout.length + result.stderr.length > 1000) {
+      final record = _records.where((r) => r.id == job.id).firstOrNull;
+      final retained = CommandCompleted(
+          exitCode: result.exitCode,
+          stdout: result.stdout,
+          stderr: result.stderr,
+          note: result.note,
+          timedOut: result.timedOut,
+          cancelled: result.cancelled,
+          outputReference: job.id);
+      _outputHistory[job.id] =
+          (record?.seq ?? currentSeq?.call() ?? 0, retained);
+      while (_outputHistory.length > _outputHistoryLimit) {
+        _outputHistory.remove(_outputHistory.keys.first);
+      }
+      result = retained;
+    }
     if (result is! CommandRunning) {
       _jobs.remove(job.id);
       // A job that never detached and has exited needs no record: the
@@ -412,6 +434,8 @@ final class ProcessJobs implements ProcessRunner {
       {ProcessControl? control}) async {
     final id = requiredString(input, 'job_id');
     final job = _jobs[id];
+    final action = input['action'] ?? 'status';
+    if (action == 'output') return _readOutput(id, job, input);
     final record = _records.where((r) => r.id == id).firstOrNull;
     if (job == null) {
       if (record != null && record.exited) {
@@ -423,7 +447,6 @@ final class ProcessJobs implements ProcessRunner {
       return ToolResult.error(
           'No live job $id in this session. Do not automatically rerun the command.');
     }
-    final action = input['action'] ?? 'status';
     if (job.restored) {
       return _describeRestored(record ?? JobRecord(
           id: id, command: '?', pid: job.pid ?? 0, startedAt: '?',
@@ -432,19 +455,60 @@ final class ProcessJobs implements ProcessRunner {
     switch (action) {
       case 'cancel':
         job.stop();
-        return processOutcomeResult(await job.done);
+        return processOutcomeResult(_referenced(await job.done, id));
       case 'wait':
         final ms = optionalInt(input, 'wait_ms');
         if (ms != null && ms < 0)
           return ToolResult.error('wait_ms must be nonnegative');
-        return processOutcomeResult(await _wait(job, control,
-            duration: ms == null ? null : Duration(milliseconds: ms)));
+        return processOutcomeResult(_referenced(
+            await _wait(job, control,
+                duration: ms == null ? null : Duration(milliseconds: ms)),
+            id));
       case 'status':
         return processOutcomeResult(
-            job.outcome ?? CommandRunning(id, job.output));
+            _referenced(job.outcome ?? CommandRunning(id, job.output), id));
       default:
-        return ToolResult.error('action must be status, wait or cancel');
+        return ToolResult.error(
+            'action must be status, wait, cancel or output');
     }
+  }
+
+  RunOutcome _referenced(RunOutcome outcome, String id) =>
+      outcome is CommandCompleted
+          ? CommandCompleted(
+              exitCode: outcome.exitCode,
+              stdout: outcome.stdout,
+              stderr: outcome.stderr,
+              note: outcome.note,
+              cancelled: outcome.cancelled,
+              timedOut: outcome.timedOut,
+              outputReference: id,
+            )
+          : outcome;
+
+  ToolResult _readOutput(String id, _Job? job, Map<String, dynamic> input) {
+    final completed = _outputHistory[id]?.$2 ?? job?.outcome;
+    final stream = input['stream'] ?? 'stdout';
+    if (stream != 'stdout' && stream != 'stderr') {
+      return ToolResult.error('stream must be stdout or stderr');
+    }
+    final String output;
+    var running = false;
+    if (completed is CommandCompleted) {
+      output = stream == 'stdout' ? completed.stdout : completed.stderr;
+    } else if (job != null && !job.restored && job.outcome == null) {
+      output = job.output;
+      running = true;
+    } else {
+      return ToolResult.error('No retained output for $id in this session.');
+    }
+    final offset = input['offset'] ?? 0;
+    if (offset is! int || offset < 0 || offset > output.length) {
+      return ToolResult.error('offset must be between 0 and ${output.length}');
+    }
+    final end = (offset + outputLimitFrom(input)).clamp(offset, output.length);
+    final next = end < output.length ? '\n… (next offset: $end)' : '';
+    return ToolResult('${running ? 'Live combined stdout/stderr tail; offsets may shift before exit.\n' : ''}${output.substring(offset, end)}$next');
   }
 
   Future<void> close() async {
@@ -457,6 +521,7 @@ final class ProcessJobs implements ProcessRunner {
     // run and is described, never awaited.
     await Future.wait([for (final job in _jobs.values) if (!job.restored) job.done]);
     _jobs.clear();
+    _outputHistory.clear();
   }
 }
 
@@ -469,6 +534,7 @@ final class ProcessJobTool implements Tool {
           name: 'process',
           description:
               'Inspect, wait for, or cancel a background process job from bash/exec. '
+              'Use action output with stream and offset to page retained output from a truncated result. Retention is session-local and bounded. '
               'Waiting yields immediately when new user input arrives. Jobs belong to this session; after a restart the tool reports what became of a job that was running (started before the last stop, whether its pid still lives) but cannot re-attach to it.',
           inputSchema: {
             'type': 'object',
@@ -476,9 +542,19 @@ final class ProcessJobTool implements Tool {
               'job_id': {'type': 'string'},
               'action': {
                 'type': 'string',
-                'enum': ['status', 'wait', 'cancel']
+                'enum': ['status', 'wait', 'cancel', 'output']
               },
               'wait_ms': {'type': 'integer', 'minimum': 0},
+              'stream': {
+                'type': 'string',
+                'enum': ['stdout', 'stderr']
+              },
+              'offset': {'type': 'integer', 'minimum': 0},
+              'max_output_chars': {
+                'type': 'integer',
+                'minimum': 1000,
+                'maximum': 64000
+              },
             },
             'required': ['job_id']
           });

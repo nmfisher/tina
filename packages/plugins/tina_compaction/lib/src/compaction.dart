@@ -82,7 +82,7 @@ class CompactionConfig {
 /// it never enters the session's own prompt.
 String compactionSummarySystemPrompt() => '''
 You are summarizing a coding-assistant conversation for context
-preservation. Output ONLY the summary — no preamble, no closing.
+preservation. Output ONLY a prose summary — no preamble, no closing, no tool calls or serialized tool-call markup.
 Use terse markdown bullets, <= 400 words. Preserve:
 - file paths the user or assistant referenced or edited
 - decisions taken and the reason behind them
@@ -134,6 +134,7 @@ final class CompactionPlugin extends AgentPlugin {
     this.canCompact,
     this.readContextWindow,
     this.readThresholdOverride,
+    this.readUncachedThreshold,
     this.readOverflowEnabled,
   }) : assert(config.overThresholdMargin >= 1.0);
 
@@ -175,6 +176,9 @@ final class CompactionPlugin extends AgentPlugin {
   /// disables automatic compaction, matching the explicit config's
   /// `thresholdTokens <= 0` semantics. Read live each turn.
   final int? Function()? readThresholdOverride;
+  final int Function()? readUncachedThreshold;
+  int _uncachedRetryAbove = 0;
+  String? _uncachedModel;
 
   /// Whether the projected-overflow compaction is on (the
   /// `tina/auto-compact/compact_on_overflow` setting). Defaults to on.
@@ -328,7 +332,6 @@ final class CompactionPlugin extends AgentPlugin {
     if (!(canCompact?.call() ?? true)) return;
     if (_projectionServed) return; // a projection-owned view: served once
     final window = readContextWindow?.call();
-    if (window == null || window <= 0) return;
     // The FULL request as the policy's guard will size it — system
     // sections, messages (tool-call inputs and images included), pending
     // session context, the request tail and the pinned tool schemas.
@@ -345,14 +348,34 @@ final class CompactionPlugin extends AgentPlugin {
       ],
       tools: c.pinnedTools,
     );
-    if (estimate <= window * compactionBoundaryFraction) return;
+    final uncachedLimit = readUncachedThreshold?.call() ?? 120000;
+    final model = loop.provider.model;
+    if (model != _uncachedModel) {
+      _uncachedModel = model;
+      _uncachedRetryAbove = 0;
+    }
+    final uncached = _latestUncachedInput(loop, model);
+    final efficiency = uncachedLimit > 0 &&
+        uncached >= uncachedLimit &&
+        uncached >= _uncachedRetryAbove;
+    final overflow = window != null &&
+        window > 0 &&
+        estimate > window * compactionBoundaryFraction;
+    if (!overflow && !efficiency) return;
     final view = loop.derive();
-    final split = _splitAtTokenBoundary(view.messages, _keepTokens());
+    final keep = efficiency && _keepTokens() > uncachedLimit ~/ 4
+        ? uncachedLimit ~/ 4
+        : _keepTokens();
+    final split =
+        _splitAtTokenBoundary(view.messages, keep, allowInsideTurn: efficiency);
     if (split == null) return; // nothing to summarize: the policy refuses
     final cancel = _summaryCancel = CancelToken();
     unawaited(c.whenCancelled.then((_) => cancel.cancel('turn cancelled')));
     try {
-      await _compact(loop, view.messages, split, cancel);
+      final changed = await _compact(loop, view.messages, split, cancel);
+      if (efficiency) {
+        _uncachedRetryAbove = changed ? 0 : (uncached * 1.2).ceil();
+      }
     } finally {
       if (identical(_summaryCancel, cancel)) _summaryCancel = null;
     }
@@ -366,6 +389,24 @@ final class CompactionPlugin extends AgentPlugin {
     // The request is built from the context's copy: give it the view as
     // the derive now splices it, summary in place of the old half.
     c.messages = List.of(loop.derive().messages);
+  }
+
+  // Use only a measured acting-model request since the most recent splice.
+  // Classifier and summarizer usage must not trigger another compaction.
+  int _latestUncachedInput(AgentLoop loop, String model) {
+    for (final entry in loop.log.reversed) {
+      if (entry is CompactedEntry || entry is ContextClearedEntry) break;
+      if (entry is UsageRecordedEntry &&
+          entry.model == model &&
+          (entry.purpose == 'agent' || entry.purpose == 'child')) {
+        final usage = entry.usage;
+        return usage.cacheReadInputTokens == 0 &&
+                usage.cacheCreationInputTokens == 0
+            ? usage.inputTokens
+            : 0;
+      }
+    }
+    return 0;
   }
 
   @override
@@ -451,7 +492,8 @@ final class CompactionPlugin extends AgentPlugin {
   ///    everything, keep nothing.
   ///
   /// Returns null only when nothing has text to summarize.
-  _Split? _splitAtTokenBoundary(List<Message> messages, int keepTokens) {
+  _Split? _splitAtTokenBoundary(List<Message> messages, int keepTokens,
+      {bool allowInsideTurn = false}) {
     final startsTurn = _turnStarts(messages);
     if (startsTurn.isEmpty &&
         !(messages.length > 1 && messages.first.isSynthetic)) return null;
@@ -472,6 +514,18 @@ final class CompactionPlugin extends AgentPlugin {
     // means the budget swallowed the whole transcript and the fallback
     // below chooses the kept tail.
     if (cutoff > 0) {
+      if (allowInsideTurn) {
+        // Keep recent closed exchanges inside an active tool-heavy turn.
+        // Advance to the next boundary with no unpaired tool call.
+        final pending = <String>{};
+        for (var i = 0; i < messages.length - 1; i++) {
+          for (final block in messages[i].content) {
+            if (block is ToolUseBlock) pending.add(block.id);
+            if (block is ToolResultBlock) pending.remove(block.toolUseId);
+          }
+          if (i + 1 >= cutoff && pending.isEmpty) return _Split(0, i);
+        }
+      }
       for (var i = cutoff; i < messages.length; i++) {
         if (startsTurn.contains(i)) return _Split(0, i - 1);
       }
@@ -596,17 +650,28 @@ final class CompactionPlugin extends AgentPlugin {
           cancel);
       if (reusable != null || cancel.cancelled) return reusable;
     }
-    return _readSummary(
-        () => active.send(system: compactionSummarySystemPrompt(), messages: [
-              ...messages,
-              if (closeWithPrompt)
-                const Message(role: Role.user, content: [
-                  TextBlock(
-                    'Summarize the conversation above following the system instructions.',
-                  )
-                ]),
-            ], tools: const []),
-        cancel);
+    var invalidMarkup = false;
+    Future<String?> summarize({required bool retry}) => _readSummary(
+        () => active.send(
+                system: compactionSummarySystemPrompt() +
+                    (retry
+                        ? '\nReturn a handoff in plain Markdown bullets. Do not emit any tool syntax.'
+                        : ''),
+                messages: [
+                  ...messages,
+                  if (closeWithPrompt || retry)
+                    const Message(role: Role.user, content: [
+                      TextBlock(
+                        'Summarize the conversation above following the system instructions.',
+                      )
+                    ]),
+                ],
+                tools: const []),
+        cancel,
+        onInvalidMarkup: () => invalidMarkup = true);
+    final summary = await summarize(retry: false);
+    if (summary != null || !invalidMarkup || cancel.cancelled) return summary;
+    return summarize(retry: true);
   }
 
   static bool _matchesHistoryPrefix(Request last, List<Message> history) {
@@ -625,13 +690,14 @@ final class CompactionPlugin extends AgentPlugin {
   /// Consume one summary stream as text. Client tools are never dispatched
   /// here. A tool call invalidates the summary, even if it came with text.
   Future<String?> _readSummary(
-      Stream<StreamEvent>? Function() send, CancelToken cancel) async {
+      Stream<StreamEvent>? Function() send, CancelToken cancel,
+      {void Function()? onInvalidMarkup}) async {
     if (cancel.cancelled) return null;
     final buf = StringBuffer();
     var completed = false;
     StreamIterator<StreamEvent>? iterator;
     try {
-      final stream = send();
+      final stream = withProviderPurpose('compaction', send);
       if (stream == null) return null;
       iterator = StreamIterator(stream);
       while (!cancel.cancelled &&
@@ -662,6 +728,15 @@ final class CompactionPlugin extends AgentPlugin {
       unawaited(iterator?.cancel().catchError((Object _) {}));
     }
     final text = buf.toString().trim();
+    // Some compatible providers return unparsed tool calls as ordinary
+    // text blocks. Accepting one destroys the model's useful handoff.
+    if (RegExp(
+            r'<[|｜]DSML[|｜]\s*(?:calls|invoke|parameter)\b|<tool_calls?\b|<\|tool_calls?_begin\|>',
+            caseSensitive: false)
+        .hasMatch(text)) {
+      onInvalidMarkup?.call();
+      return null;
+    }
     return cancel.cancelled || !completed || text.isEmpty ? null : text;
   }
 }

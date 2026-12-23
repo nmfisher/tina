@@ -42,6 +42,9 @@ sealed class ContentBlock {
                   as ImageBlock,
           ],
           elapsedMs: (j['elapsed_ms'] as num?)?.toInt(),
+          guardMs: (j['guard_ms'] as num?)?.toInt(),
+          executionMs: (j['execution_ms'] as num?)?.toInt(),
+          resultHookMs: (j['result_hook_ms'] as num?)?.toInt(),
         );
       default:
         throw FormatException('Unknown content block type: $type');
@@ -111,6 +114,9 @@ class ToolResultBlock extends ContentBlock {
   /// Absent on results recorded before the field, and for results the tool
   /// did not time.
   final int? elapsedMs;
+  final int? guardMs;
+  final int? executionMs;
+  final int? resultHookMs;
 
   const ToolResultBlock({
     required this.toolUseId,
@@ -119,6 +125,9 @@ class ToolResultBlock extends ContentBlock {
     this.images = const [],
     this.loadedTools = const [],
     this.elapsedMs,
+    this.guardMs,
+    this.executionMs,
+    this.resultHookMs,
   });
 
   @override
@@ -131,6 +140,9 @@ class ToolResultBlock extends ContentBlock {
           'images': [for (final image in images) image.toJson()],
         if (loadedTools.isNotEmpty) 'loaded_tools': loadedTools,
         if (elapsedMs != null) 'elapsed_ms': elapsedMs,
+        if (guardMs != null) 'guard_ms': guardMs,
+        if (executionMs != null) 'execution_ms': executionMs,
+        if (resultHookMs != null) 'result_hook_ms': resultHookMs,
       };
 }
 

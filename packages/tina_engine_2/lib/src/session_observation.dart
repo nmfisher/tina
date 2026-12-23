@@ -493,7 +493,11 @@ Message _freezeMessage(Message message) => Message(
               content: block.content,
               isError: block.isError,
               images: List.unmodifiable(block.images),
-              elapsedMs: block.elapsedMs),
+              loadedTools: List.unmodifiable(block.loadedTools),
+              elapsedMs: block.elapsedMs,
+              guardMs: block.guardMs,
+              executionMs: block.executionMs,
+              resultHookMs: block.resultHookMs),
           _ => block,
         })));
 ToolActivity _freezeActivity(ToolActivity event, ToolUse copy) {

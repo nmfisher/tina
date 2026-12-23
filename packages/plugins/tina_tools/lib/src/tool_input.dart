@@ -48,11 +48,66 @@ String resolveToolPath(String path, String? workspaceRoot) =>
 /// changing the directory of the host or subsequent tool calls.
 String? processWorkingDirectory(
     Map<String, dynamic> input, String? sessionDirectory) {
-  if (!input.containsKey('working_directory')) return sessionDirectory;
-  final value = input['working_directory'];
+  if (input.containsKey('working_directory') &&
+      input.containsKey('workdir') &&
+      input['working_directory'] != input['workdir']) {
+    throw const ToolValidationException(
+        'working_directory and workdir disagree');
+  }
+  if (!input.containsKey('working_directory') &&
+      !input.containsKey('workdir')) {
+    return sessionDirectory;
+  }
+  final value = input['working_directory'] ?? input['workdir'];
   if (value is! String || value.trim().isEmpty) {
     throw const ToolValidationException(
         'working_directory must be a non-empty string');
   }
   return resolveToolPath(value, sessionDirectory);
+}
+
+/// Explicit invocation-only environment overrides. Managed loader, search
+/// path and home variables remain owned by the sandbox configuration.
+Map<String, String> processEnvironment(Map<String, dynamic> input) {
+  if (!input.containsKey('env')) return const {};
+  final raw = input['env'];
+  if (raw is! Map ||
+      raw.keys.any((key) => key is! String) ||
+      raw.values.any((value) => value is! String)) {
+    throw const ToolValidationException('env must be an object of strings');
+  }
+  final values = raw.cast<String, String>();
+  for (final entry in values.entries) {
+    if (!RegExp(r'^[A-Za-z_][A-Za-z0-9_]*$').hasMatch(entry.key) ||
+        entry.value.contains('\u0000') ||
+        const {
+          'HOME',
+          'TMPDIR',
+          'TMP',
+          'TEMP',
+          'PATH',
+          'ENV',
+          'BASH_ENV',
+          'SHELLOPTS',
+          'BASHOPTS'
+        }.contains(entry.key) ||
+        entry.key.startsWith('LD_') ||
+        entry.key.startsWith('DYLD_')) {
+      throw ToolValidationException(
+          'Invalid or managed environment variable: ${entry.key}');
+    }
+  }
+  return Map.unmodifiable(values);
+}
+
+/// Unknown fields should never silently change an invocation's meaning.
+void validateProcessFields(
+    Map<String, dynamic> input, Map<String, dynamic> schema) {
+  final properties = schema['properties'] as Map;
+  final unknown = input.keys
+      .where((key) => key != 'workdir' && !properties.containsKey(key))
+      .toList();
+  if (unknown.isNotEmpty)
+    throw ToolValidationException(
+        'Unknown process arguments: ${unknown.join(', ')}');
 }

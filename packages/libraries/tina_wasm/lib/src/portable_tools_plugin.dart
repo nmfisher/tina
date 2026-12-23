@@ -150,8 +150,13 @@ final class PortableToolsPlugin extends AgentPlugin
 
   void _build() {
     if (_toolList.isNotEmpty) return;
+    final reader = tt.ReadTool(
+      fs: _boundary,
+      workspaceRoot: _boundary.workspaceRoot,
+    );
     _toolList.addAll([
-      tt.ReadTool(fs: _boundary, workspaceRoot: _boundary.workspaceRoot),
+      reader,
+      tt.ReadManyTool(reader),
       tt.WriteTool(fs: _boundary, workspaceRoot: _boundary.workspaceRoot),
       tt.EditTool(fs: _boundary, workspaceRoot: _boundary.workspaceRoot),
     ]);

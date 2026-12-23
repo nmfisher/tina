@@ -104,19 +104,23 @@ void main() {
       'program': 'ls',
       'args': [ws.path]
     });
-    expect(listed.isError, true, reason: listed.content);
+    // The confined reader is allowed without consulting the approver.
+    // A host that cannot create a nested sandbox may still refuse to spawn.
+    expect(asks, 0);
     final searched = await exec.execute({
       'program': 'grep',
       'args': ['-rn', 'head_neck_from_cage', '--include=*.py', ws.path]
     });
-    expect(searched.isError, true, reason: searched.content);
-    expect(asks, 2);
+    if (!listed.isError) {
+      expect(searched.isError, false, reason: searched.content);
+      expect(searched.content, contains('head_neck_from_cage'));
+    }
+    expect(asks, 0);
     final edited = await exec.execute({
       'program': 'sed',
       'args': ['-i', 's/True/False/', source.path]
     });
     expect(edited.isError, true);
-    expect(asks, 3);
     expect(source.readAsStringSync(), 'head_neck_from_cage = True\n');
     expect(plugin.mode, PermissionMode.approve);
   });
@@ -180,9 +184,7 @@ void main() {
 
       final outcome = await host.send('make a file');
 
-      // The provider was offered exactly the six file tools plus the two
-      // process tools (bash, exec), which run through the OS sandbox and
-      // the permission gate.
+      // The provider gets the file, inspection and process tools.
       final offered = host.session.turns.last.modelRequests.first.tools
           .map((t) => t.name)
           .toList();
@@ -195,8 +197,16 @@ void main() {
             'edit',
             'glob',
             'stat',
+            'read_many',
+            'search',
+            'git_snapshot',
+            'git_search',
+            'check_environment',
+            'bash',
+            'exec',
+            'process',
           ]));
-      expect(offered, hasLength(9));
+      expect(offered, hasLength(14));
       // The advertised tool's executor ran: the file landed in the
       // session's working directory.
       expect(File('${ws.path}/made.txt').readAsStringSync(), 'by the model');

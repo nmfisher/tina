@@ -260,11 +260,12 @@ void main() {
         timeout: null,
       );
 
-  test('external executable is reviewed on every invocation', () async {
+  test('uncertified external executable is reviewed on every invocation',
+      () async {
     final inner = Recorder();
     final value = runner(inner);
-    await value.run(command('/bin/echo', ['hello']));
-    await value.run(command('/bin/echo', ['hello']));
+    await value.run(command('/usr/bin/true'));
+    await value.run(command('/usr/bin/true'));
     expect(asks, hasLength(2));
     expect(inner.controls.every((c) => c!.readOnly), isTrue);
   });
@@ -295,7 +296,7 @@ void main() {
   test('shell approval does not offer system runtime directories to remember',
       () async {
     final inner = Recorder();
-    expect(await runner(inner).run(command('/bin/sh', ['-c', 'echo hello'])),
+    expect(await runner(inner).run(command('/bin/sh', ['-c', 'printf hello'])),
         isA<CommandCompleted>());
     expect(asks, hasLength(1));
     expect(asks.single.details['directory_accesses'], isEmpty);
@@ -323,7 +324,10 @@ void main() {
     final file = File('${external.path}/one')..writeAsStringSync('1');
     plugin.pathGrants.remember(file.path, write: false, recursive: false);
     final value = runner(Recorder());
-    await value.run(command('/bin/cat', [file.path]));
+    await value.run(command('/bin/cat', [file.path]),
+        control: const ProcessControl(
+            networkRequested: true,
+            networkReason: 'test separate network access'));
     List<Map> offers() =>
         (asks.last.details['directory_accesses'] as List).cast<Map>();
     expect(
@@ -339,7 +343,10 @@ void main() {
         reason: 'Saved reads must not check write offers');
 
     plugin.pathGrants.remember(external.path, write: true, recursive: true);
-    await value.run(command('/bin/cat', [file.path]));
+    await value.run(command('/bin/cat', [file.path]),
+        control: const ProcessControl(
+            networkRequested: true,
+            networkReason: 'test separate network access'));
     for (final target in [file.path, external.path]) {
       expect(
           offers().singleWhere((offer) => offer['path'] == target)['granted'],
@@ -484,7 +491,8 @@ void main() {
     expect(inner.controls.single!.readOnly, isTrue);
     await value.run(command('/bin/echo'));
     expect(inner.controls.last!.networkAllowed, isFalse);
-    expect(asks, hasLength(2));
+    expect(asks, hasLength(1),
+        reason: 'the second call is a certified read without network');
     expect(plugin.pathGrants.grants, isEmpty);
   });
 
@@ -552,7 +560,7 @@ void main() {
   test('tool input cannot supply authorization stamps', () async {
     final inner = Recorder();
     decision = ApprovalDecision.deny;
-    final result = await runner(inner).run(command('/bin/echo'),
+    final result = await runner(inner).run(command('/usr/bin/true'),
         control: const ProcessControl(
             networkAllowed: true,
             workspaceWriteAllowed: true,

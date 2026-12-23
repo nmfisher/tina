@@ -238,6 +238,7 @@ ProcessRequest _partRequest(ProcessRequest request, List<String> words) => (
 /// nothing to create.
 const _gitReaders = <String, _GitOptions>{
   'status': _GitOptions('sbvpohz'),
+  'ls-files': _GitOptions('zco'),
   'diff': _GitOptions('CcMnprRstTuUWyZaABbxz', numericContext: true),
   'log': _GitOptions('DEFGgfLlMmprtZz', numericContext: true),
   'show': _GitOptions('DEFGgfLlMmprSstZz', numericContext: true),
@@ -302,6 +303,16 @@ final class _GitOptions {
 bool _acceptsGit(List<String> args) {
   if (args.isEmpty) return false;
   final subcommand = args.first;
+  if (subcommand == 'grep') {
+    // The native git_search tool uses a literal pattern after -e, an
+    // explicit revision, and optional pathspecs after --.
+    return args.length >= 6 &&
+        args[1] == '-n' &&
+        args[2] == '-F' &&
+        args[3] == '-e' &&
+        !args[5].startsWith('-') &&
+        (args.length == 6 || args[6] == '--');
+  }
   final options = _gitReaders[subcommand];
   if (options == null) return false;
   var listMode = false;
@@ -318,6 +329,9 @@ bool _acceptsGit(List<String> args) {
       continue;
     }
     if (arg.startsWith('--')) {
+      if (subcommand == 'ls-files' &&
+          const {'--cached', '--others', '--exclude-standard'}.contains(arg))
+        continue;
       if (_gitFlags.contains(arg)) {
         if (arg == '--list') listMode = true;
         continue;
