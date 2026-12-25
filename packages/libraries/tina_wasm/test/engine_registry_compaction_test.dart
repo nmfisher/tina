@@ -201,4 +201,40 @@ void main() {
     await command.handler('');
     expect(terminal.lines.single, contains('stands down'));
   });
+
+  test('manual splice stands down on the same mount and after resume', () async {
+    final provider = ScriptedProvider([
+      scriptedReply('manual handoff'),
+      scriptedReply('done'),
+      scriptedReply('resumed'),
+    ]);
+    var log = await fatHistory();
+    for (final id in ['initial', 'resume']) {
+      final compaction = build(context((_) => provider));
+      final projection = ContextPlugin(
+        readBudgetTokens: () => defaultContextBudgetTokens,
+        readResponseReserveTokens: () => defaultContextResponseReserveTokens,
+      );
+      final loop = AgentLoop(provider: provider,
+          plugins: [compaction, projection], seedLog: log);
+      loop.mountPlugin(compaction);
+      loop.mountPlugin(projection);
+      final command = compaction.commands.single;
+      if (id == 'initial') {
+        await command.handler('');
+        expect(terminal.lines.last, contains('Conversation compacted'));
+        expect(loop.log.whereType<CompactedEntry>(), isEmpty);
+      }
+      terminal.lines.clear();
+      await command.handler('');
+      expect(terminal.lines.single, contains('stands down'));
+      await loop.runTurn(Input('continue', id: id));
+      expect(loop.hookFailures, isEmpty);
+      expect(textOf(provider.requests.last.messages), contains('manual handoff'));
+      log = loop.log;
+    }
+    expect(provider.callCount, 3);
+    expect(log.whereType<PluginStateEntry>()
+        .where((e) => e.pluginId == 'tina/dynamic-context'), hasLength(1));
+  });
 }
