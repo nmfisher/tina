@@ -544,8 +544,9 @@ class ApprovalDialog {
     if (_details) {
       final lines = [
         for (final detail in details)
-          for (final part in detail.split('\n'))
-            for (final line in wrapDialogText(part, width))
+          for (final line in scope == 'consult'
+              ? wrapApprovalText(detail, width)
+              : detail.split('\n').expand((part) => wrapDialogText(part, width)))
               row(line, contentStyle(detail))
       ];
       final count = (height - 2).clamp(1, height);
@@ -636,11 +637,12 @@ class ApprovalDialog {
         : [choice(_selected, compact: true)];
     final preview = [
       for (final detail in details)
-        for (final part in detail.split('\n'))
-          for (final line in ask?.confirmation == true && scope != 'consult'
-              ? wrapDialogWords(part, (width - 2).clamp(1, width))
-              : wrapDialogText(part, (width - 2).clamp(1, width)))
-            row('│ $line', contentStyle(detail)),
+        for (final line in scope == 'consult'
+            ? wrapApprovalText(detail, (width - 2).clamp(1, width))
+            : detail.split('\n').expand((part) => ask?.confirmation == true
+                ? wrapDialogWords(part, (width - 2).clamp(1, width))
+                : wrapDialogText(part, (width - 2).clamp(1, width))))
+          row('│ $line', contentStyle(detail)),
     ];
     final bannerRows = bannerLines.length;
     final available =

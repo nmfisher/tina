@@ -218,8 +218,9 @@ final class ConsultPlugin extends AgentPlugin {
       fields: {
         'Consult model': model.label,
         if (command != null) 'Command': commandLine,
-        'Question': question,
-        if (context != null && context.trim().isNotEmpty) 'Context': context,
+        // Show the same immutable string that will be passed to the runner,
+        // including the fixed instructions, separators and final newline.
+        'Payload': prompt,
       },
     );
     lastApprovalKind = ApprovalKind.confirmation;

@@ -21,11 +21,12 @@ void main() {
         'consult', 'example', 'Send?', confirmation: true, details: {
       'permission_scope': 'consult',
       'description': {'title': 'Consult', 'fields': {
-        'Context': 'a  b\n    if x:\n        y  =  2\n\nend',
+        'Payload': 'a  b\n    if x:\n        y  =  2\n\n\tend',
       }},
     }));
     final all = dialog.rows().map(_text).join('\n');
     expect(all, contains('        y  =  2'));
+    expect(all, contains(r'\x09end'));
     expect(dialog.rows(height: 7).map(_text).join(), contains('PgUp'));
     expect((await dialog.awaitDecision(ScriptedKeySource(
         [ApprovalKey.always, ApprovalKey.allow]))).decision, ApprovalDecision.deny);

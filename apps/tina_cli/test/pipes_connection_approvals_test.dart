@@ -115,8 +115,8 @@ void main() {
     expect(pending.kind, ApprovalKind.confirmation);
     expect(pending.details['consult_model'], 'codex');
     final description = pending.details['description'] as Map;
-    expect(description['fields'], containsPair('Question', 'Which strategy?'));
-    expect(description['fields'], containsPair('Context', 'First line\nSecond line'));
+    expect(description['fields'], containsPair('Payload',
+        consultPrompt('Which strategy?', 'First line\nSecond line')));
     expect(pending.details, isNot(contains('tool')));
     expect(connection.approvals.respond(pending.id, ApprovalDecision.allowAlways), isFalse);
     expect(connection.approvals.pending.single.id, pending.id);

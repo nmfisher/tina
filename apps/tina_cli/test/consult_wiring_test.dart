@@ -120,9 +120,8 @@ void main() {
       expect(ask.target, 'codex/gpt-5');
       expect(ask.reason, contains('Send the question and context below to codex (gpt-5)?'));
       final description = Map<String, Object?>.from(ask.details['description'] as Map);
-      expect((description['fields'] as Map)['Question'], 'How do I bound a queue?');
-      expect((description['fields'] as Map)['Context'],
-          'Workers enqueue faster than they drain.');
+      expect((description['fields'] as Map)['Payload'], consultPrompt(
+          'How do I bound a queue?', 'Workers enqueue faster than they drain.'));
       expect(ask.details['consult_model'], 'codex/gpt-5');
       final result = resultsOf(outcome);
       expect(result, contains('The user denied this consult'));

@@ -78,7 +78,7 @@ void main() {
     expect(runner.prompt, contains(context));
     final fields = (tool.lastApprovalContext!['description'] as Map)['fields'] as Map;
     expect(fields['Command'], line);
-    expect(fields['Context'], context);
+    expect(fields['Payload'], runner.prompt);
     approver.decision = ApprovalDecision.allowAlways;
     expect((await tool.execute({'question':'Again?'})).isError, isTrue);
     expect(runner.calls, 1);
@@ -191,9 +191,8 @@ void main() {
       expect(context['consult_model'], 'codex/gpt-5');
       final description = context['description'] as Map<String, Object?>;
       expect(description['title'], 'Consult codex (gpt-5)');
-      expect((description['fields'] as Map)['Question'], 'How do I bound a queue?');
-      expect((description['fields'] as Map)['Context'],
-          'Workers enqueue faster than they drain.');
+      expect((description['fields'] as Map)['Payload'], consultPrompt(
+          'How do I bound a queue?', 'Workers enqueue faster than they drain.'));
       expect((description['fields'] as Map)['Consult model'], 'codex (gpt-5)');
     });
 
