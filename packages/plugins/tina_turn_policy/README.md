@@ -5,11 +5,10 @@ keeps running. On by default; Settings → Limits edits its budgets at
 session, workspace or global scope; changes take effect on the next
 input turn.
 
-A turn that has made `model_calls_per_turn` requests without completing
-(default 60) gets one fixed notice at its next model-call boundary:
-"wrap up — commit what works, write the remaining plan to a file, end the
-turn with a summary — or state plainly what is blocking." The notice is
-placed in the request as a user-role message after the history and the
+After `model_calls_per_turn` requests (default 60), the next model-call
+boundary adds a notice about the budget. It says that a short progress
+summary is enough and that the original permissions still apply.
+The notice is placed in the request as a user-role message after the history and the
 tool results, the seam the context budget's reminders use; it is counted
 by the context and compaction estimators like any user input, and is not
 written to the transcript. A tool in flight finishes; nothing fires

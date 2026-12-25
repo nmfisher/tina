@@ -160,6 +160,10 @@ void main() {
     expect(third.messages[third.messages.length - 2].content.single,
         isA<ToolResultBlock>());
     expect(texts(third.messages), contains('run 2 model calls without completing'));
+    expect(texts(third.messages), contains(firstNudge(2)));
+    expect(firstNudge(2), contains('original task and its permissions still apply'));
+    expect(firstNudge(2), isNot(matches(RegExp(
+        r'commit|write|plan file', caseSensitive: false))));
     // One request long: the fourth request does not carry it, and the
     // log holds no message for it.
     expect(carriesNotice(rig.provider.requests[3]), isFalse);
