@@ -186,7 +186,9 @@ final class ApprovalsPlugin extends AgentPlugin implements ApprovalRequester {
     ticket =
         ApprovalTicket._(request, (decision, commandPattern, directoryGrants) {
       if (!ticket._active) return false;
-      final invalid =
+      final invalid = (request.kind == ApprovalKind.confirmation &&
+              decision != ApprovalDecision.allow &&
+              decision != ApprovalDecision.deny) ||
           _closed || requestCancelled || (turnCancelled?.call() ?? false);
       ticket._active = false;
       _pending.remove(request.id);
@@ -331,10 +333,7 @@ final class ApprovalsPlugin extends AgentPlugin implements ApprovalRequester {
               invalidDirectories ||
               invalidReadsAlways
           ? ApprovalDecision.deny
-          : request.kind == ApprovalKind.confirmation &&
-                  decision == ApprovalDecision.allowAlways
-              ? ApprovalDecision.allow
-              : decision);
+          : decision);
       return !invalid &&
           !invalidScope &&
           !invalidPattern &&

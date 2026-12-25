@@ -216,15 +216,15 @@ final class PipesApprovalView implements ConsoleContribution, ConsoleApprovalSta
           final framed = bounds.width >= 4 && bounds.height >= 6;
           final width = (bounds.width - (framed ? 4 : 0)).clamp(0, 78);
           page = (bounds.height - (framed ? 5 : 1)).clamp(0, 12);
-          final rows = [
-            for (final line in _body(draft.request).split('\n'))
-              ...wrapDialogWords(_plainDialog(line), width),
-          ];
+          final rows = wrapApprovalText(_body(draft.request), width);
           top = top.clamp(0, (rows.length - page).clamp(0, rows.length));
           final prompt = rows.skip(top).take(page).toList();
-          final footer = draft.request.kind == ApprovalKind.permission
+          final hint = draft.request.kind == ApprovalKind.permission
               ? 'y allow once · a allow always · n/Esc deny'
               : 'y allow · n/Esc deny';
+          final footer = rows.length > page
+              ? '${top + 1}–${top + prompt.length}/${rows.length} PgUp/PgDn · $hint'
+              : hint;
           final lines = framed
               ? dialogBoxLines(
                   width: bounds.width,
@@ -268,7 +268,7 @@ final class PipesApprovalView implements ConsoleContribution, ConsoleApprovalSta
                   when text == 'a' || text == 'A':
                 respond(draft.request.kind == ApprovalKind.permission
                     ? ApprovalDecision.allowAlways
-                    : ApprovalDecision.allow);
+                    : ApprovalDecision.deny);
               case CharInput(:final text) when text == 'n' || text == 'N':
                 respond(ApprovalDecision.deny);
               case ArrowKey(direction: ArrowDirection.pageUp):
@@ -329,6 +329,3 @@ final class _ApprovalDraft {
     dispose?.call();
   }
 }
-
-String _plainDialog(String value) =>
-    value.replaceAll(RegExp(r'[\x00-\x1f\x7f-\x9f]'), ' ');

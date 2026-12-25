@@ -360,6 +360,16 @@ little and a wrong guess costs a turn; from the third consult in a turn
 suggesting the model tell you directly if the answers are not converging —
 information, never a block.
 
+Alternatively, set **Consult command** (`tina/consult/command`) globally
+or for this session. It overrides the model preset. For example,
+`/opt/bin/advisor --model "code expert"` reads the approved prompt from
+stdin and writes the answer to stdout. A standalone `%prompt%` argument
+passes the prompt as one argument instead (visible in process listings).
+Use `%output%` for a private answer file. Quoting groups literal arguments.
+There is no shell expansion. The same isolation applies, so use a standalone
+executable and keep secrets out of the visible command. Only `codex` and
+`agy` receive their respective API key.
+
 Every consult is an approval: the question and the context appear in full,
 verbatim, with the model that would be asked — inline in the TUI (Tab for the
 whole text, PgUp/PgDn to page) and over the pipes approval stream headless —

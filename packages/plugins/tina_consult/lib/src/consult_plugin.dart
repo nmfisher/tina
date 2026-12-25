@@ -78,9 +78,11 @@ final class ConsultPlugin extends AgentPlugin {
     this.id = consultPluginId,
     ConsultApprover? approve,
     String Function()? readModel,
+    String Function()? readCommand,
     int Function()? readNoteAfter,
     ConsultRunner? runner,
   })  : _approve = approve,
+        _readCommand = readCommand ?? (() => ''),
         _readModel = readModel ?? (() => ''),
         _readNoteAfter = readNoteAfter ?? (() => 3),
         _runner = runner ?? runConsultProcess;
@@ -94,6 +96,7 @@ final class ConsultPlugin extends AgentPlugin {
   }) =>
       ConsultPlugin(
         approve: approve,
+        readCommand: () => settings?.read(consultCommandSetting).value ?? '',
         readModel: () => settings?.read(consultModelSetting).value ?? '',
         readNoteAfter: () =>
             settings?.read(consultNoteAfterSetting).value ?? 3,
@@ -101,6 +104,7 @@ final class ConsultPlugin extends AgentPlugin {
 
   final ConsultApprover? _approve;
   final String Function() _readModel;
+  final String Function() _readCommand;
   final int Function() _readNoteAfter;
   final ConsultRunner _runner;
 
@@ -179,12 +183,21 @@ final class ConsultPlugin extends AgentPlugin {
     }
     // 2. Nothing configured, nothing asked.
     final configured = _readModel().trim();
-    final model = configured.isEmpty ? null : parseConsultModel(configured);
+    final commandLine = _readCommand().trim();
+    final List<String>? command;
+    try {
+      command = commandLine.isEmpty ? null : parseConsultCommand(commandLine);
+    } on FormatException {
+      return ToolResult.error('Invalid tina/consult/command. Nothing was sent.');
+    }
+    final model = command == null
+        ? parseConsultModel(configured)
+        : ConsultModel(command.first, null);
     if (model == null) {
       return ToolResult.error(
           'No consult model configured'
           '${configured.isEmpty ? '' : ' ("$configured" is not a known backend)'}. '
-          'Nothing was sent. Ask the user to set tina/consult/model '
+          'Nothing was sent. Ask the user to set tina/consult/command or tina/consult/model '
           '(/settings → Plugins → consult) to a backend such as codex or '
           'codex/<model>; until then, reason it through yourself and say '
           'what you are unsure of.');
@@ -204,8 +217,9 @@ final class ConsultPlugin extends AgentPlugin {
       target: '',
       fields: {
         'Consult model': model.label,
-        'Question': question.trim(),
-        if (context != null && context.trim().isNotEmpty) 'Context': context.trim(),
+        if (command != null) 'Command': commandLine,
+        'Question': question,
+        if (context != null && context.trim().isNotEmpty) 'Context': context,
       },
     );
     lastApprovalKind = ApprovalKind.confirmation;
@@ -237,7 +251,8 @@ final class ConsultPlugin extends AgentPlugin {
     ConsultRun run;
     try {
       run = await _runner(
-          consultCommand(model, prompt, outputFile: 'answer.md'), consultTimeout);
+          command ?? consultCommand(model, prompt, outputFile: 'answer.md'), consultTimeout,
+          customPrompt: command == null ? null : prompt);
     } on Exception catch (e) {
       return ToolResult.error(
           'Consult of ${model.label} failed to start (${e.runtimeType}); '
@@ -246,7 +261,7 @@ final class ConsultPlugin extends AgentPlugin {
     if (run.notFound) {
       return ToolResult.error(
           'Consult of ${model.label} did not run: ${redactSecrets(run.stderr.trim())} '
-          '— is the ${model.backend == 'antigravity' ? 'agy' : 'codex'} CLI installed and on PATH? Nothing '
+          '— is the ${command?.first ?? (model.backend == 'antigravity' ? 'agy' : 'codex')} CLI installed and on PATH? Nothing '
           'was consulted.');
     }
     if (run.timedOut) {

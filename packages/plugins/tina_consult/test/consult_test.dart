@@ -46,7 +46,9 @@ final class _Runner {
   final commands = <List<String>>[];
   int get calls => commands.length;
 
-  Future<ConsultRun> call(List<String> command, Duration timeout) async {
+  String? prompt;
+  Future<ConsultRun> call(List<String> command, Duration timeout, {String? customPrompt}) async {
+    prompt = customPrompt;
     commands.add(command);
     return run;
   }
@@ -64,6 +66,27 @@ ConsultPlugin plugin(_Approver approver, _Runner runner,
         runner: runner.call);
 
 void main() {
+  test('custom command overrides a preset, shows argv and preserves payload', () async {
+    final runner = _Runner(_ok);
+    final approver = _Approver();
+    const line = '/bin/custom --name "a  b" %prompt%';
+    final tool = ConsultPlugin(approve: approver.call, readCommand: () => line,
+        readModel: () => 'codex', runner: runner.call);
+    const context = '    first\n\n  second  ';
+    expect((await tool.execute({'question':'Why?', 'context':context})).isError, isFalse);
+    expect(runner.commands.single, ['/bin/custom','--name','a  b','%prompt%']);
+    expect(runner.prompt, contains(context));
+    final fields = (tool.lastApprovalContext!['description'] as Map)['fields'] as Map;
+    expect(fields['Command'], line);
+    expect(fields['Context'], context);
+    approver.decision = ApprovalDecision.allowAlways;
+    expect((await tool.execute({'question':'Again?'})).isError, isTrue);
+    expect(runner.calls, 1);
+    for (final invalid in ['x | y', 'x > log', 'x %prompt% %prompt%', 'x "']) {
+      expect(() => parseConsultCommand(invalid), throwsFormatException);
+    }
+  });
+
   group('before anything is approved', () {
     test('no consult model configured: honest error, nothing asked or run',
         () async {
@@ -257,6 +280,12 @@ void main() {
                 ['--ro-bind', '/', '/', '/usr/bin/true']).exitCode == 0);
     test('real sandbox drains output and excludes caller files', () async {
       const timeout = Duration(seconds: 5);
+      const payload = '  code\n\nx  y';
+      final echo = await runConsultProcess(['/bin/cat'], timeout, customPrompt: payload);
+      expect(echo.stdout, payload, reason: echo.stderr);
+      final arg = await runConsultProcess(['/usr/bin/printf', '%s', '%prompt%'], timeout,
+          customPrompt: payload);
+      expect(arg.stdout, payload, reason: arg.stderr);
       for (var i = 0; i < 5; i++) {
         final run = await runConsultProcess(['/usr/bin/printf', '%65535s', 'a'], timeout);
         expect(run.exitCode, 0, reason: run.stderr);
@@ -386,7 +415,7 @@ void main() {
   test('the prompt and the framing, verbatim', () {
     expect(consultPrompt('Why?', ''), startsWith('Answer this question.'));
     expect(consultPrompt('Why?', '').contains('Context:'), isFalse);
-    expect(consultPrompt(' Why? ', ' ctx '), contains('Question:\nWhy?\n\nContext:\nctx'));
+    expect(consultPrompt(' Why? ', ' ctx '), contains('Question:\n Why? \n\nContext:\n ctx '));
     expect(adviceFraming(const ConsultModel('codex', null)),
         contains('Advice from codex, an external model'));
     expect(parseConsultModel('Codex/GPT-5 ')!.reference, 'codex/GPT-5');

@@ -29,5 +29,10 @@ The order is the contract (`lib/src/consult_plugin.dart`):
    Nth consult in a turn (`tina/consult/note_after`, 3) a note names the
    count and suggests telling the user directly.
 
+A session or global `tina/consult/command` overrides the preset. Use a
+trusted standalone executable with quoted arguments. The prompt goes to
+stdin and the answer comes from stdout. Optional standalone `%prompt%`
+and `%output%` arguments select argv input and a private answer file.
+
 Settings: `tina/consult/model` (text, empty), `tina/consult/note_after`
 (integer, 3, 0 = never). Run: `dart test`.

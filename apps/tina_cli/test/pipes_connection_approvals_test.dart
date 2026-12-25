@@ -118,6 +118,8 @@ void main() {
     expect(description['fields'], containsPair('Question', 'Which strategy?'));
     expect(description['fields'], containsPair('Context', 'First line\nSecond line'));
     expect(pending.details, isNot(contains('tool')));
+    expect(connection.approvals.respond(pending.id, ApprovalDecision.allowAlways), isFalse);
+    expect(connection.approvals.pending.single.id, pending.id);
     connection.approvals.respond(pending.id, ApprovalDecision.deny);
     await request.completed;
   });

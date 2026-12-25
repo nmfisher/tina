@@ -1,6 +1,21 @@
 import 'package:tina_settings/tina_settings.dart';
 
-import 'consult_backends.dart' show consultBackends, parseConsultModel;
+import 'consult_backends.dart' show consultBackends, parseConsultModel, parseConsultCommand;
+
+final consultCommandSetting = SettingDefinition<String>(
+  id: 'tina/consult/command',
+  label: 'Consult command',
+  description: 'Full command line overriding the model preset. Use a trusted standalone '
+      'executable. The approved prompt goes to stdin unless an argument is %prompt%. '
+      'Return the answer on stdout or use %output% for a private output file.',
+  defaultValue: '',
+  kind: SettingKind.text,
+  scopes: const {SettingScope.session, SettingScope.global},
+  applyAt: ApplyAt.nextRequest,
+  validate: (value) {
+    if (value.trim().isNotEmpty) parseConsultCommand(value);
+  },
+);
 
 /// The consult model: `<backend>` or `<backend>/<model>`, where backend is
 /// one of [consultBackends] (`codex`, `antigravity`). Empty by default —
@@ -48,4 +63,4 @@ final consultNoteAfterSetting = SettingDefinition<int>(
   applyAt: ApplyAt.nextRequest,
 );
 
-final consultSettings = [consultModelSetting, consultNoteAfterSetting];
+final consultSettings = [consultModelSetting, consultCommandSetting, consultNoteAfterSetting];

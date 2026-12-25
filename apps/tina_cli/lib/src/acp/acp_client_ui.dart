@@ -220,15 +220,12 @@ final class AcpPermissionView
               '${option.name} (${option.kind})',
             );
           }
-          final rows = [
-            for (final line in body.toString().split('\n'))
-              ...wrapDialogWords(_plainDialog(line), width),
-          ];
+          final rows = wrapApprovalText(body.toString(), width);
           page = (bounds.height - (framed ? 5 : 1)).clamp(1, 12);
           top = top.clamp(0, (rows.length - page).clamp(0, rows.length));
           final prompt = rows.skip(top).take(page).toList();
           final footer = rows.length > page
-              ? 'PgUp/PgDn scroll · ↑/↓ select · Enter choose · Esc cancel'
+              ? '${top + 1}–${top + prompt.length}/${rows.length} PgUp/PgDn · ↑/↓ select · Enter choose · Esc cancel'
               : '↑/↓ select · Enter choose · Esc cancel';
           final lines = framed
               ? dialogBoxLines(
@@ -328,6 +325,3 @@ final class _PermissionDraft {
     dispose?.call();
   }
 }
-
-String _plainDialog(String value) =>
-    value.replaceAll(RegExp(r'[\x00-\x08\x0b-\x1f\x7f-\x9f]'), ' ');

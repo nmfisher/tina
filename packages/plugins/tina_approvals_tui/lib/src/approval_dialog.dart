@@ -637,7 +637,7 @@ class ApprovalDialog {
     final preview = [
       for (final detail in details)
         for (final part in detail.split('\n'))
-          for (final line in ask?.confirmation == true
+          for (final line in ask?.confirmation == true && scope != 'consult'
               ? wrapDialogWords(part, (width - 2).clamp(1, width))
               : wrapDialogText(part, (width - 2).clamp(1, width)))
             row('│ $line', contentStyle(detail)),
@@ -835,6 +835,9 @@ class ApprovalDialog {
           final outcome = scopeDecision(key!);
           if (outcome != null) return outcome;
         case ApprovalKey.always:
+          if (ask?.details['permission_scope'] == 'consult') {
+            return const ApprovalOutcome(ApprovalDecision.deny);
+          }
           if (!_rememberMenu && _hasPrefixes)
             return _outcome(ApprovalDecision.allowPrefixInSession);
           if (_hasAlways) {

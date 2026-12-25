@@ -55,6 +55,8 @@ void main() {
     addTearDown(app.close);
     final plugin = app.host.plugins.whereType<ConsultPlugin>().single;
     expect(app.settings.catalog[consultModelSetting.id], same(consultModelSetting));
+    expect(app.settings.read(consultCommandSetting).value, '');
+    expect(app.settings.catalog[consultCommandSetting.id], same(consultCommandSetting));
     expect(app.settings.read(consultModelSetting).value, '',
         reason: 'no consult model by default, deliberately');
     expect(app.settings.read(consultNoteAfterSetting).value, 3);

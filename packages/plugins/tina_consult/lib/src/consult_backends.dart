@@ -8,7 +8,7 @@ import 'dart:io';
 
 import 'package:tina_tools/tina_tools.dart'
     show buildBwrapArguments, buildSeatbeltProfile, SandboxHostLayout,
-        CommandCompleted, IoProcessRunner;
+        CommandCompleted, IoProcessRunner, literalShellParts;
 
 String? _credentialFor(String executable) => switch (executable) {
   'codex' => 'CODEX_API_KEY',
@@ -59,6 +59,25 @@ ConsultModel? parseConsultModel(String value) {
   if (model != null && (model.startsWith('-') ||
       model.contains(RegExp(r'[\x00-\x1f\x7f]')))) return null;
   return ConsultModel(backend, model);
+}
+
+/// Parse once before approval. Only literal argv is accepted, never a shell
+/// program. Substitute the approved data after parsing, never as syntax.
+List<String> parseConsultCommand(String line) {
+  final parts = literalShellParts((command: '/bin/sh', arguments: ['-c', line],
+      workingDirectory: null, environment: null, stdin: null, timeout: null));
+  if (parts == null || parts.length != 1 || parts.single.redirects.isNotEmpty ||
+      RegExp(r'[\x00-\x1f\x7f]').hasMatch(line)) {
+    throw const FormatException('Expected one executable and literal arguments.');
+  }
+  final words = parts.single.words;
+  if (words.first.startsWith('-') ||
+      (words.first.contains('/') && !words.first.startsWith('/')) ||
+      words.first.contains('%prompt%') || words.first.contains('%output%') ||
+      words.where((arg) => arg == '%prompt%').length > 1) {
+    throw const FormatException('Use a command name or absolute path and at most one %prompt% argument.');
+  }
+  return words;
 }
 
 /// How long one consult may take before the process is killed.
@@ -151,7 +170,7 @@ final class ConsultRun {
 }
 
 typedef ConsultRunner = Future<ConsultRun> Function(
-    List<String> command, Duration timeout);
+    List<String> command, Duration timeout, {String? customPrompt});
 
 String? _executable(String name) {
   if (name.startsWith('/')) {
@@ -207,7 +226,7 @@ List<String> _confine(String executable, String home) {
   throw const ProcessException('consult', [], 'OS sandbox unavailable');
 }
 
-Future<ConsultRun> runConsultProcess(List<String> command, Duration timeout) async {
+Future<ConsultRun> runConsultProcess(List<String> command, Duration timeout, {String? customPrompt}) async {
   final executable = _executable(command.first);
   if (executable == null) {
     return ConsultRun(exitCode: 127, stdout: '', notFound: true,
@@ -218,8 +237,9 @@ Future<ConsultRun> runConsultProcess(List<String> command, Duration timeout) asy
     final home = root.resolveSymbolicLinksSync();
     Directory('$home/tmp').createSync();
     final work = Directory('$home/work')..createSync();
-    final environment = consultEnvironment(command.first, home, Platform.environment);
-    final credential = _credentialFor(command.first);
+    final backend = command.first.split('/').last;
+    final environment = consultEnvironment(backend, home, Platform.environment);
+    final credential = _credentialFor(backend);
     if (credential != null && (environment[credential] ?? '').isEmpty) {
       return ConsultRun(exitCode: 1, stdout: '',
           stderr: 'Isolated consult requires $credential. No question was sent.');
@@ -227,8 +247,19 @@ Future<ConsultRun> runConsultProcess(List<String> command, Duration timeout) asy
     final args = command.skip(1).toList();
     String? input;
     File? answer;
-    if (command.first == 'codex') {
-      Directory('$home/codex').createSync();
+    if (backend == 'codex') Directory('$home/codex').createSync();
+    if (customPrompt != null) {
+      input = customPrompt;
+      for (var i = 0; i < args.length; i++) {
+        if (args[i] == '%prompt%') {
+          args[i] = customPrompt;
+          input = null;
+        } else if (args[i] == '%output%') {
+          answer = File('$home/answer.md');
+          args[i] = answer.path;
+        }
+      }
+    } else if (command.first == 'codex') {
       answer = File('$home/answer.md');
       final output = args.indexOf('--output-last-message');
       if (output >= 0) args[output + 1] = answer.path;
@@ -336,12 +367,12 @@ String consultPrompt(String question, String context) {
         'you will see no files, tools or history — only this text.')
     ..writeln()
     ..writeln('Question:')
-    ..writeln(question.trim());
+    ..writeln(question);
   if (context.trim().isNotEmpty) {
     buffer
       ..writeln()
       ..writeln('Context:')
-      ..writeln(context.trim());
+      ..writeln(context);
   }
   return buffer.toString();
 }

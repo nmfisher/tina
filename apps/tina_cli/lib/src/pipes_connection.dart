@@ -643,8 +643,12 @@ final class PipesApprovals {
   /// reports the request was no longer pending.
   bool respond(String id, ApprovalDecision decision) {
     if (_owner._closed) return false;
-    final pending = _owner._pendingApprovals.containsKey(id);
-    if (!pending) return false;
+    final pending = _owner._pendingApprovals[id];
+    if (pending == null) return false;
+    if (pending.kind == ApprovalKind.confirmation &&
+        decision != ApprovalDecision.allow && decision != ApprovalDecision.deny) {
+      return false;
+    }
     final name = switch (decision) {
       ApprovalDecision.allow => 'allow',
       ApprovalDecision.allowAlways => 'always',
