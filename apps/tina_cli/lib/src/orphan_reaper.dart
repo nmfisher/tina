@@ -9,24 +9,13 @@
 /// there is none. In an image whose PID 1 is a plain `sleep`, nothing
 /// ever reaps them: 680 zombies after one headless session (triage 9).
 ///
-/// The fix is one call, Linux only (macOS reaps orphans in launchd; no
-/// other platform runs the trampoline): tina becomes a child subreaper
-/// (`prctl(PR_SET_CHILD_SUBREAPER)`), so the orphans of its own tree
-/// come to tina instead of PID 1 — and the VM's SIGCHLD handling reaps
-/// them as they die. Verified by probe: with the attribute set, an
-/// orphaned `sleep` shows `ppid == tina` and its command's session, and
-/// its `/proc` entry is gone the moment it exits, with no `waitpid`
-/// from tina anywhere.
-///
-/// Why there is deliberately no reaper thread here — the second thing the
-/// probe showed. The VM reaps its own children BY PID on SIGCHLD and, if
-/// it finds one already reaped, aborts the whole process
-/// (`process_linux.cc`: "Wait for process exit failed: ECHILD" is an
-/// assert). A `waitpid(-1, WNOHANG)` loop in tina would race the VM for
-/// every running command and lose the process when it won. Nothing here
-/// signals a process either: no pkill, no killall.
+/// On Linux the VM's exit handler waits for children only while it
+/// tracks at least one Process. Keep a single pipe reader alive while
+/// subreaping so late exits are collected even between commands.
+/// A separate waitpid(-1) would race the VM for its tracked children.
 library;
 
+import 'dart:async';
 import 'dart:ffi';
 import 'dart:io';
 
@@ -85,4 +74,68 @@ int _prctl(int option, int arg2, int arg3, int arg4, int arg5) {
   final prctl =
       DynamicLibrary.process().lookupFunction<_PrctlC, _PrctlDart>('prctl');
   return prctl(option, arg2, arg3, arg4, arg5);
+}
+
+/// Start once after the launcher dispatch. EOF on tina's private pipe
+/// releases the reader even if tina exits abruptly. Ignore terminal
+/// interrupts so Ctrl-C cannot disable reaping during the next idle gap.
+Future<Future<void> Function()> startOrphanReaper({
+  bool? linux,
+  bool Function() enable = becomeChildSubreaper,
+  void Function(String)? notice,
+}) async {
+  Future<void> noop() async {}
+  if (!(linux ?? Platform.isLinux)) return noop;
+  final report = notice ?? stderr.writeln;
+  if (!enable()) {
+    report('tina: Linux child subreaper setup failed. Orphaned commands '
+        'may leave zombies until the system reaps them.');
+    return noop;
+  }
+
+  var closing = false;
+  Process? reader;
+  void disable() {
+    try {
+      _prctl(_prSetChildSubreaper, 0, 0, 0, 0);
+    } catch (_) {
+      report('tina: could not release child subreaper status.');
+    }
+  }
+
+  Future<void> track() async {
+    try {
+      final child = await Process.start('/bin/sh',
+          ['-c', 'trap "" INT QUIT HUP; read -r unused'],
+          includeParentEnvironment: false);
+      reader = child;
+      unawaited(child.stdout.drain<void>());
+      unawaited(child.stderr.drain<void>());
+      if (closing) {
+        await child.stdin.close();
+        return;
+      }
+      unawaited(child.exitCode.then((_) async {
+        if (closing) return;
+        reader = null;
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+        if (!closing) await track();
+      }));
+    } on ProcessException catch (error) {
+      disable();
+      report('tina: cannot keep the Linux child waiter active ($error). '
+          'Idle orphan reaping is unavailable.');
+    }
+  }
+
+  await track();
+  return () async {
+    closing = true;
+    disable();
+    final child = reader;
+    if (child != null) {
+      await child.stdin.close();
+      await child.exitCode;
+    }
+  };
 }
