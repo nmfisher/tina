@@ -365,16 +365,31 @@ group('job records', () {
     ]);
     // A pid alive but with another start time (Linux records it): the
     // job's process is gone, the pid is reused. Elsewhere the start time
-    // is unknown and a live pid reads as still running.
+    // is unknown and a live pid cannot establish identity.
     final reused = await jobs.inspect({'job_id': 'process-old-1'});
     expect(reused.isError, isFalse);
     expect(reused.content, contains('started before the last stop '
         '(2026-12-19T10:00:00.000Z, in /work/app): npm run dev'));
     expect(reused.content, contains('No longer attached (pid may not exist)'));
     expect(reused.content,
-        contains(Platform.isLinux ? 'A different process now has pid' : 'is still running'));
+        contains(Platform.isLinux ? 'A different process now has pid' : 'Unable to verify the identity'));
+    final unverified = JobRecord(id: 'legacy', command: 'sleep', pid: live.pid,
+        startedAt: 'yesterday', workspace: '/work', seq: 8);
+    jobs.restore([unverified]);
+    expect(ProcessJobs.liveness(unverified).same, isFalse);
+    final status = await jobs.inspect({'job_id': 'legacy'});
+    expect(status.content, contains('Unable to verify the identity'));
+    expect(status.content, isNot(contains('kill ')));
     final exited = await jobs.inspect({'job_id': 'process-old-2'});
     expect(exited.content, contains('exited with code 3 at 2026-12-19T09:05:00.000Z'));
+    expect(exited.content, contains('No retained output'));
+    jobs.loadRetainedOutput = (id) => id == 'process-old-2'
+        ? const CommandCompleted(exitCode: 3, stdout: 'saved', stderr: '')
+        : null;
+    final saved = await jobs.inspect({'job_id': 'process-old-2'});
+    expect(saved.content, contains('action="output"'));
+    final output = await jobs.inspect({'job_id': 'process-old-2', 'action': 'output'});
+    expect(output.content, contains('saved'));
     // The check is live: once the process dies, the answer changes.
     final gone = await jobs.inspect({'job_id': 'process-old-1', 'action': 'wait'});
     expect(gone.content, contains('started before the last stop'),
