@@ -21,6 +21,7 @@ ToolDescription describeSearch(Map<String, dynamic> input) =>
 ToolDescription describeRead(Map<String, dynamic> input) =>
     ToolDescription(title: 'Read file', target: _path(input), fields: {
       if (input['offset'] != null) 'Start line': '${input['offset']}',
+      if (input['column'] != null) 'Start column': '${input['column']}',
       if (input['limit'] != null) 'Lines': '${input['limit']}',
     });
 ToolDescription describeWrite(Map<String, dynamic> input) =>

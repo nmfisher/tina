@@ -90,9 +90,9 @@ void main() {
       expect(res.isError, isTrue);
       expect(res.content,
           startsWith('Image file (PNG image, 640x480, 97 B): shot.png. '));
-      expect(res.content, contains('tina cannot view images'));
-      expect(res.content, contains('Retrying, renaming or converting the file '
-          'will not change that'));
+      expect(res.content, contains('read tool returns text only'));
+      expect(res.content, isNot(contains('no picture input')));
+      expect(ReadTool(fs: fs).schema.description, isNot(contains('tina cannot')));
       expect(res.content, isNot(contains('appears to be binary')));
     });
 
@@ -121,7 +121,7 @@ void main() {
       expect(res.isError, isFalse);
       expect(res.content,
           startsWith('SVG image (text markup, width="120", height="80"): '
-              'tina cannot render images; the markup is text and follows.\n'));
+              'the read tool returns markup.\n'));
       expect(res.content, contains('1: <?xml version="1.0"?>'));
       expect(res.content, contains('<circle'));
       // With a viewBox only, the viewBox is what is shown.
@@ -135,6 +135,36 @@ void main() {
           .execute({'filePath': 'logo.svg', 'offset': 3});
       expect(tail.content, isNot(contains('SVG image')));
       expect(tail.content, startsWith('3:   <circle'));
+    });
+
+    test('long single-line SVG pages reconstruct all markup', () async {
+      final svg = '<svg width="${'9' * 1400}"><text>${'🎨字' * 9000}</text></svg>';
+      final reader = ReadTool(fs: MemoryFileSystem({'large.svg': svg}));
+      for (final size in [1000, 24000]) {
+        final result = StringBuffer();
+        var column = 1;
+        while (true) {
+          final page = await reader.execute({'filePath': 'large.svg',
+              'offset': 1, 'column': column, 'max_chars': size});
+          expect(page.isError, isFalse);
+          expect(page.content.length, lessThanOrEqualTo(size));
+          final line = page.content.split('\n').singleWhere((s) => s.startsWith('1: '));
+          expect(line.length, greaterThan(3));
+          final part = line.substring(3);
+          expect(utf8.decode(utf8.encode(part)), part);
+          result.write(part);
+          final next = RegExp(r'use offset 1, column (\d+)').firstMatch(page.content);
+          if (next == null) break;
+          column = int.parse(next[1]!);
+          expect(column, result.length + 1);
+          expect(column, lessThanOrEqualTo(svg.length));
+        }
+        expect(result.toString(), svg);
+      }
+      final tail = await ReadManyTool(reader).execute({
+        'files': [{'filePath': 'large.svg', 'column': svg.length - 5}]
+      });
+      expect(tail.content, contains('1: </svg>'));
     });
 
     test('a text file that merely mentions <svg> later is not an image',

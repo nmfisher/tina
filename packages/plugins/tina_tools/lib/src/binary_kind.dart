@@ -164,18 +164,14 @@ String humanBytes(int n) {
   return '${rounded(n / (1024 * 1024))} MB';
 }
 
-/// What the model reads for an image: what it is, how big, and the one
-/// fact that ends the guessing — tina cannot view it, and nothing it
-/// can do to the file changes that.
+/// Describe this tool's limitation independently of session capabilities.
 String imageRefusal(String path, BinaryKind kind, int bytes) {
   final dims = kind.width != null && kind.height != null
       ? '${kind.width}x${kind.height}'
       : 'dimensions unknown';
   return 'Image file (${kind.name}, $dims, ${humanBytes(bytes)}): $path. '
-      'tina cannot view images: the read tool returns text only and this '
-      'session has no picture input. Retrying, renaming or converting the '
-      'file will not change that — describe it from its name or context, '
-      'or ask the user.';
+      'The read tool returns text only and cannot display this image. '
+      'Use an available image input or ask the user for a description.';
 }
 
 /// What the model reads for any other binary: the kind when the first

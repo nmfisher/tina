@@ -16,7 +16,7 @@ final class ReadManyTool implements Tool {
   ToolSchema get schema => const ToolSchema(
           name: 'read_many',
           description: 'Read several independent file ranges in one call. Each '
-              'range uses the same filePath, offset and limit as read. Returns '
+              'range uses the same filePath, offset, column and limit as read. Returns '
               'numbered lines with a bounded per-file and aggregate output.',
           inputSchema: {
             'type': 'object',
@@ -30,6 +30,7 @@ final class ReadManyTool implements Tool {
                   'properties': {
                     'filePath': {'type': 'string'},
                     'offset': {'type': 'integer', 'minimum': 1},
+                    'column': {'type': 'integer', 'minimum': 1},
                     'limit': {'type': 'integer', 'minimum': 1},
                   },
                   'required': ['filePath'],
@@ -51,6 +52,8 @@ final class ReadManyTool implements Tool {
             (item['filePath'] as String).isEmpty ||
             (item['offset'] != null &&
                 (item['offset'] is! int || item['offset'] < 1)) ||
+            (item['column'] != null &&
+                (item['column'] is! int || item['column'] < 1)) ||
             (item['limit'] != null &&
                 (item['limit'] is! int || item['limit'] < 1)))) {
       return ToolResult.error('files must contain 1–8 valid file ranges');
