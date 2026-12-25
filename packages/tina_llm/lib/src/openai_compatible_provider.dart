@@ -96,13 +96,10 @@ final class ChatCompletionsBuilder with WireBuilderState {
       sawDone = true;
       return true;
     }
-    final error = frame['error'];
-    if (error is Map<String, dynamic>) {
+    if (frame['error'] != null) {
       // Some servers stream an error envelope instead of a response.
       errored = true;
-      final message = error['message'];
-      out.add(StreamError(
-          'stream error: ${message is String ? message : jsonEncode(error)}'));
+      out.add(frameError(frame, prefix: 'stream error: '));
       return true;
     }
     final choices = frame['choices'];

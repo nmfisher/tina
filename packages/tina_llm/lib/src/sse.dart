@@ -13,6 +13,7 @@ import 'dart:convert';
 import 'package:tina_core/tina_core.dart';
 
 import 'streaming.dart';
+import 'http_error.dart';
 
 /// Accumulates bytes, splits them into SSE frames, and hands each data
 /// payload to [onFrame] as it completes. Feed chunks as they arrive; call
@@ -162,6 +163,11 @@ final class ResponseBuilder with WireBuilderState {
 /// keep-alive and produces nothing.
 bool applyFrame(Map<String, dynamic> frame, ResponseBuilder builder,
     List<StreamEvent> events) {
+  if (frame['type'] == 'error' || frame['error'] != null) {
+    builder.errored = true;
+    events.add(frameError(frame));
+    return true;
+  }
   switch (frame['type'] as String?) {
     case 'ping':
     case 'message_start': // usage totals come later, in message_delta
@@ -228,16 +234,6 @@ bool applyFrame(Map<String, dynamic> frame, ResponseBuilder builder,
     case 'message_stop':
       return true;
 
-    case 'error':
-      final err = frame['error'] as Map<String, dynamic>?;
-      final event = StreamError(
-        err?['message'] as String? ?? 'provider sent an error frame',
-        providerCode: err?['type'] as String?,
-      );
-      events.add(event);
-      // The response is over: no completion is fabricated after an error.
-      builder.errored = true;
-      return true;
   }
   return false;
 }

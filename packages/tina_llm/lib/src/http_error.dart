@@ -46,18 +46,9 @@ StreamError httpStreamError({
   }
   // Classified on the whole body, not only the extracted message: a
   // gateway that answers in plain text still gets the typed failure.
-  final raw = text.length > 500 ? '${text.substring(0, 500)}…' : text;
-  final overflow = contextOverflowIn(text) ?? contextOverflowIn(message);
-  if (overflow != null) {
-    return StreamError(
-        contextOverflowMessage(
-            promptTokens: overflow.promptTokens,
-            windowTokens: overflow.windowTokens,
-            source: message == 'HTTP $statusCode' ? raw : message),
-        statusCode: statusCode,
-        requiresUserAction: true,
-        providerCode: contextOverflowCode);
-  }
+  final overflow = _overflowError(text, message == 'HTTP $statusCode' ? text : message,
+      statusCode: statusCode);
+  if (overflow != null) return overflow;
   return StreamError(
     message.length > 500 ? '${message.substring(0, 500)}…' : message,
     statusCode: statusCode,
@@ -65,4 +56,24 @@ StreamError httpStreamError({
     providerCode: statusCode == 429 ? 'rate_limited' : null,
     retryAfter: retryAfter(headers),
   );
+}
+
+StreamError? _overflowError(String body, String source, {int? statusCode}) {
+  final overflow = contextOverflowIn(body) ?? contextOverflowIn(source);
+  if (overflow == null) return null;
+  return StreamError(contextOverflowMessage(
+      promptTokens: overflow.promptTokens, windowTokens: overflow.windowTokens,
+      source: source), statusCode: statusCode,
+      requiresUserAction: true, providerCode: contextOverflowCode);
+}
+
+/// An error envelope can arrive after HTTP 200. Keep its wire diagnostic
+/// when it isn't a context error, without inventing a transport failure.
+StreamError frameError(Map<String, dynamic> frame, {String prefix = ''}) {
+  final error = frame['error'];
+  final message = error is Map ? error['message'] : error;
+  final type = error is Map ? error['type'] : null;
+  final source = message is String ? message : jsonEncode(error ?? frame);
+  return _overflowError(jsonEncode(frame), source) ??
+      StreamError('$prefix$source', providerCode: type is String ? type : null);
 }

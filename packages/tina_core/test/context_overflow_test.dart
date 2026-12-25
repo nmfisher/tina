@@ -18,7 +18,7 @@ void main() {
         "HTTP 400: This model's maximum context length is 128000 tokens. "
         "However, you requested 130000 tokens (127000 in the messages, "
         '3000 in the completion). (code: context_length_exceeded)')!;
-    expect(openai.promptTokens, 130000);
+    expect(openai.promptTokens, 127000);
     expect(openai.windowTokens, 128000);
 
     final anthropic = contextOverflowIn(
@@ -30,7 +30,7 @@ void main() {
         'HTTP 400: {"error":{"message":"The input token count (1232371) '
         'exceeds the maximum limit of 1048576 tokens per request. Please '
         'reduce the length of the messages or tools."}}')!;
-    expect(gemini.promptTokens, isNull);
+    expect(gemini.promptTokens, 1232371);
     expect(gemini.windowTokens, 1048576);
 
     final gateway = contextOverflowIn(
@@ -49,6 +49,7 @@ void main() {
     expect(contextOverflowIn('HTTP 400: invalid request: bad role'), isNull);
     expect(contextOverflowIn('HTTP 401: invalid api key'), isNull);
     expect(contextOverflowIn(''), isNull);
+    expect(contextOverflowIn('request rate exceeds the maximum'), isNull);
     // The output-limit diagnosis names max_output and finish_reason:
     // never an overflow of the prompt.
     expect(

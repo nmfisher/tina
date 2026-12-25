@@ -154,7 +154,7 @@ final _overflowShapes = <RegExp>[
   RegExp(r'prompt is too long', caseSensitive: false),
   // Gemini: "…Token count exceeds the maximum limit of 1048576 tokens
   // per request"; other gateways: "request exceeds the context window".
-  RegExp(r'exceeds the (?:maximum|context)', caseSensitive: false),
+  RegExp(r'exceeds the (?:context|maximum (?:context|(?:limit of )?[\d,]+ tokens|(?:input )?token))', caseSensitive: false),
   RegExp(r'too many (?:input |prompt )?tokens', caseSensitive: false),
 ];
 
@@ -163,11 +163,13 @@ final _requestedOverMax = RegExp(
     r'maximum context length is\s+(\d[\d,]*).*?requested\s+(\d[\d,]*)',
     caseSensitive: false,
     dotAll: true);
+final _inputCount = RegExp(r'input token count\s*\(([\d,]+)\)', caseSensitive: false);
+final _messageCount = RegExp(r'([\d,]+)\s+in the messages', caseSensitive: false);
 final _exceedsLimit = RegExp(r'exceeds the maximum limit of\s+(\d[\d,]*)',
     caseSensitive: false);
 
 int? _num(String? digits) =>
-    digits == null ? null : int.parse(digits.replaceAll(',', ''));
+    digits == null ? null : int.tryParse(digits.replaceAll(',', ''));
 
 /// Whether [text] — a provider's error body or status line — says the
 /// REQUEST WAS TOO LARGE for the model's context window, and the numbers
@@ -189,11 +191,12 @@ ContextOverflow? contextOverflowIn(String text) {
   final requested = _requestedOverMax.firstMatch(text);
   if (requested != null) {
     return ContextOverflow(
-        promptTokens: _num(requested.group(2)),
+        promptTokens: _num(_messageCount.firstMatch(text)?.group(1) ?? requested.group(2)),
         windowTokens: _num(requested.group(1)));
   }
   final limit = _exceedsLimit.firstMatch(text);
-  return ContextOverflow(windowTokens: _num(limit?.group(1)));
+  return ContextOverflow(promptTokens: _num(_inputCount.firstMatch(text)?.group(1)),
+      windowTokens: _num(limit?.group(1)));
 }
 
 /// What the user reads when the context is full: exactly what to do, and
@@ -206,6 +209,11 @@ String contextOverflowMessage({
   bool estimated = false,
   required String source,
 }) {
+  if (promptTokens != null && windowTokens != null && promptTokens <= windowTokens) {
+    return 'The request exceeds the context window of $windowTokens tokens '
+        'with $promptTokens input tokens plus the requested output. '
+        'Reduce the output limit or shorten the conversation. [$source]';
+  }
   final size = promptTokens == null
       ? (estimated ? 'is larger than the window' : 'is too large')
       : 'is ${estimated ? 'projected at about ' : ''}$promptTokens tokens';

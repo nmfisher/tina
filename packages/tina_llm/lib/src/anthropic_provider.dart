@@ -236,6 +236,7 @@ final class AnthropicProvider extends LlmProvider
     final done = _Flag();
     final parser = SseParser(
       onFrame: (frame) {
+        if (builder.errored) return;
         if (applyFrame(frame, builder, events)) {
           done.value = true;
           done.sawStop = true;
@@ -305,7 +306,12 @@ final class AnthropicProvider extends LlmProvider
           }
           if (done.value) break; // message_stop seen inside onFrame
         }
+        events.clear();
         parser.finish();
+        for (final event in events) {
+          emit(event);
+        }
+        if (builder.errored) return;
         watchdog?.cancel();
         // How the body ended decides what completes the stream.
         if (done.stalled) {
@@ -323,11 +329,6 @@ final class AnthropicProvider extends LlmProvider
           if (completion != null && !completions.isClosed) {
             completions.add(completion);
           }
-          return;
-        }
-        if (builder.errored) {
-          // The provider ended the response with an error frame; it was
-          // already yielded. No completion is fabricated after it.
           return;
         }
         // The transport closed without an end: not a completion.
