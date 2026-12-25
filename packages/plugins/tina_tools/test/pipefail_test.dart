@@ -82,7 +82,9 @@ void main() {
           bashAvailable: () => true);
       await tool.execute({'command': 'make test | tail -5'});
       expect(inner.command, '/bin/bash');
-      expect(inner.arguments, ['-o', 'pipefail', '-c', 'make test | tail -5$pipelineStatusCheck']);
+      expect(approvalCommandText(shell(inner.command!, inner.arguments!)),
+          'make test | tail -5');
+      expect(inner.arguments, ['-o', 'pipefail', '-c', '${pipelineExitTrap}make test | tail -5$pipelineStatusCheck']);
       expect(tool.schema.description,
           contains('Pipelines report their failing stage\'s exit code '
               '(pipefail)'));
@@ -97,6 +99,8 @@ void main() {
           pipefail: true,
           bashAvailable: () => false);
       await tool.execute({'command': 'a | b'});
+      expect(tool.schema.description, isNot(contains('pipefail')));
+      expect(tool.schema.description, contains('last command'));
       expect(inner.command, '/bin/sh');
       expect(inner.arguments, ['-c', 'a | b']);
     });
@@ -111,7 +115,7 @@ void main() {
           bashAvailable: () => true);
       await tool.execute({'command': 'a | b'});
       expect(inner.command, '/usr/bin/bash');
-      expect(inner.arguments, ['-o', 'pipefail', '-c', 'a | b$pipelineStatusCheck']);
+      expect(inner.arguments, ['-o', 'pipefail', '-c', '${pipelineExitTrap}a | b$pipelineStatusCheck']);
     });
 
     test('aggregate 141 without stage evidence remains a failure', () async {
@@ -193,6 +197,9 @@ void main() {
 
     test('explicit and final-stage failures keep their status', () async {
       for (final script in [
+        'set -e; printf ok | cat; exit 141',
+        'set -e; true | (exit 141)',
+        'set -e; false | (exit 141) | true',
         'printf ok | cat; exit 141',
         'true | (exit 141)',
         'false | (exit 141) | true',
@@ -202,6 +209,15 @@ void main() {
         expect(result.isError, isTrue, reason: script);
         expect(result.content, startsWith('exit code: 141'));
       }
+    }, skip: hasBash ? false : 'no /bin/bash');
+
+    test('errexit reports the cut without running subsequent commands', () async {
+      final result = await run('set -eo pipefail; (exit 141) | true; echo unexpected');
+      expect(result.isError, isFalse, reason: result.content);
+      expect(result.content, contains('SIGPIPE (141)'));
+      expect(result.content, isNot(contains('unexpected')));
+      final failure = await run('set -e; false | true');
+      expect(failure.content, startsWith('exit code: 1'));
     }, skip: hasBash ? false : 'no /bin/bash');
 
     test('the status check preserves positional arguments in EXIT traps',
