@@ -70,6 +70,20 @@ void main() {
     await connection.started.timeout(const Duration(seconds: 30));
   });
 
+  group('provider failure', () {
+    // Use a fresh script for the already mounted provider.
+    test('the typed reason reaches the frontend through a pipes receipt', () async {
+      assembly.host.session.loop.replaceProvider(ScriptedProvider([
+        [StreamError('raw ${'a' * 4096} end', providerCode: contextOverflowCode,
+            requiresUserAction: true)]
+      ]));
+      final result = await connection.submit('overflow');
+      expect(result.reason, contextOverflowCode);
+      expect(result.notice, startsWith('[context_overflow]'));
+      expect(result.detail, endsWith(' end'));
+    });
+  });
+
   test('submit through the interface completes with a result and receipts',
       () async {
     final request = connection.submitRequest('say something',

@@ -134,7 +134,7 @@ final class _RequestRecord {
   void finish(SessionRequestState state, SessionResult result) {
     if (snapshot.terminal) return;
     // Receipts are bounded metadata, not another transcript or output store.
-    const detailLimit = 16384;
+    const detailLimit = turnDetailLimit;
     final truncated = result.detail.length > detailLimit;
     snapshot = SessionRequestSnapshot(id, state,
         inputId: snapshot.inputId,
@@ -215,6 +215,8 @@ final class _SessionRequests {
           StopReason.error => SessionRequestState.failed,
         },
         SessionResult(
-            stopReason: settlement.stopReason, detail: settlement.detail));
+            stopReason: settlement.stopReason,
+            reason: settlement.providerCode,
+            detail: settlement.detail));
   }
 }

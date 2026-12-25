@@ -68,7 +68,9 @@ final class SessionResult {
   /// and whenever the stop reason already says all there is to say.
   final String? reason;
   String? get notice =>
-      detail.isNotEmpty && stopReason != StopReason.complete ? detail : null;
+      detail.isEmpty || stopReason == StopReason.complete
+          ? null
+          : reason == contextOverflowCode ? '[$contextOverflowCode] $detail' : detail;
 }
 
 /// The client side of one running session: controllers drive it (submit,
@@ -297,7 +299,8 @@ final class InProcessSessionConnection implements SessionConnection {
     }
     if (trimmed.isEmpty) return const SessionResult();
     final result = await _host.send(trimmed);
-    return SessionResult(stopReason: result.stopReason, detail: result.detail);
+    return SessionResult(stopReason: result.stopReason, detail: result.detail,
+        reason: result.providerCode);
   }
 
   /// Namespace for new caller-supplied IDs. Persist the resulting whole ID on

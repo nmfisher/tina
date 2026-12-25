@@ -76,6 +76,7 @@ void main() {
     // The notice is a transcript row: wrapped, with the renderer's
     // long-row elision in the middle — the instruction and the raw
     // provider text are both on screen.
+    expect(screen.transcript, contains(contextOverflowCode));
     expect(screen.transcript, contains("provider error: The session's context is full"));
     expect(screen.transcript, contains('1232371 tokens'));
     expect(screen.transcript, contains("context window is 1048576"));
@@ -84,9 +85,11 @@ void main() {
   });
 
   test('the headless error event carries the diagnostic', () async {
+    final long = StreamError('${overflow.error} ${'x' * 6000} end-of-provider-text',
+        requiresUserAction: true, providerCode: contextOverflowCode);
     final loop = AgentLoop(
         provider: ScriptedProvider([
-          [overflow]
+          [long]
         ]),
         plugins: const []);
     final outcome = await loop.runTurn(const Input('continue', id: 'i1'));
@@ -101,5 +104,9 @@ void main() {
         contains('provider error: The session\'s context is full'));
     expect(error.data['detail'], contains('1048576'));
     expect(error.seq, loop.log.last.seq);
+    expect(error.data['provider_code'], contextOverflowCode);
+    expect(error.data['detail'], endsWith('end-of-provider-text'));
+    expect(outcome.snapshot().providerCode, contextOverflowCode);
+    expect(SessionEntry.fromJson(loop.log.last.toJson()), loop.log.last);
   });
 }
