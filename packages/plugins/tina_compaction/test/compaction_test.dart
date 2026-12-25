@@ -614,14 +614,7 @@ void main() {
     host.close();
   });
 
-  test(
-      'one real turn after an earlier compaction can compact again — '
-      'the dead end is gone', () async {
-    // The case /compact used to decline on: the view is one synthetic
-    // summary plus one real exchange. The synthetic spends budget but
-    // never anchors the tail; the newest exchange is the only
-    // fallback candidate older than nothing, so the split summarizes
-    // the old summary and keeps the newest exchange verbatim.
+  test('a checkpoint alone is never re-summarized', () async {
     final provider = ScriptedProvider([
       turn('first reply'),
       scriptedReply('first summary'),
@@ -641,25 +634,13 @@ void main() {
     await settle();
     expect(host.session.loop.log.whereType<CompactedEntry>(), hasLength(1));
 
-    // Turn two arrives; the view is [checkpoint, user 'two',
-    // assistant]. The fallback anchors on the newest real user message
-    // — turn two's — so the split summarizes the checkpoint alone and
-    // keeps turn two's exchange verbatim: exactly what /compact used
-    // to decline with "fewer than 2 messages come before them".
     await host.session.loop.runTurn(const Input('two', id: 't2'));
     await settle();
-    final compacted =
-        host.session.loop.log.whereType<CompactedEntry>().toList();
-    expect(compacted, hasLength(2),
-        reason: 'the summary plus one exchange is compactable');
+    expect(provider.callCount, 3);
+    expect(host.session.loop.log.whereType<CompactedEntry>(), hasLength(1));
     final view = host.session.loop.derive().messages;
-    expect(view, hasLength(3),
-        reason: 'the new checkpoint plus the kept exchange '
-            '(user and assistant)');
-    expect(view.first.isSynthetic, isTrue);
-    expect((view.first.content.single as TextBlock).text,
-        contains('second summary'),
-        reason: 'the old summary was folded into the new one');
+    expect(view, hasLength(3));
+    expect((view.first.content.single as TextBlock).text, contains('first summary'));
     expect(view[1].role, Role.user);
     expect(view[1].isSynthetic, isFalse,
         reason: 'the kept tail anchors on the newest real exchange');
