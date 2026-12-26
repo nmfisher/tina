@@ -211,9 +211,14 @@ def smoke(launcher, endpoint, backend, columns, rows):
             start = terminal.resize(40, 10)
             expect_grid(terminal, 'classification', 40, 10, start, previous)
             terminal.expect_cursor(False)
-            terminal.send('\x1b')  # return to the conversation, preserving draft
-            # ANSI waits 150ms to distinguish standalone Escape from a prefix.
-            time.sleep(.25)
+            expect_grid(terminal, 'Esc back', 40, 10, start, previous)
+            # Details → hierarchy keeps the panel focused and the cursor hidden.
+            terminal.send('\x1b')
+            expect_grid(terminal, 'Esc chat', 40, 10, start, previous)
+            terminal.expect_cursor(False)
+            # Only the second Escape returns input ownership to the prompt.
+            terminal.send('\x1b')
+            terminal.expect_idle()
             terminal.expect_cursor(True)
             # At 40 columns the inspector occupies most conversation rows.
             terminal.send('\x1b[17~')  # F6 hides it before the follow-up

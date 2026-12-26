@@ -9,6 +9,7 @@ import 'completion_picker.dart';
 import 'bang_words.dart';
 import 'dialog_layout.dart';
 import 'focus_manager.dart';
+import 'focusable.dart' show NestedPanel;
 import 'input_event.dart';
 import 'input_session.dart';
 import 'input_latency.dart';
@@ -360,7 +361,8 @@ class LineEditor {
     if (_inputSession != null || _readKeyTurn != null) {
       throw StateError('another dialog owns the keyboard');
     }
-    final resumeMouse = mouse ? screen.bindMouseSelection() : screen.pauseMouseSelection();
+    final resumeMouse =
+        mouse ? screen.bindMouseSelection() : screen.pauseMouseSelection();
     _burstTimer?.cancel();
     _burstTimer = null;
     _pending.clear();
@@ -998,36 +1000,35 @@ class LineEditor {
     if (debugKeys) {
       _log.fine('[keys] event: $event');
     }
-    // A Back gesture inside navigation must not prime double-Escape in chat.
-    final localBack = event is EscapeKey &&
-        (_inputSession?.localEscape == true ||
-            (_inputSession == null &&
-                _keyCompleter == null &&
-                _cancelHandler == null &&
-                (_menuBar?.isActive == true ||
-                    _activePicker != null ||
-                    _searchActive)));
-    if (localBack) _lastEsc = null;
-    if (event is EscapeKey && !localBack) {
-      // A screen-owning dialog (settings, pickers — a non-global input
-      // session or readKey) keeps its Escapes: they back its own menus out
-      // one level and close it at the top. Global prompts (approvals, gate
-      // questions) sit above the conversation, so only they keep the
-      // cancel-work-first and double-Esc force-cancel arms in front. The
-      // double window still tracks a dialog's Escapes: the dialog may
-      // release ownership between two quick presses (a readKey completing
-      // synchronously), and the second press must complete the gesture.
-      final dialogOwnsKeys = (_inputSession?.globalKeys == false) ||
-          (_keyCompleter != null && !_keyCompleterGlobal);
-      if (!dialogOwnsKeys) {
-        if (onCancelRequest?.call() == true) {
-          // A second press after cancellation must not erase the saved draft.
-          _lastGlobalEsc = null;
-          _lastEsc = null;
-          _forceCancelInput(preserveDraft: true, notifyCancellation: false);
-          return KeyHandledBy.appShortcut;
-        }
-      }
+    // Only a dialog that owns Escape can preempt cancellation. A completion
+    // popup belongs to the draft, which stays editable even during a turn.
+    final localBack = event is EscapeKey && _inputSession?.localEscape == true;
+    final dialogOwnsKeys = localBack ||
+        _inputSession?.globalKeys == false ||
+        (_keyCompleter != null && !_keyCompleterGlobal);
+    if (event is EscapeKey &&
+        !dialogOwnsKeys &&
+        onCancelRequest?.call() == true) {
+      // A second press after cancellation must not erase the saved draft.
+      _lastGlobalEsc = null;
+      _lastEsc = null;
+      _forceCancelInput(preserveDraft: true, notifyCancellation: false);
+      return KeyHandledBy.appShortcut;
+    }
+    // Idle navigation consumes one level without priming double-Escape.
+    final navigating = _inputSession == null &&
+        _keyCompleter == null &&
+        _cancelHandler == null &&
+        (_menuBar?.isActive == true ||
+            _activePicker != null ||
+            _searchActive ||
+            _focusManager?.focused is NestedPanel);
+    if (event is EscapeKey && (localBack || navigating)) {
+      _lastEsc = null;
+      _lastGlobalEsc = null;
+    } else if (event is EscapeKey) {
+      // A dialog may release ownership between two quick presses. Keep
+      // tracking Escape across ordinary readKey calls for force-cancel.
       final now = DateTime.now();
       final isDouble = _lastGlobalEsc != null &&
           now.difference(_lastGlobalEsc!) <= _activeDoubleEscWindow;

@@ -313,6 +313,9 @@ class Terminal:
                 # Dialog continuation rows may split a word and add a gutter.
                 # Still require every character of the expected description.
                 shown = re.sub(rb'\s+', b'', shown)
+                if wrapped:
+                    # The right and left dialog borders meet between rows.
+                    shown = shown.replace('││'.encode(), b'')
             if expected in shown:
                 return
             if elided and _elided_in(expected, shown):
@@ -589,7 +592,8 @@ def smoke(launcher, endpoint, columns, rows):
             assert b'cancelled: escape' not in terminal.output[start:], 'Option scrolling cancelled generation'
             assert len(ModelStub.requests) == active_requests, 'scrolling submitted a message during generation'
             start = terminal.send('/settings\r')
-            terminal.expect('Enter edit · Esc close', start)
+            terminal.expect('Enter edit', start)
+            terminal.expect('Esc close', start)
             terminal.expect_cursor(False)
             assert len(ModelStub.requests) == active_requests
             assert not ModelStub.release_stream.is_set()
@@ -986,7 +990,8 @@ def smoke(launcher, endpoint, columns, rows):
             def plugin_checkbox(plugin_id, checked, scope='session', reset=False):
                 time.sleep(0.1)
                 start = terminal.send('/settings\r')
-                terminal.expect('Enter edit · Esc close', start)
+                terminal.expect('Enter edit', start)
+                terminal.expect('Esc close', start)
                 terminal.expect('Edit in [session]', start)
                 time.sleep(0.1)
                 start = terminal.send('Plugin scopes\r')
@@ -1003,7 +1008,9 @@ def smoke(launcher, endpoint, columns, rows):
                     # Small settings frames show one help row at a time.
                     # Read the next row through the same persistent input session.
                     terminal.send('\x1b[B')
-                    terminal.expect('No cancels the message.', about, wrapped=True)
+                    terminal.expect(
+                        'Asks for Yes/No confirmation before sending a message '
+                        'containing grok. No cancels the message.', about, wrapped=True)
                     back = terminal.send('\x1b')
                     # Wait for the popup to close before Space. On the ANSI
                     # backend ESC waits 150ms to distinguish an Alt sequence;
@@ -1017,6 +1024,8 @@ def smoke(launcher, endpoint, columns, rows):
                 # when the plugin is on by default.
                 terminal.expect(
                     '>[✓]' if reset or checked else '>[ ]', start)
+                unfilter = terminal.send('\x1b')
+                terminal.expect('Esc back', unfilter)
                 back = terminal.send('\x1b')
                 terminal.expect('Find: Plugin scopes', back)
                 clear = terminal.send('\x1b')
@@ -1112,7 +1121,8 @@ def smoke(launcher, endpoint, columns, rows):
             before_browse = len(ModelStub.requests)
             terminal.send('draft stays here')
             start = terminal.send('\x07\t\r')
-            terminal.expect('←→ fold', start)
+            terminal.expect('Enter fold', start)
+            terminal.expect('Esc chat', start)
             assert b'A approve' not in terminal.output[start:]
             assert b'R reject' not in terminal.output[start:]
             start = terminal.send('\x1b[A\x1b[B\x1b[C')
@@ -1171,8 +1181,11 @@ def smoke(launcher, endpoint, columns, rows):
             terminal.expect('finish plan example', start)
             terminal.send('\x1b[B')
             start = terminal.send('\x07\t\r')
-            terminal.expect('←→ fold', start)
-            start = terminal.send('\x1b[B\x1b[C')
+            terminal.expect('Enter fold', start)
+            terminal.expect('Esc chat', start)
+            # The first visit used arrows. Exercise the advertised Enter
+            # shortcut on the restored plan as well.
+            start = terminal.send('\x1b[B\r')
             terminal.send('\x1b[6~' * 10)
             terminal.expect('PLAN_DETAILS_END', start)
             start = terminal.send('\x1b')

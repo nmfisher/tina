@@ -157,6 +157,12 @@ def smoke(launcher, endpoint, backend, columns, rows):
             # The usual 350ms idle gate still permits a double-Esc gesture.
             terminal.expect_idle(quiet_for=0.6)
             terminal.send('\x1b')
+            visible('Esc back')
+            visible('Plugins · ✓ on in this scope')
+            assert 'Find: tina/goals' not in grid()
+            assert frame() == original_frame
+            terminal.expect_idle(quiet_for=0.6)
+            terminal.send('\x1b')
             visible('Find: Plugin scopes')
             terminal.expect_idle(quiet_for=0.6)
             terminal.send('\x1b')

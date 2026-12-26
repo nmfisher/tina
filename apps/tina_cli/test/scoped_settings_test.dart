@@ -608,8 +608,10 @@ unknown = "preserve me"
       CharInput('tina/goals'),
       CharInput(' '),
       ControlKey(ControlCode.ctrlR),
-      escape, escape,
-      escape
+      escape, // Clear the local tina/goals filter.
+      escape, // Return to the Plugin scopes search result.
+      escape, // Clear the parent search.
+      escape, // Close settings.
     ];
     try {
       await SettingsPanel(screen, input,
@@ -620,6 +622,7 @@ unknown = "preserve me"
                   backend: app.settingsBackend,
                   pluginSettings: app.pluginSettings,
                   pluginManager: app.pluginManager));
+      expect(keys, isEmpty);
       expect(app.settings.read(field('tina/goals/enabled')).value, true);
       expect(
           app.settings
