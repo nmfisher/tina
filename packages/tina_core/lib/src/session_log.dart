@@ -26,6 +26,9 @@ import 'plugin_id.dart';
 /// entry can carry it without the core depending on a loop package.
 enum TurnStopReason { complete, cancelled, error }
 
+/// Bound failure diagnostics consistently in history, events and receipts.
+const turnDetailLimit = 16384;
+
 /// What the providers reported using, as recorded on a [TurnEndedEntry].
 /// Shaped so `TokenUsage` converts losslessly and sums additively.
 final class EntryUsage {
@@ -246,6 +249,7 @@ sealed class SessionEntry {
               : Map<String, dynamic>.from(j['stop'] as Map),
           at: at,
           detail: j['detail'] as String?,
+          providerCode: j['provider_code'] as String?,
         ).withSeq(stamped);
       case UsageRecordedEntry.kindName:
         return UsageRecordedEntry(
@@ -532,12 +536,15 @@ final class TurnEndedEntry extends SessionEntry {
   /// repeated here. Absent on turns recorded before the field.
   final String? detail;
 
+  final String? providerCode;
+
   const TurnEndedEntry({
     required this.turnId,
     required this.reason,
     this.usage = const EntryUsage(),
     this.at = '',
     this.stop,
+    this.providerCode,
     this.detail,
     super.seq = 0,
   });
@@ -549,6 +556,7 @@ final class TurnEndedEntry extends SessionEntry {
       usage: usage,
       at: at,
       stop: stop,
+      providerCode: providerCode,
       detail: detail,
       seq: newSeq);
 
@@ -562,6 +570,7 @@ final class TurnEndedEntry extends SessionEntry {
         'reason': reason.name,
         'usage': usage.toJson(),
         if (stop != null) 'stop': stop,
+        if (providerCode != null) 'provider_code': providerCode,
         if (at.isNotEmpty) 'at': at,
         if (detail != null) 'detail': detail,
       };
@@ -574,11 +583,12 @@ final class TurnEndedEntry extends SessionEntry {
       usage == other.usage &&
       at == other.at &&
       jsonEncode(stop) == jsonEncode(other.stop) &&
+      providerCode == other.providerCode &&
       detail == other.detail;
 
   @override
   int get hashCode =>
-      Object.hash(kindName, turnId, reason, usage, at, jsonEncode(stop), detail);
+      Object.hash(kindName, turnId, reason, usage, at, jsonEncode(stop), detail, providerCode);
 
   @override
   String toString() => 'TurnEnded($turnId, ${reason.name})';

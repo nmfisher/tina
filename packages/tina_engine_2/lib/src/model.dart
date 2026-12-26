@@ -52,7 +52,8 @@ enum StopReason { complete, cancelled, error }
 /// a turn starts. This is lifecycle observation, not a persistence receipt.
 final class InputSettlement {
   const InputSettlement(this.inputId, this.stopReason, this.detail,
-      {required this.started});
+      {required this.started, this.providerCode});
+  final String? providerCode;
   final String inputId, detail;
   final StopReason stopReason;
   final bool started;
@@ -162,6 +163,7 @@ final class Outcome {
     this.detail = '',
     this.changedBy,
     this.stopRequest,
+    this.providerCode,
   });
 
   final StopReason stopReason;
@@ -184,6 +186,7 @@ final class Outcome {
   /// stop. Null for user cancels, errors and natural completion. The log's
   /// `turn_ended` entry carries the same metadata as a JSON map.
   final StopRequest? stopRequest;
+  final String? providerCode;
 
   /// A copy.
   Outcome snapshot() => Outcome(
@@ -195,6 +198,7 @@ final class Outcome {
         detail: detail,
         changedBy: changedBy,
         stopRequest: stopRequest,
+        providerCode: providerCode,
       );
 
   @override

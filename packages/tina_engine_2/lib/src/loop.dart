@@ -811,6 +811,7 @@ final class AgentLoop {
         onOutcome?.call(outcome);
         _inputSettlements.add(InputSettlement(
             input.id, outcome.stopReason, outcome.detail,
+            providerCode: outcome.providerCode,
             started: true));
         return outcome;
       } catch (error) {
@@ -898,7 +899,7 @@ final class AgentLoop {
     // cancelled, provider error, even a loop-internal throw — comes
     // through here, so a started turn always ends in the log.
     Future<Outcome> finish(StopReason reason, String detail,
-        {MessageAppendedEntry? finalReply}) async {
+        {MessageAppendedEntry? finalReply, String? providerCode}) async {
       final stop = _stopRequest;
       if (stop != null && reason == StopReason.cancelled) {
         detail = stop.detail;
@@ -916,7 +917,9 @@ final class AgentLoop {
       // not repeated here.
       final recorded = reason == StopReason.complete || detail.isEmpty
           ? null
-          : (detail.length > 2048 ? '${detail.substring(0, 2047)}…' : detail);
+          : (detail.length > turnDetailLimit
+              ? '${detail.substring(0, turnDetailLimit - 1)}…'
+              : detail);
       _appendBatch([
         if (finalReply != null) finalReply,
         TurnEndedEntry(
@@ -925,6 +928,7 @@ final class AgentLoop {
             usage: usage,
             at: _now(),
             stop: stop?.toJson(),
+            providerCode: providerCode,
             detail: recorded),
       ]);
       final outcome = Outcome(
@@ -935,7 +939,8 @@ final class AgentLoop {
           usage: responses.length,
           detail: detail,
           changedBy: changedBy,
-          stopRequest: stop);
+          stopRequest: stop,
+          providerCode: providerCode);
       _inTurn = false; // The transcript turn is closed before post-turn work.
       await _phase(ctx, 'onTurnEnd', (p, c) {
         c.outcome = outcome;
@@ -1192,7 +1197,8 @@ final class AgentLoop {
         if (failure != null) {
           recordPartialText();
           return await finish(
-              StopReason.error, 'provider error: ${failure.error}');
+              StopReason.error, 'provider error: ${failure.error}',
+              providerCode: failure.providerCode);
         }
         if (thrown != null) {
           recordPartialText();

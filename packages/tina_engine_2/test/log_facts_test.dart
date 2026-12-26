@@ -144,12 +144,12 @@ void main() {
   test('a failure detail is bounded in the log', () async {
     final loop = AgentLoop(
         provider: ScriptedProvider([
-          [StreamError('x' * 5000)]
+          [StreamError('x' * (turnDetailLimit + 1))]
         ]),
         plugins: const [_Echo()]);
     await loop.runTurn(const Input('q', id: 'i1'));
     final detail = loop.log.whereType<TurnEndedEntry>().single.detail!;
-    expect(detail.length, lessThanOrEqualTo(2048));
+    expect(detail.length, turnDetailLimit);
     expect(detail, endsWith('…'));
     expect(loop.log.last, isA<TurnEndedEntry>());
   });

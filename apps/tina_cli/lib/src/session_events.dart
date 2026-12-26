@@ -37,6 +37,7 @@ library;
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
+import 'package:tina_engine_2/tina_engine_2.dart' show turnDetailLimit;
 
 /// The headless event kinds, as `kinds` filters name them.
 const sessionEventKinds = {
@@ -146,14 +147,16 @@ final class SessionEventProjector {
         return [
           event('turn_ended', {
             'reason': reason,
-            if (detail != null && detail.isNotEmpty) 'detail': _head(detail, 512),
+            if (detail != null && detail.isNotEmpty) 'detail': _head(detail, turnDetailLimit),
+            if (entry['provider_code'] is String) 'provider_code': entry['provider_code'],
             if (stop is Map) 'stop': Map<String, Object?>.from(stop),
             if (entry['usage'] is Map)
               'usage': Map<String, Object?>.from(entry['usage'] as Map),
           }),
           if (reason == 'error')
             event('error', {
-              'detail': _head(detail ?? 'the turn ended in error', 512),
+              'detail': _head(detail ?? 'the turn ended in error', turnDetailLimit),
+              if (entry['provider_code'] is String) 'provider_code': entry['provider_code'],
               if (stop is Map) 'stop': Map<String, Object?>.from(stop),
             }),
         ];
