@@ -102,7 +102,9 @@ void main() {
     final text = resultsOf(whileRunning);
     expect(text, contains('Job $jobId started before the last stop'));
     expect(text, contains('): sleep 30. No longer attached (pid may not exist).'));
-    expect(text, contains('is still running. tina is no longer attached to it'));
+    expect(text, contains(record.pidStart == null
+        ? 'Unable to verify the identity'
+        : 'is still running. tina is no longer attached to it'));
     expect(text, contains('Do not automatically rerun the command.'));
 
     // The check is live: the previous process's job dies, and the same

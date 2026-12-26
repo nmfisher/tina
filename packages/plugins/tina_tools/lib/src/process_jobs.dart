@@ -249,25 +249,43 @@ final class ProcessJobs implements ProcessRunner {
     }
   }
 
-  /// Whether [record]'s process is still the one that was started: the
-  /// pid lives and, where the start time was recorded, it is the same
-  /// process and not a corpse.
+  /// A live PID alone cannot identify a restored job.
   static ({bool alive, bool same}) liveness(JobRecord record) {
+    final state = _probe(record);
+    return (alive: state.alive == true, same: state.same == true);
+  }
+
+  // null distinguishes an unavailable check from evidence of exit or reuse.
+  static ({bool? alive, bool? same}) _probe(JobRecord record) {
+    const unknown = (alive: null, same: null);
+    if (record.pid <= 0) return unknown;
     if (Platform.isLinux) {
       try {
         final stat = File('/proc/${record.pid}/stat').readAsStringSync();
-        final fields = stat.substring(stat.lastIndexOf(')') + 2).split(RegExp(r'\s+'));
-        final start = int.tryParse(fields[19]);
+        final end = stat.lastIndexOf(')');
+        if (end < 0 || end + 2 >= stat.length) return unknown;
+        final fields = stat.substring(end + 2).split(RegExp(r'\s+'));
+        final start = fields.length > 19 ? int.tryParse(fields[19]) : null;
         return (
-          alive: !fields[0].startsWith('Z'),
-          same: record.pidStart == null || start == record.pidStart,
+          alive: fields.first != 'Z' && fields.first != 'X',
+          same: record.pidStart == null || start == null
+              ? null : start == record.pidStart,
         );
-      } on FileSystemException {
-        return (alive: false, same: false);
+      } on FileSystemException catch (e) {
+        if (e.osError?.errorCode == 2) return (alive: false, same: null);
+        return unknown;
       }
     }
-    final r = Process.runSync('kill', ['-0', '${record.pid}']);
-    return (alive: r.exitCode == 0, same: true);
+    try {
+      final result = Process.runSync('ps', ['-p', '${record.pid}', '-o', 'pid=']);
+      if (result.exitCode == 0) return (alive: true, same: null);
+      if (result.exitCode == 1 && result.stderr.toString().trim().isEmpty) {
+        return (alive: false, same: null);
+      }
+    } on ProcessException {
+      return unknown;
+    }
+    return unknown;
   }
 
   @override
@@ -436,12 +454,16 @@ final class ProcessJobs implements ProcessRunner {
 
   /// What a resumed session can say about a job it no longer owns.
   ToolResult _describeRestored(JobRecord record) {
-    final live = liveness(record);
-    final state = !live.alive
-        ? 'The process (pid ${record.pid}) is no longer running.'
-        : !live.same
-            ? "A different process now has pid ${record.pid}; the job's process is gone."
-            : 'The process (pid ${record.pid}) is still running. tina is no longer attached to it: it cannot show new output, wait for it or cancel it. Inspect it yourself (ps, its own log files) and stop it yourself if it should not run (kill ${record.pid}).';
+    final live = _probe(record);
+    final state = switch (live) {
+      (alive: false, same: _) => 'The process (pid ${record.pid}) is no longer running.',
+      (alive: true, same: false) =>
+        "A different process now has pid ${record.pid}. The job's process is gone.",
+      (alive: true, same: true) =>
+        'The process (pid ${record.pid}) is still running. tina is no longer attached to it.',
+      _ => 'Unable to verify the identity of pid ${record.pid}. '
+          'Check the process and its logs before taking any action.',
+    };
     return ToolResult(
         'Job ${record.id} started before the last stop (${record.startedAt}, '
         'in ${record.workspace}): ${record.command}. No longer attached '
@@ -459,10 +481,14 @@ final class ProcessJobs implements ProcessRunner {
     final record = _records.where((r) => r.id == id).firstOrNull;
     if (job == null) {
       if (record != null && record.exited) {
+        final retained = _outputHistory[id]?.$2 ?? loadRetainedOutput?.call(id);
+        final output = retained == null
+            ? 'No retained output is available.'
+            : 'Use action="output" with job_id="$id" to read retained output.';
         return ToolResult(
             'Job $id exited with code ${record.exitCode} at ${record.exitedAt} '
             '(started ${record.startedAt} in ${record.workspace}): '
-            '${record.command}. Its output is not retained.');
+            '${record.command}. $output');
       }
       return ToolResult.error(
           'No live job $id in this session. Do not automatically rerun the command.');
