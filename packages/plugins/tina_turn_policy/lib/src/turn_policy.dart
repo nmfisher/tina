@@ -55,11 +55,10 @@ const turnPolicyStopCode = 'turn_policy';
 /// The first notice. [budget] is the budget in calls — the count the
 /// turn has just reached.
 String firstNudge(int budget) =>
-    'The turn has run $budget model calls without completing. Wrap up: '
-    'commit what works, write the remaining plan to a file, and end the '
-    'turn with a summary of what is done and what remains — or state '
-    'plainly what is blocking you. This is a notice from the turn '
-    'policy, not a new task.';
+    'The turn has run $budget model calls without completing. '
+    'The turn policy budget has been reached. A brief summary of progress, '
+    'remaining work and blockers is enough. The original task and its '
+    'permissions still apply.';
 
 /// The second, final notice: [calls] is the count just reached,
 /// [ceiling] where the turn is ended.
