@@ -36,9 +36,9 @@ class ReadTool implements Tool {
         description:
             'Read a text file. Returns lines numbered "N: <line>". Default '
             'limit is 2000 lines and 24000 characters. Use offset/limit (1-indexed) for '
-            'larger files. Images and other binaries are named and refused '
-            'with their format — tina cannot view images, and no retry will '
-            'change that; SVG markup is returned as text.',
+            'larger files and resume long lines with the returned column. '
+            'This tool returns text only. It identifies binary images and '
+            'returns SVG markup as text.',
         inputSchema: {
           'type': 'object',
           'properties': {
@@ -49,6 +49,11 @@ class ReadTool implements Tool {
             'offset': {
               'type': 'integer',
               'description': '1-indexed first line to include.',
+            },
+            'column': {
+              'type': 'integer',
+              'minimum': 1,
+              'description': '1-indexed UTF-16 column on the first line.',
             },
             'max_chars': {
               'type': 'integer',
@@ -71,6 +76,10 @@ class ReadTool implements Tool {
       return ToolResult.error('filePath is required');
     }
     final offset = input['offset'] ?? 1;
+    final column = input['column'] ?? 1;
+    if (column is! int || column < 1) {
+      return ToolResult.error('column must be a positive integer');
+    }
     final limit = input['limit'] ?? defaultLimit;
     final maxChars = input['max_chars'] ?? byteCap;
     if (offset is! int || offset < 1 || limit is! int || limit < 1) {
@@ -86,17 +95,17 @@ class ReadTool implements Tool {
     // asking again.
     final path = _routes.resolve(rawPath);
     return _routes.run(
-        FileOp.read, path, () => _read(path, offset, limit, maxChars));
+        FileOp.read, path, () => _read(path, offset, column, limit, maxChars));
   }
 
   Future<ToolResult> _read(
-      String path, int offset, int limit, int maxChars) async {
+      String path, int offset, int column, int limit, int maxChars) async {
     if (!await fs.fileExists(path)) {
       return ToolResult.error('File not found: $path');
     }
     final bytes = await fs.readFileBytes(path);
     // What the file is, by its first bytes, before any decoding: an
-    // image is named and refused honestly (tina cannot view it); any
+    // image is named and refused by this text-only tool. Any
     // other identified binary is named with a hint; an unrecognized
     // binary says so. The model reads why and stops guessing.
     final kind = binaryKind(bytes);
@@ -116,45 +125,48 @@ class ReadTool implements Tool {
           '${lines.length} lines)');
     }
 
+    final first = lines[startIdx];
+    bool splitsPair(String line, int at) => at > 0 && at < line.length &&
+        (line.codeUnitAt(at) & 0xfc00) == 0xdc00;
+    if (column - 1 > first.length || splitsPair(first, column - 1)) {
+      return ToolResult.error('Invalid column $column on line $offset');
+    }
     final width = endIdx.toString().length;
     final out = StringBuffer();
-    var bytesWritten = 0;
-    var lastIncluded = startIdx - 1;
-    // An SVG is an image written as text: the model can read the markup,
-    // so it is returned — with the file named for what it is.
-    if (offset == 1 && looksLikeSvg(bytes)) {
+    if (offset == 1 && column == 1 && looksLikeSvg(bytes)) {
       final size = svgSize(text);
       final attrs = [
         if (size.width != null) 'width="${size.width}"',
         if (size.height != null) 'height="${size.height}"',
         if (size.width == null && size.viewBox != null)
           'viewBox="${size.viewBox}"',
-      ];
+      ].where((attr) => attr.length <= 96).toList();
       final shown = attrs.isEmpty ? '' : ', ${attrs.join(', ')}';
-      final note = 'SVG image (text markup$shown): tina cannot render '
-          'images; the markup is text and follows.\n';
-      out.write(note);
-      bytesWritten += note.length;
+      out.writeln('SVG image (text markup$shown): the read tool returns markup.');
     }
     for (var i = startIdx; i < endIdx; i++) {
-      final lineNo = (i + 1).toString().padLeft(width);
-      final entry = '$lineNo: ${lines[i]}\n';
-      if (bytesWritten + entry.length > maxChars) {
-        if (bytesWritten == 0) {
-          out.write(
-              '${entry.substring(0, maxChars - 80)}… (line $lineNo truncated)\n');
-          lastIncluded = i;
+      final line = lines[i];
+      final prefix = '${(i + 1).toString().padLeft(width)}: ';
+      final start = i == startIdx ? column - 1 : 0;
+      final available = maxChars - out.length - prefix.length - 1;
+      // Leave room for a continuation if another line follows.
+      if (line.length - start > available - (i + 1 < lines.length ? 80 : 0)) {
+        if (i != startIdx) {
+          out.writeln('… (output limit reached; use offset ${i + 1})');
+        } else {
+          // Only split an oversized first line. The optional SVG header
+          // consumes space but never counts as a line of file content.
+          var end = start + available - 80;
+          if (splitsPair(line, end)) end--;
+          out.writeln('$prefix${line.substring(start, end)}');
+          out.writeln('… (line truncated; use offset $offset, column ${end + 1})');
         }
-        out.write('… (output limit reached; use offset ${lastIncluded + 2})\n');
-        break;
+        return ToolResult(out.toString());
       }
-      out.write(entry);
-      bytesWritten += entry.length;
-      lastIncluded = i;
+      out.writeln('$prefix${line.substring(start)}');
     }
-    if (lastIncluded + 1 < lines.length && bytesWritten <= maxChars) {
-      out.write(
-          '… (${lines.length - (lastIncluded + 1)} more lines; use offset/limit)\n');
+    if (endIdx < lines.length) {
+      out.writeln('… (${lines.length - endIdx} more lines; use offset ${endIdx + 1})');
     }
     return ToolResult(out.toString());
   }
