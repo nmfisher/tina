@@ -848,10 +848,14 @@ jobs:
         env:
           FULL_RUN: ${{ needs.changes.outputs.full }}
         run: |
+          # Several CLI suites start dart run in the same package. They
+          # share .dart_tool/native_assets.yaml, which references temporary
+          # libraries owned by each launcher. Run one suite at a time so
+          # another launcher cannot replace SQLite's mapping during startup.
           if [ "$FULL_RUN" = true ]; then
-            dart test -j 4
+            dart test -j 1
           else
-            dart test -j 4 --exclude-tags compiled-smoke
+            dart test -j 1 --exclude-tags compiled-smoke
           fi
       # The compiled job covers every distinct scenario on ordinary changes.
       # Retain the slower JIT launcher and three-size engine matrix as a
@@ -859,7 +863,7 @@ jobs:
       - name: Full JIT terminal and three-size engine checks
         if: needs.changes.outputs.full == 'true'
         working-directory: apps/tina_cli
-        run: dart test --tags tty --run-skipped test/app_smoke_test.dart test/shell_terminal_test.dart
+        run: dart test -j 1 --tags tty --run-skipped test/app_smoke_test.dart test/shell_terminal_test.dart
 
   tina_system_instruction:
     needs: changes
