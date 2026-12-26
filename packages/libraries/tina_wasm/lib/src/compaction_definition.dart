@@ -29,6 +29,8 @@ import 'package:tina_compaction/tina_compaction.dart'
         CompactionPlugin,
         compactionOverflowSetting,
         compactionThresholdSetting;
+import 'package:tina_dynamic_context/tina_dynamic_context.dart'
+    show SnapshotFold, TurnLedger;
 import 'package:tina_host/tina_host.dart' show PluginDefinition;
 import 'package:tina/src/session_context.dart';
 
@@ -40,6 +42,10 @@ PluginDefinition<SessionPluginContext> wasmCompactionDefinition() =>
         terminal: c.terminal,
         // See the library doc: no agent-managed context here to pause for.
         canCompact: () => true,
+        // As in working-context replay, ignore cleared and abandoned edits.
+        hasRestoredProjection: (log) =>
+            SnapshotFold.resolve(log, TurnLedger.scan(log), activeTurn: null)
+                .live != null,
         readContextWindow: c.currentContextWindow,
         // The setting override: a WRITTEN value is absolute (0 disables
         // automatic compaction); no written value stays window-derived.

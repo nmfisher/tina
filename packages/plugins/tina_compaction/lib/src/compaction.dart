@@ -133,6 +133,7 @@ final class CompactionPlugin extends AgentPlugin {
     this.terminal,
     this.id = 'tina/auto-compact',
     this.canCompact,
+    this.hasRestoredProjection,
     this.readContextWindow,
     this.readThresholdOverride,
     this.readUncachedThreshold,
@@ -165,6 +166,10 @@ final class CompactionPlugin extends AgentPlugin {
   /// Host coordination with another context policy. Defaults to enabled.
   /// Consult the loaded policy, not settings pending a restart.
   final bool Function()? canCompact;
+
+  /// Whether a restored projection already owns a snapshot of the history.
+  /// Evaluated on mount, before dependent plugins need to be mounted.
+  final bool Function(List<SessionEntry> log)? hasRestoredProjection;
 
   /// The active model's context window in tokens, or null when the
   /// composition cannot resolve it (unknown model, no descriptor).
@@ -242,7 +247,7 @@ final class CompactionPlugin extends AgentPlugin {
                     terminal?.writeln('Compaction failed; history retained.');
                     return;
                   }
-                  loop.compact(fitted.from, fitted.to,
+                  _projectionServed = loop.compact(fitted.from, fitted.to,
                       '$compactionSummaryMarker$summary');
                   terminal?.writeln('Conversation compacted.');
                 });
@@ -289,6 +294,7 @@ final class CompactionPlugin extends AgentPlugin {
   @override
   void mountOn(AgentLoop loop) {
     _loop = loop;
+    _projectionServed = hasRestoredProjection?.call(loop.log) ?? false;
     _triggerBase = _baseThreshold();
     _nextTrigger = _triggerBase! * config.overThresholdMargin;
   }
