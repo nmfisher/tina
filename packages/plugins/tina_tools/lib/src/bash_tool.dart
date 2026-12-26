@@ -69,21 +69,24 @@ class BashTool extends ProcessToolBase {
 
   static bool _defaultBashAvailable() => isExecutableFile('/bin/bash');
 
+  bool get _canPipefail {
+    final basename = shell.split('/').last;
+    return readPipefail() && (basename == 'sh' || basename == 'bash') &&
+        bashAvailable();
+  }
+
   /// The shell and arguments this call runs with: the pipefail form
   /// under bash when it is on and bash is there, else the configured
   /// form. Bash checks the actual final pipeline before returning.
   ({String command, List<String> arguments}) resolve(String command) {
     final basename = shell.split('/').last;
-    final canPipefail = readPipefail() &&
-        (basename == 'sh' || basename == 'bash') &&
-        bashAvailable();
-    if (!canPipefail) {
+    if (!_canPipefail) {
       return (command: shell, arguments: [shellFlag, command]);
     }
     return (
       command: basename == 'bash' ? shell : '/bin/bash',
       arguments: shellArgumentsFor(
-          command.contains('|') ? '$command$pipelineStatusCheck' : command,
+          command.contains('|') ? '$pipelineExitTrap$command$pipelineStatusCheck' : command,
           pipefail: true),
     );
   }
@@ -92,7 +95,7 @@ class BashTool extends ProcessToolBase {
   Duration get defaultTimeout => const Duration(minutes: 10);
 
   /// What the model is told about pipelines, by mode.
-  String get _pipelineNote => readPipefail()
+  String get _pipelineNote => _canPipefail
       ? 'Pipelines report their failing stage\'s exit code (pipefail); a '
           'stage cut short by its consumer, such as `| head`, is a note, '
           'not a failure. '
