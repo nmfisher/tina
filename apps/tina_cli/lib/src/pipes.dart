@@ -403,6 +403,13 @@ final class _SessionPipes {
           'target': request.target,
           'reason': request.reason,
           'kind': request.kind.name,
+          // Only the user-facing fields. The full details can contain
+          // unrelated tool input and private policy diagnostics.
+          if (request.details['permission_scope'] == 'consult')
+            'details': {
+              for (final key in ['permission_scope', 'description', 'consult_model'])
+                key: request.details[key],
+            },
         });
       },
       onError: (Object error) {

@@ -15,6 +15,8 @@ import 'dart:io';
 import 'package:test/test.dart';
 
 import 'package:tina/session.dart';
+import 'package:tina_consult/tina_consult.dart';
+import 'package:tina_settings/tina_settings.dart';
 import 'package:tina/src/pipes.dart';
 import 'package:tina/src/pipes_connection.dart';
 import 'package:tina_engine_2/tina_engine_2.dart';
@@ -44,7 +46,8 @@ void main() {
   late File outsideTarget;
   final approvalResults = <Map<String, dynamic>>[];
 
-  setUp(() async {
+  Future<void> start({bool consult = false}) async {
+    approvalResults.clear();
     workspace = Directory.systemTemp.createTempSync('tina_pipes_approvals_');
     outsideTarget = File(
         '${workspace.parent.path}/tina_pipes_approvals_${DateTime.now().microsecondsSinceEpoch}.txt');
@@ -53,7 +56,15 @@ void main() {
       workspace.deleteSync(recursive: true);
     });
     provider = ScriptedProvider([
-      scriptedReply('writing the file', calls: [
+      if (consult)
+        scriptedReply('', calls: [
+          const ToolUseBlock(id: 'consult-call', name: 'consult', input: {
+            'question': 'Which strategy?',
+            'context': 'First line\nSecond line',
+          }),
+        ])
+      else
+        scriptedReply('writing the file', calls: [
         ToolUseBlock(id: 'toolu_approvals', name: 'write', input: {
           'filePath': outsideTarget.path,
           'content': 'approved write\n',
@@ -69,9 +80,12 @@ void main() {
         // The same selection the headless CLI makes: the stream channel is
         // the one the wire answers on, in ask mode.
         approvalChannel: 'tina/approvals-stream',
-        plugins: ['tina/tools', 'tina/mode'],
+        plugins: ['tina/tools', 'tina/mode', if (consult) 'tina/consult'],
       ),
     );
+    if (consult) {
+      assembly.settings.set(consultModelSetting, 'codex', SettingScope.session);
+    }
     toEngine = StreamController<List<int>>();
     fromEngine = StreamController<String>();
     final events = fromEngine.stream
@@ -91,10 +105,28 @@ void main() {
     unawaited(runSessionPipes(assembly,
         input: toEngine.stream, emit: fromEngine.add));
     await connection.started.timeout(const Duration(seconds: 30));
+  }
+
+  test('consult approval carries the full question and context over pipes', () async {
+    await start(consult: true);
+    final request = connection.submitRequest('ask', id: connection.requestWindow.id('p-consult'));
+    await _waitFor(() => connection.approvals.pending.isNotEmpty);
+    final pending = connection.approvals.pending.single;
+    expect(pending.kind, ApprovalKind.confirmation);
+    expect(pending.details['consult_model'], 'codex');
+    final description = pending.details['description'] as Map;
+    expect(description['fields'], containsPair('Payload',
+        consultPrompt('Which strategy?', 'First line\nSecond line')));
+    expect(pending.details, isNot(contains('tool')));
+    expect(connection.approvals.respond(pending.id, ApprovalDecision.allowAlways), isFalse);
+    expect(connection.approvals.pending.single.id, pending.id);
+    connection.approvals.respond(pending.id, ApprovalDecision.deny);
+    await request.completed;
   });
 
   test('an ask-mode write surfaces as an approval ask and answers over the wire',
       () async {
+    await start();
     final seen = <List<ApprovalRequest>>[];
     // ignore: unused_local_variable
     final release = connection.approvals.listen(seen.add);
@@ -123,6 +155,7 @@ void main() {
   });
 
   test('an unknown or answered ask cannot be answered twice', () async {
+    await start();
     final request = connection.submitRequest('write the file',
         id: connection.requestWindow.id('p-2'));
     await _waitFor(() => connection.approvals.pending.isNotEmpty,

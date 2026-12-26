@@ -163,7 +163,10 @@ final class PipesConnection implements SessionConnection {
             operation: event['operation'] as String? ?? '',
             target: event['target'] as String? ?? '',
             reason: event['reason'] as String? ?? '',
-            kind: kind);
+            kind: kind,
+            details: event['details'] is Map
+                ? Map<String, Object?>.from(event['details'] as Map)
+                : const {});
         _notifyApprovals();
       case 'approval-result':
         final id = event['id'] as String?;
@@ -640,8 +643,12 @@ final class PipesApprovals {
   /// reports the request was no longer pending.
   bool respond(String id, ApprovalDecision decision) {
     if (_owner._closed) return false;
-    final pending = _owner._pendingApprovals.containsKey(id);
-    if (!pending) return false;
+    final pending = _owner._pendingApprovals[id];
+    if (pending == null) return false;
+    if (pending.kind == ApprovalKind.confirmation &&
+        decision != ApprovalDecision.allow && decision != ApprovalDecision.deny) {
+      return false;
+    }
     final name = switch (decision) {
       ApprovalDecision.allow => 'allow',
       ApprovalDecision.allowAlways => 'always',

@@ -102,6 +102,14 @@ List<String> wrapDialogText(String text, int width) {
   return lines;
 }
 
+/// Wrap literal fields without losing indentation, spaces or blank lines.
+/// Escape controls visibly so pasted data cannot drive the terminal.
+List<String> wrapApprovalText(String text, int width) => [
+  for (final line in text.split('\n'))
+    ...wrapDialogText(line.replaceAllMapped(RegExp(r'[\x00-\x1f\x7f-\x9f]'),
+        (m) => '\\x${m[0]!.codeUnitAt(0).toRadixString(16).padLeft(2, '0')}'), width),
+];
+
 /// Wrap explanatory prose at word boundaries. Commands, paths and diffs use
 /// [wrapDialogText] to retain every literal character instead.
 List<String> wrapDialogWords(String text, int width) {

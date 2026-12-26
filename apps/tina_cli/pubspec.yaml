@@ -33,6 +33,8 @@ dependencies:
     path: ../../packages/plugins/tina_classification_tui
   tina_compaction:
     path: ../../packages/plugins/tina_compaction
+  tina_consult:
+    path: ../../packages/plugins/tina_consult
   tina_console:
     path: ../../packages/tina_console
   tina_dynamic_context:

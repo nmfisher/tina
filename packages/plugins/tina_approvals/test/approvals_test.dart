@@ -29,6 +29,19 @@ TurnContext context(CancelToken token) => TurnContext(token,
     pinnedTools: []);
 
 void main() {
+  test('confirmation rejects always at the broker, including stream replies', () async {
+    final channel = StreamApprovalChannel();
+    final service = ApprovalsPlugin(channel: channel);
+    addTearDown(service.closeSession);
+    addTearDown(channel.closeSession);
+    final sub = channel.requests.listen((r) {
+      expect(channel.respond(r.id, ApprovalDecision.allowAlways), isFalse);
+    });
+    addTearDown(sub.cancel);
+    expect(await service.request(operation: 'consult', target: 'backend',
+        kind: ApprovalKind.confirmation, reason: 'question'), ApprovalDecision.deny);
+  });
+
   test('directory responses require an offered path, access and explicit scope',
       () async {
     for (final grant in [

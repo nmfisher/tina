@@ -345,6 +345,57 @@ TUI, under `--yolo` and headless; subagents do not inherit it. A config
 with an explicit `[plugins] enabled = […]` list must name
 `tina/turn-policy`.
 
+### Asking a stronger model
+
+The `consult` tool (`tina/consult`, on by default) lets the model ask a
+stronger model one question — but only with your permission, each time, and
+only with a model you named. **No consult model is configured by default**:
+set **Consult model** to a backend CLI and, optionally, its model — `codex`,
+`codex/gpt-5`, `antigravity` (`/settings` → Models) — until then the tool
+answers "no consult model configured" and nothing is sent. Its description
+is biased to over-use on purpose ("if you find yourself thinking *I think it
+works like…*, stop and consult"), because a self-contained question costs
+little and a wrong guess costs a turn; from the third consult in a turn
+(**Note after this many consults in a turn**) the result carries a note
+suggesting the model tell you directly if the answers are not converging —
+information, never a block.
+
+Alternatively, set **Consult command** (`tina/consult/command`) globally
+or for this session. It overrides the model preset. For example,
+`/opt/bin/advisor --model "code expert"` reads the approved prompt from
+stdin and writes the answer to stdout. A standalone `%prompt%` argument
+passes the prompt as one argument instead (visible in process listings).
+Use `%output%` for a private answer file. Quoting groups literal arguments.
+There is no shell expansion. The same isolation applies, so use a standalone
+executable and keep secrets out of the visible command. Only `codex` and
+`agy` receive their respective API key.
+
+Every consult is an approval: the question and the context appear in full,
+verbatim, with the model that would be asked — inline in the TUI (Tab for the
+whole text, PgUp/PgDn to page) and over the pipes approval stream headless —
+and nothing leaves the machine until you say Yes. There is no "always
+allow", no remembered rule, and the auto-approval classifier never sits in
+front of it; under `--yolo` a consult still asks, and a headless run with
+nobody to answer gets a denial.
+
+Use a trusted standalone `codex` or `agy` binary on PATH. Tina starts it
+with a fresh home, an empty workspace and access to the network. The
+backend receives only its own API key from the parent environment.
+Set [`CODEX_API_KEY`](https://developers.openai.com/codex/noninteractive/)
+for Codex or [`GEMINI_API_KEY`](https://antigravity.google/docs/install/?tab=cli)
+for Antigravity. Cached logins, personal CLI settings and project files
+are outside the sandbox. A missing key or unavailable sandbox
+(macOS `sandbox-exec`, Linux `/usr/bin/bwrap`) stops the consult.
+Tina disables shell execution and plugins in Codex and supplies
+[deny rules](https://antigravity.google/docs/permissions/?tab=cli)
+for commands, files, URLs and MCP in Antigravity.
+The answer comes back framed as
+advice: the model is told it still owns every action and to say that it
+consulted. A question that leans on something only the session has ("the
+file I just read", "as discussed above") is refused before any approval, with
+the fix in the message: the consult model sees only what is written in the
+call.
+
 ### Headless runs
 
 `tina run "prompt"` (or `--goal "…"`) runs a session to completion with no
