@@ -3,5 +3,5 @@ library;
 
 export 'src/cli.dart';
 export 'src/process_launcher.dart' show initializeProcessLauncher;
-export 'src/orphan_reaper.dart' show becomeChildSubreaper, isChildSubreaper;
+export 'src/orphan_reaper.dart' show becomeChildSubreaper, isChildSubreaper, startOrphanReaper;
 export 'src/shell_completion.dart';

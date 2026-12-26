@@ -60,6 +60,17 @@ void main() {
     ]);
   });
 
+  test('failed setup gives a startup notice only on Linux', () async {
+    final notices = <String>[];
+    for (final linux in [false, true]) {
+      final close = await startOrphanReaper(
+          linux: linux, enable: () => false, notice: notices.add);
+      await close();
+      expect(notices.length, linux ? 1 : 0);
+    }
+    expect(notices.single, contains('subreaper setup failed'));
+  });
+
   test('the attribute is set and readable', () {
     expect(becomeChildSubreaper(), isTrue);
     expect(isChildSubreaper(), isTrue);
@@ -69,13 +80,13 @@ void main() {
   test(
       'an orphaned descendant is re-parented here, keeps its command\'s '
       'session, and is reaped when it dies — no zombie', () async {
-    expect(becomeChildSubreaper(), isTrue);
+    final stop = await startOrphanReaper();
+    addTearDown(stop);
     // sh (a session leader, through the trampoline) backgrounds a sleep
-    // and exits at once; the sleep is orphaned. The runner's output drain
-    // waits a second for the inherited pipes, so the sleep outlives the
-    // runner's return and is observable here before it dies.
+    // and exits at once. Redirect inherited pipes so the tracked shell
+    // is fully drained and gone well before the orphan exits.
     final done = await const IoProcessRunner()
-            .run(request(['-c', r'sleep 2 & echo "orphan pid $!"']))
+            .run(request(['-c', r'sleep 2 </dev/null >/dev/null 2>&1 & echo "orphan pid $!"']))
         as CommandCompleted;
     final orphan = int.parse(
         RegExp(r'orphan pid (\d+)').firstMatch(done.stdout)!.group(1)!);
@@ -87,7 +98,7 @@ void main() {
     expect(alive.ppid, pid_self);
     expect(alive.session, isNot(pid_self));
     expect(alive.session, isNot(orphan));
-    // It dies within the second; reaped by the VM as it does — the
+    // No further commands are started before the orphan dies; reaped by the VM as it does — the
     // /proc entry is gone, nothing lingers as a zombie under us.
     final end = DateTime.now().add(const Duration(seconds: 10));
     while (_stat(orphan) != null && DateTime.now().isBefore(end)) {
