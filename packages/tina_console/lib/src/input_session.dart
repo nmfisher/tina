@@ -11,7 +11,8 @@ abstract interface class InputSession {
 
   /// Change input handling when a dialog switches between choices and a text
   /// field, without releasing ownership or leaking queued keys to the draft.
-  void configure({bool? acceptPaste, bool? releaseOnEscape});
+  /// A nested screen can own Escape while other global keys remain active.
+  void configure({bool? acceptPaste, bool? releaseOnEscape, bool? localEscape});
 
   /// Release ownership, discard unread answer keys and settle pending reads.
   /// Idempotent; a disposed session can never consume another dialog's keys.

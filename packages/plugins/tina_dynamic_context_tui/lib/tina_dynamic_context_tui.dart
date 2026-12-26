@@ -201,7 +201,7 @@ final class ContextView implements ConsoleContribution, ConsoleCommandHandler {
       // Reserve at least one content line and the keyboard footer on small screens.
       ...summary.take((area.height - 3).clamp(0, summary.length)),
     ];
-    final room = (area.height - header.length - 1).clamp(1, 10000);
+    final room = _page = (area.height - header.length - 1).clamp(1, 10000);
     if (_followSelection && _rows.isNotEmpty) {
       if (selectedLine < _scroll) _scroll = selectedLine;
       if (selectedLine >= _scroll + room) _scroll = selectedLine - room + 1;
@@ -212,9 +212,14 @@ final class ContextView implements ConsoleContribution, ConsoleCommandHandler {
     visibleLines = [
       ...header,
       ...wrapped.skip(_scroll).take(room),
-      _view == 2
-          ? '↑↓ scroll · PgUp/PgDn · Tab view · Esc close'
-          : '↑↓ select · Space expand · PgUp/PgDn scroll · Tab view · Esc close',
+      navigationHints(area.width,
+          action: _view == 2 ? '↑↓ scroll' : 'Enter expand',
+          back: 'close',
+          extra: [
+            'Tab view',
+            if (wrapped.length > room) 'PgUp/PgDn',
+            if (_view != 2) '↑↓ move'
+          ]),
     ]
         .take(area.height)
         .map((line) => clipDialogText(_safe(line), area.width))
@@ -249,10 +254,10 @@ final class ContextView implements ConsoleContribution, ConsoleCommandHandler {
     _overlay!.update(bounds: area, lines: painted);
   }
 
+  int _page = 1;
   bool _key(InputEvent event) {
     if (!_open || _console?.isReadingKey == true) return false;
-    final page =
-        ((_console?.screen.layout.chat.height ?? 8) - 6).clamp(1, 10000);
+    final page = _page;
     switch (event) {
       case EscapeKey():
         _hide();
@@ -286,8 +291,11 @@ final class ContextView implements ConsoleContribution, ConsoleCommandHandler {
         if (_rows.isNotEmpty) _expanded.add(_rows[_selected].key);
       case ArrowKey(direction: ArrowDirection.left):
         if (_rows.isNotEmpty) _expanded.remove(_rows[_selected].key);
-      case ControlKey(code: ControlCode.tab) || CharInput(text: 't' || 'T'):
-        _view = (_view + 1) % 3;
+      case ControlKey(code: ControlCode.tab || ControlCode.backtab) ||
+            CharInput(text: 't' || 'T'):
+        final reverse =
+            event is ControlKey && event.code == ControlCode.backtab;
+        _view = (_view + (reverse ? -1 : 1)) % 3;
         _scroll = _selected = 0;
         _followSelection = true;
       default:

@@ -435,6 +435,27 @@ void main() {
     });
   }
 
+  test('Escape leaves details and Remember one level at a time', () async {
+    final decision = ask(kind: ApprovalKind.permission);
+    await tick();
+    var cancelled = false;
+    editor.onCancelRequest = () => cancelled = true;
+    io.feed('a');
+    await tick();
+    io.feed('\t');
+    await tick();
+    expect(all(), contains('Esc back'));
+    io.feed('\x1b');
+    await tick();
+    expect(ui.asker!.currentDialog?.hasParent, isTrue);
+    io.feed('\x1b');
+    await tick();
+    expect(ui.asker!.currentDialog?.hasParent, isFalse);
+    expect(cancelled, isFalse);
+    io.feed('n');
+    expect(await decision, ApprovalDecision.deny);
+  });
+
   test('tool choices stay on the input row across resize and details',
       () async {
     final decision = ask(kind: ApprovalKind.permission);

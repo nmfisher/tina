@@ -95,6 +95,7 @@ class ModelSearchPicker {
   late Rect _rect;
 
   String _query = '';
+  int _beforeSearch = 0;
   int _focus = 0; // index into the filtered model refs
   String? _selected;
   final _list = DialogList();
@@ -133,6 +134,12 @@ class ModelSearchPicker {
       _render();
       while (true) {
         final ev = await _readEvent();
+        if (ev is EscapeKey && _query.isNotEmpty) {
+          _query = '';
+          _refilter();
+          _render();
+          continue;
+        }
         if (ev is EscapeKey ||
             (ev is ControlKey && ev.code == ControlCode.ctrlC)) return null;
         if (_dispatch(ev)) return _selected;
@@ -188,10 +195,15 @@ class ModelSearchPicker {
       _focus = hit;
       return false;
     }
-    if (ev is ScrollEvent || ev is ArrowKey) {
+    if (ev is ScrollEvent ||
+        ev is ArrowKey ||
+        ev is EditingKey &&
+            (ev.action == EditingAction.home ||
+                ev.action == EditingAction.end)) {
       _focus = _list.move(ev, _focus, _filtered.length) ?? _focus;
       return false;
     }
+    if (_query.isEmpty) _beforeSearch = _focus;
     // The search field swallows text first: typing refines the filter.
     if (ev is CharInput) {
       _query += inputDisplayText(ev.text);
@@ -229,9 +241,14 @@ class ModelSearchPicker {
 
   void _refilter() {
     _filtered = _computeFiltered();
-    _focus = 0;
+    _focus = _query.isEmpty ? _beforeSearch : 0;
     _list.reset();
   }
+
+  String get _hints => navigationHints(_rect.width - 4,
+      action: _filtered.isEmpty ? '' : 'Enter select',
+      back: _query.isEmpty ? 'back' : 'clear',
+      extra: ['↑↓ move', if (_filtered.length > _visibleRows) 'PgUp/PgDn']);
 
   int get _visibleRows =>
       (_rect.height - 6 - (_contextLine == null ? 0 : 1)).clamp(1, 1 << 30);
@@ -271,7 +288,7 @@ class ModelSearchPicker {
               height: height,
               title: _title,
               body: body,
-              footer: '↑↓ · enter select · esc cancel',
+              footer: _hints,
               paint: _paint));
       return;
     }
@@ -284,7 +301,7 @@ class ModelSearchPicker {
           '(no models match)'
         else
           '▸ ${_filtered[_focus]}',
-        '↑↓ · Enter select · Esc cancel',
+        _hints,
       ];
       _overlay.update(
           bounds: _rect,
@@ -305,9 +322,7 @@ class ModelSearchPicker {
               : '$_title — ${_filtered.length} match'
                   '${_filtered.length == 1 ? '' : 'es'}',
           body: body,
-          footer: _rect.width < 56
-              ? '↑↓ move · Enter select · Esc cancel'
-              : 'type to filter · ↑↓ move · enter select · esc cancel',
+          footer: _hints,
           paint: _paint,
         ));
   }

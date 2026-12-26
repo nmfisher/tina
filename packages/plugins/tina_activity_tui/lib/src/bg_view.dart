@@ -225,6 +225,7 @@ final class _BgBrowser implements ModalSurface {
   bool _open = false;
   int _selected = 0;
   int _scroll = 0;
+  int _page = 1;
   List<String> visibleLines = const [];
 
   bool get isOpen => _open;
@@ -280,14 +281,16 @@ final class _BgBrowser implements ModalSurface {
       }
       if (p.expanded) {
         final output = p.output.isEmpty ? '(no output yet)' : p.output;
-        for (final line in wrapDialogText(output, (area.width - 4).clamp(1, 10000))) {
-          body.addAll(wrapDialogText('  $line', (area.width - 4).clamp(1, 10000)));
+        for (final line
+            in wrapDialogText(output, (area.width - 4).clamp(1, 10000))) {
+          body.addAll(
+              wrapDialogText('  $line', (area.width - 4).clamp(1, 10000)));
         }
         if (p.truncated) body.add('  [output truncated]');
       }
     }
     if (body.isEmpty) body.add('No background processes running.');
-    final room = (area.height - 2).clamp(1, 10000);
+    final room = _page = (area.height - 2).clamp(1, 10000);
     if (followSelection) {
       if (selectedLine < _scroll) _scroll = selectedLine;
       if (selectedLine >= _scroll + room) _scroll = selectedLine - room + 1;
@@ -296,10 +299,17 @@ final class _BgBrowser implements ModalSurface {
     visibleLines = [
       'Background processes · ${procs.length} running',
       ...body.skip(_scroll).take(room),
-      '↑↓ select · Enter expand output · Esc close',
+      navigationHints(area.width,
+          action: procs.isEmpty
+              ? ''
+              : procs[_selected].expanded
+                  ? 'Enter collapse'
+                  : 'Enter expand',
+          back: 'close',
+          extra: ['↑↓ move', if (body.length > room) 'PgUp/PgDn']),
     ].take(area.height).map((s) => clipDialogText(s, area.width)).toList();
-    _overlay ??= OverlayRegion(console.screen,
-        Rect(row: 0, col: 0, width: 0, height: 0));
+    _overlay ??= OverlayRegion(
+        console.screen, Rect(row: 0, col: 0, width: 0, height: 0));
     _overlay!.update(bounds: area, lines: visibleLines);
   }
 
@@ -320,19 +330,21 @@ final class _BgBrowser implements ModalSurface {
         close();
         return true;
       case ArrowKey(direction: ArrowDirection.up):
-        if (view._procs.isNotEmpty) _selected = (_selected - 1).clamp(0, view._procs.length - 1);
+        if (view._procs.isNotEmpty)
+          _selected = (_selected - 1).clamp(0, view._procs.length - 1);
         repaint(followSelection: true);
         return true;
       case ArrowKey(direction: ArrowDirection.down):
-        if (view._procs.isNotEmpty) _selected = (_selected + 1).clamp(0, view._procs.length - 1);
+        if (view._procs.isNotEmpty)
+          _selected = (_selected + 1).clamp(0, view._procs.length - 1);
         repaint(followSelection: true);
         return true;
       case ArrowKey(direction: ArrowDirection.pageUp):
-        _scroll -= 5;
+        _scroll -= _page;
         repaint();
         return true;
       case ArrowKey(direction: ArrowDirection.pageDown):
-        _scroll += 5;
+        _scroll += _page;
         repaint();
         return true;
       case ScrollEvent(:final up):

@@ -73,9 +73,11 @@ class SessionPicker {
   final _list = DialogList();
   String _query = '';
   int _selected = 0;
+  int _beforeSearch = 0;
   late List<SessionChoice> _matches = sessions;
 
   void _filter(String query) {
+    if (_query.isEmpty) _beforeSearch = _selected;
     _query = query;
     final words = query.toLowerCase().trim().split(RegExp(r'\s+'));
     _matches = sessions.where((s) {
@@ -85,7 +87,8 @@ class SessionPicker {
           .toLowerCase();
       return words.every(text.contains);
     }).toList();
-    _selected = 0;
+    _selected = query.isEmpty ? _beforeSearch : 0;
+    _list.reset();
   }
 
   void repaint() {
@@ -125,8 +128,10 @@ class SessionPicker {
             '  ${clipDialogText(session.model ?? '', width)}  ${clipDialogText(session.id, width)}'));
       }
     }
-    final footer =
-        '↑↓ choose · Enter resume · Esc ${_query.isEmpty ? 'cancel' : 'clear'}';
+    final footer = navigationHints(width - 4,
+        action: _matches.isEmpty ? '' : 'Enter resume',
+        back: _query.isEmpty ? 'cancel' : 'clear',
+        extra: ['↑↓ move', if (_matches.length > page) 'PgUp/PgDn']);
     final lines = height < 4
         ? [body.first, footer].take(height).toList()
         : dialogBoxLines(

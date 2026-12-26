@@ -238,9 +238,6 @@ final class CommandPatternReview {
             ? choices
             : [choices[selected]]
         : <RenderLine>[];
-    final footer = reviewing
-        ? '↑↓ choose · Enter save · Esc edit · PgUp/PgDn context'
-        : 'Enter review · Esc back · PgUp/PgDn context';
     final note = error == null ? status : 'Error: $error';
     final available =
         (height - actions.length - (reviewing ? 2 : 3) - (note == null ? 0 : 1))
@@ -249,6 +246,14 @@ final class CommandPatternReview {
     _maxOffset = (wrapped.length - available).clamp(0, wrapped.length);
     _offset = _offset.clamp(0, _maxOffset);
     final view = textFieldView(input, width: (width - 7).clamp(1, width));
+    final footer = navigationHints(width,
+        action: reviewing ? 'Enter save' : 'Enter review',
+        back: reviewing ? 'edit' : 'back',
+        extra: [
+          if (reviewing) '↑↓ choose',
+          if (_maxOffset > 0 && available > 0)
+            'PgUp/PgDn ${_offset + 1}–${_offset + available}/${wrapped.length}',
+        ]);
     final lines = [
       row(
           reviewing

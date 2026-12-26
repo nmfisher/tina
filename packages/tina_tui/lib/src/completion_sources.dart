@@ -24,10 +24,17 @@ import 'package:tina_host/tina_host.dart';
 ///
 /// Read at use, not at construction: the registry is live, so a command
 /// published after this source is built still suggests.
-final class CommandNameCompletionSource implements CompletionProvider {
+final class CommandNameCompletionSource
+    implements CompletionProvider, CompletionDescriptions {
   final SessionConnection session;
 
   const CommandNameCompletionSource(this.session);
+
+  @override
+  String? descriptionFor(String result) => session.commands
+      .where((c) => '/${c.name}' == result)
+      .firstOrNull
+      ?.description;
 
   @override
   Future<List<String>> complete(String query) async {
@@ -404,11 +411,9 @@ final class ShellCommandCompletionSource implements CompletionProvider {
   /// completion.
   static Future<List<FileSystemEntity>> _listDir(String dir) async {
     try {
-      return await Directory(dir)
-          .list(followLinks: true)
-          .toList()
-          .timeout(const Duration(seconds: 2),
-              onTimeout: () => <FileSystemEntity>[]);
+      return await Directory(dir).list(followLinks: true).toList().timeout(
+          const Duration(seconds: 2),
+          onTimeout: () => <FileSystemEntity>[]);
     } catch (_) {
       return const [];
     }

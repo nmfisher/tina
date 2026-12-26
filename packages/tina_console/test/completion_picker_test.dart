@@ -64,6 +64,19 @@ void main() {
       expect(picker.isActive, isFalse);
     });
 
+    test('paging stays in the visible results and clamps at both ends',
+        () async {
+      picker.provider = _StaticProvider(List.generate(19, (i) => 'file$i'));
+      picker.open(0);
+      await picker.refresh('@', 1);
+      picker.page(down: true);
+      expect(picker.accept('@', 1)?.text, '@file8');
+      for (var i = 0; i < 4; i++) picker.page(down: true);
+      expect(picker.accept('@', 1)?.text, '@file18');
+      for (var i = 0; i < 4; i++) picker.page(down: false);
+      expect(picker.accept('@', 1)?.text, '@file0');
+    });
+
     test('refresh resolves results and renders', () async {
       picker.provider = _StaticProvider(['alpha', 'beta']);
       picker.open(0);

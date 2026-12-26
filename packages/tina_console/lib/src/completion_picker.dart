@@ -1,9 +1,15 @@
 import 'package:fuzzy_ranker/fuzzy_ranker.dart';
 import 'input_display.dart';
+import 'dialog_layout.dart';
 import 'rect.dart';
 import 'region.dart';
 import 'screen.dart';
 import 'term_width.dart';
+
+/// Optional presentation metadata. It never becomes part of accepted text.
+abstract interface class CompletionDescriptions {
+  String? descriptionFor(String result);
+}
 
 /// Popup completion menu opened by typing `@` at a word boundary.
 ///
@@ -56,6 +62,15 @@ class CompletionPicker {
   String? _resultsQuery;
   int _selected = 0;
   int _scroll = 0;
+  int _page = 1;
+
+  void page({required bool down}) {
+    if (!_active || _results.isEmpty) return;
+    _selected =
+        (_selected + (down ? _page : -_page)).clamp(0, _results.length - 1);
+    _render();
+  }
+
   int _queryGen = 0;
 
   CompletionPicker(
@@ -87,7 +102,7 @@ class CompletionPicker {
         shouldOpen: (buffer, cursor) => buffer.isEmpty && cursor == 0,
         prependTriggerOnAccept: false,
         acceptSuffix: ' ',
-        maxRows: 32,
+        maxRows: 9,
         provider: provider,
         onError: onError,
       );
@@ -184,7 +199,11 @@ class CompletionPicker {
     final pick = _results[_selected];
     final core =
         prependTriggerOnAccept ? '${String.fromCharCode(trigger)}$pick' : pick;
-    return (start: _anchor, end: cursor, text: '$acceptPrefix$core$acceptSuffix');
+    return (
+      start: _anchor,
+      end: cursor,
+      text: '$acceptPrefix$core$acceptSuffix'
+    );
   }
 
   void dispose() {
@@ -205,14 +224,17 @@ class CompletionPicker {
     final ceiling = layout.chat.row;
     final wanted = _visibleCount().clamp(1, maxRows);
     final maxH = bottomRow - ceiling + 1;
-    final h = wanted > maxH ? maxH : wanted;
+    final footer = maxH >= 2;
+    _page = wanted.clamp(1, maxH > 1 ? maxH - 1 : 1);
+    final h = maxH < 1 ? 0 : _page + (footer ? 1 : 0);
     if (h <= 0) {
       _overlay.hide();
       return;
     }
     if (_selected < _scroll) _scroll = _selected;
-    if (_selected >= _scroll + h) _scroll = _selected - h + 1;
-    _scroll = _scroll.clamp(0, (_results.length - h).clamp(0, _results.length));
+    if (_selected >= _scroll + _page) _scroll = _selected - _page + 1;
+    _scroll =
+        _scroll.clamp(0, (_results.length - _page).clamp(0, _results.length));
     final topRow = bottomRow - h + 1;
     _overlay.update(
       bounds: Rect(
@@ -221,8 +243,31 @@ class CompletionPicker {
         width: _screen.input.bounds.width,
         height: h,
       ),
-      lines: _lines(h),
+      lines: [
+        ..._lines(_page),
+        if (footer) _hints(),
+      ],
     );
+  }
+
+  String _hints() {
+    final command = trigger == 0x2f;
+    final width = _screen.input.bounds.width;
+    final count =
+        _results.length > _page ? '${_selected + 1}/${_results.length}' : '';
+    return navigationHints(width,
+        action: _results.isEmpty
+            ? ''
+            : command
+                ? 'Enter run'
+                : 'Enter insert',
+        back: 'close',
+        extra: [
+          if (command && _results.isNotEmpty) 'Tab insert',
+          if (_results.length > 1) '↑↓ move',
+          if (count.isNotEmpty) count,
+          if (count.isNotEmpty) 'PgUp/PgDn',
+        ]);
   }
 
   int _visibleCount() {
@@ -241,7 +286,12 @@ class CompletionPicker {
     if (_results.isEmpty) return [dim('  (no matches)')];
 
     final visible = _results.skip(_scroll).take(height);
-    final maxLen = _screen.input.bounds.width - 2;
+    final maxLen =
+        (_screen.input.bounds.width - 2).clamp(0, _screen.layout.width);
+    final descriptions = provider;
+    final column = visible
+        .fold<int>(0, (n, item) => plainWidth(item) > n ? plainWidth(item) : n)
+        .clamp(0, 24);
     final lines = <String>[];
     var i = _scroll;
     for (final entry in visible) {
@@ -250,7 +300,18 @@ class CompletionPicker {
           .replaceAll('\r', r'\r')
           .replaceAll('\t', r'\t'));
       var shown = display;
-      if (maxLen > 0 && plainWidth(display) > maxLen) {
+      if (trigger == 0x2f) {
+        shown = clipDialogText(display, maxLen);
+        if (descriptions is CompletionDescriptions && maxLen - column >= 14) {
+          final hint =
+              (descriptions as CompletionDescriptions).descriptionFor(entry);
+          final pad = column - plainWidth(display);
+          if (hint != null && pad >= 0) {
+            shown =
+                '$display${' ' * (pad + 2)}${clipDialogText(hint, maxLen - column - 2)}';
+          }
+        }
+      } else if (maxLen > 0 && plainWidth(display) > maxLen) {
         final runes = display.runes.toList();
         var start = runes.length;
         var columns = 1; // leading ellipsis
@@ -259,7 +320,7 @@ class CompletionPicker {
         }
         shown = '…${String.fromCharCodes(runes.skip(start))}';
       }
-      lines.add(i == _selected ? hi('  $shown') : dim('  $shown'));
+      lines.add(i == _selected ? hi('› $shown') : dim('  $shown'));
       i++;
     }
     return lines;

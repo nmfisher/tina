@@ -25,7 +25,7 @@ List<String> dialogBoxLines({
     return '${paint('│')} $fit\x1b[0m${' ' * (inner - visibleWidth(fit))} ${paint('│')}';
   }
 
-  final content = body.take(height - 4).toList();
+  final content = body.take(height - 3).toList();
   return [
     '${paint('┌')}${paint(titleFit)}${paint('─' * (width - 2 - visibleWidth(titleFit)))}${paint('┐')}',
     for (final line in content) row(line),
@@ -126,4 +126,45 @@ List<String> wrapDialogWords(String text, int width) {
     result.add(line);
   }
   return result;
+}
+
+/// Reserve the way out before spending columns on optional shortcuts.
+/// Never truncate a binding halfway through its action.
+String navigationHints(int width,
+    {required String action,
+    String back = 'back',
+    List<String> extra = const []}) {
+  final exit = 'Esc $back';
+  final keys = <String>[];
+  bool fits(String hint) =>
+      visibleWidth([...keys, hint, exit].join(' · ')) <= width;
+  if (action.isNotEmpty) {
+    if (fits(action)) {
+      keys.add(action);
+    } else if (fits(action.split(' ').first)) {
+      keys.add(action.split(' ').first);
+    }
+  }
+  for (final hint in extra) {
+    if (hint.isNotEmpty && fits(hint)) keys.add(hint);
+  }
+  if (visibleWidth(exit) > width) return clipDialogText('Esc', width);
+  return [...keys, exit].join(' · ');
+}
+
+/// Keep the current level and as much of its ancestry as will fit.
+String navigationTrail(Iterable<String> path, int width) {
+  final parts = path.where((p) => p.isNotEmpty).toList();
+  if (parts.isEmpty) return '';
+  var result = parts.last;
+  for (final part in parts.reversed.skip(1)) {
+    if (part == result) continue;
+    final next = '$part › $result';
+    if (visibleWidth(next) > width) {
+      if (visibleWidth(result) + 4 <= width) result = '… › $result';
+      break;
+    }
+    result = next;
+  }
+  return clipDialogText(result, width);
 }

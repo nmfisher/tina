@@ -1,3 +1,5 @@
+import 'ansi_wrap.dart' show visibleWidth;
+import 'dialog_layout.dart';
 import 'focusable.dart';
 import 'input_event.dart';
 import 'menu.dart';
@@ -37,6 +39,8 @@ class MenuBar implements Focusable {
     _computeLabelStarts();
   }
 
+  bool get isOpen => _open;
+  int _page = 1;
   bool get isActive => _active || _open;
 
   // -- Focusable ---------------------------------------------------------
@@ -159,12 +163,21 @@ class MenuBar implements Focusable {
             return true;
           case ArrowDirection.pageUp:
           case ArrowDirection.pageDown:
+            if (_open)
+              _jump(direction == ArrowDirection.pageUp ? -_page : _page);
             return true;
         }
 
       case ControlKey(:final code):
         if (code == ControlCode.enter) {
-          _activateSelectedItem();
+          if (_open) {
+            _activateSelectedItem();
+          } else {
+            _open = true;
+            _selectedItem = _firstSelectableItem(_selectedMenu);
+            _renderBar();
+            _renderDropdown();
+          }
           return true;
         }
         // With no dropdown open, let Tab / Ctrl+keys fall through — Tab cycles
@@ -210,6 +223,12 @@ class MenuBar implements Focusable {
         // No dropdown: let text fall through to the editor. Modal otherwise.
         return _open;
 
+      case EditingKey(:final action)
+          when _open &&
+              (action == EditingAction.home || action == EditingAction.end):
+        final length = _menus[_selectedMenu].items.length;
+        _jump(action == EditingAction.home ? -length : length);
+        return true;
       case EditingKey():
       case UnknownEscape():
       case PasteInput():
@@ -239,7 +258,12 @@ class MenuBar implements Focusable {
   /// after resize.
   void render() {
     _computeLabelStarts();
+    if (!_screen.layout.hasMenuBar) {
+      deactivate();
+      return;
+    }
     _renderBar();
+    if (_open) _renderDropdown();
   }
 
   /// Release the overlay.
@@ -258,7 +282,7 @@ class MenuBar implements Focusable {
     var col = 2;
     for (final menu in _menus) {
       _labelStarts.add(col);
-      col += menu.label.length + 2; // label + two spaces
+      col += visibleWidth(menu.label) + 2; // label + two spaces
     }
   }
 
@@ -296,10 +320,23 @@ class MenuBar implements Focusable {
       }
       parts.add(label);
     }
-    final content = parts.join();
-    // Pad to the box interior (cols 1..w-2; cols 0 and w-1 are borders).
-    final padding = (w - 2) - _visibleLen(content, useColor);
-    final line = padding > 0 ? content + ' ' * padding : content;
+    final room = (w - 2).clamp(0, w);
+    var content = parts.join();
+    if (_active && visibleWidth(content) > room) {
+      content = parts[_selectedMenu];
+      _labelStarts[_selectedMenu] = 2;
+    }
+    final remaining = room - visibleWidth(content);
+    final hint = _active
+        ? navigationHints(remaining - 1,
+            action: _open ? 'Enter select' : 'Enter open',
+            back: _open ? 'back' : 'close',
+            extra: ['←→ menu'])
+        : remaining >= 11
+            ? 'F10 menu'
+            : '';
+    final space = (remaining - visibleWidth(hint)).clamp(0, room);
+    final line = content + ' ' * space + hint;
 
     _screen.putAtAbsolute(
       row: row,
@@ -310,111 +347,78 @@ class MenuBar implements Focusable {
     );
   }
 
-  int _visibleLen(String s, bool useColor) {
-    if (!useColor) {
-      // Strip ANSI for length calculation.
-      var len = 0;
-      var i = 0;
-      while (i < s.length) {
-        if (s[i] == '\x1b') {
-          i++;
-          if (i < s.length && s[i] == '[') {
-            i++;
-            while (i < s.length &&
-                (s.codeUnitAt(i) < 0x40 || s.codeUnitAt(i) > 0x7e)) {
-              i++;
-            }
-            if (i < s.length) i++;
-          } else if (i < s.length) {
-            i++;
-          }
-          continue;
-        }
-        len++;
-        i++;
-      }
-      return len;
-    }
-    // When color is enabled, we still need visible length (excluding ANSI).
-    return _visibleLen(s, false);
-  }
-
   void _renderDropdown() {
     if (!_open) return;
-    final menu = _menus[_selectedMenu];
-    final items = menu.items;
-    if (items.isEmpty) {
+    final items = _menus[_selectedMenu].items;
+    final layout = _screen.layout;
+    final dropRow = layout.menuBottomBorderRow + 1;
+    final room = layout.height - dropRow;
+    if (items.isEmpty || room < 3 || layout.width < 4) {
       _dropdown.hide();
       return;
     }
-
-    final useColor = _screen.ansi.useColor;
-
-    // Compute dropdown width from widest item.
-    var maxLabel = 0;
-    for (final item in items) {
-      if (item is MenuEntry) {
-        final w = item.label.length +
-            (item.shortcutHint != null ? item.shortcutHint!.length + 2 : 0);
-        if (w > maxLabel) maxLabel = w;
-      } else if (item is MenuSeparator) {
-        if (3 > maxLabel) maxLabel = 3;
-      }
+    var width = 23;
+    for (final entry in items.whereType<MenuEntry>()) {
+      final needed = visibleWidth(entry.label) +
+          visibleWidth(entry.shortcutHint ?? '') +
+          5;
+      if (needed > width) width = needed;
     }
-    final dropWidth = maxLabel + 4; // padding each side
-    final dropHeight = items.length + 2; // top/bottom border
-
-    // Position: below the menu label, clamped to screen.
-    // Place the border one column left of the label text so the item text
-    // inside the dropdown aligns with the label character in the bar.
-    final labelCol = _labelStarts[_selectedMenu];
-    final screenW = _screen.layout.width;
-    final dropCol = (labelCol - 1).clamp(0, screenW - dropWidth);
-    final dropRow = _screen.layout.hasMenuBar
-        ? _screen.layout.menuBottomBorderRow + 1
-        : _screen.layout.topBorderRow + 1;
-
-    final lines = <String>[];
-    // Top border.
-    lines.add('┌${'─' * (dropWidth - 2)}┐');
-    for (var i = 0; i < items.length; i++) {
+    width = width.clamp(4, layout.width);
+    final col =
+        (_labelStarts[_selectedMenu] - 1).clamp(0, layout.width - width);
+    final inner = width - 2;
+    final showKeys = room >= 4;
+    _page = (room - (showKeys ? 3 : 2)).clamp(1, items.length);
+    final start = (_selectedItem - _page ~/ 2).clamp(0, items.length - _page);
+    String pad(String text) => text + ' ' * (inner - visibleWidth(text));
+    final lines = <String>['┌${'─' * inner}┐'];
+    for (var i = start; i < start + _page; i++) {
       final item = items[i];
-      if (item is MenuSeparator) {
-        lines.add('├${'─' * (dropWidth - 2)}┤');
-      } else if (item is MenuEntry) {
-        final selected = i == _selectedItem;
-        final inner = dropWidth - 2;
-        var label = item.label;
-        var hint = item.shortcutHint ?? '';
-        final pad = inner - label.length - hint.length - 1;
-        var line = '$label${' ' * (pad < 0 ? 0 : pad)} $hint';
-        if (line.length > inner) line = line.substring(0, inner);
-        if (line.length < inner) line += ' ' * (inner - line.length);
+      if (item is! MenuEntry) {
+        lines.add('├${'─' * inner}┤');
+        continue;
+      }
+      final selected = i == _selectedItem;
+      final hint = item.shortcutHint ?? '';
+      final mark = selected && !_screen.ansi.useColor ? '›' : '';
+      final label = mark + clipDialogText(item.label, inner - mark.length);
+      final space = inner - visibleWidth(label) - visibleWidth(hint);
+      var text = space > 0 ? label + ' ' * space + hint : pad(label);
+      if (!item.enabled || selected) {
+        final colors = _screen.theme.menu;
+        text = _screen.colorize(
+            !item.enabled ? colors.dropdownDisabled : colors.dropdownSelected,
+            text);
+      }
+      lines.add('│$text│');
+    }
+    if (showKeys) {
+      final action = items.length > _page
+          ? '${_selectedItem + 1}/${items.length}'
+          : '↑↓ move';
+      lines.add('│${pad(navigationHints(inner, action: action))}│');
+    }
+    lines.add('└${'─' * inner}┘');
+    _dropdown.update(
+        bounds:
+            Rect(row: dropRow, col: col, width: width, height: lines.length),
+        lines: lines);
+  }
 
-        if (!item.enabled) {
-          line = useColor
-              ? _screen.colorize(_screen.theme.menu.dropdownDisabled, line)
-              : line;
-        } else if (selected) {
-          line = useColor
-              ? _screen.colorize(_screen.theme.menu.dropdownSelected, line)
-              : '>$line<';
-        }
-        lines.add('│$line│');
+  void _jump(int delta) {
+    final items = _menus[_selectedMenu].items;
+    if (items.isEmpty) return;
+    final step = delta < 0 ? -1 : 1;
+    final target = (_selectedItem + delta).clamp(0, items.length - 1);
+    for (var i = target; i != _selectedItem; i -= step) {
+      final item = items[i];
+      if (item is MenuEntry && item.enabled) {
+        _selectedItem = i;
+        _renderDropdown();
+        return;
       }
     }
-    // Bottom border.
-    lines.add('└${'─' * (dropWidth - 2)}┘');
-
-    _dropdown.update(
-      bounds: Rect(
-        row: dropRow,
-        col: dropCol,
-        width: dropWidth,
-        height: dropHeight,
-      ),
-      lines: lines,
-    );
   }
 
   // -- Navigation helpers --------------------------------------------------

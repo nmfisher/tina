@@ -73,12 +73,11 @@ final class SettingsPanel {
       ].join('  ')}';
   String _title(String leaf) {
     final prefix = temporary ? 'Session only · ' : '';
-    final full = [..._breadcrumbs, leaf].join(' › ');
     return prefix +
-        (visibleWidth(prefix + full) <= _contentWidth ? full : leaf);
+        navigationTrail(
+            [..._breadcrumbs, leaf], _contentWidth - visibleWidth(prefix));
   }
 
-  int get _aboutWidth => (_contentWidth - 2).clamp(1, _menuWidth);
   Future<void> _withinScopes(
       Set<SettingScope> scopes, Future<void> Function() edit) async {
     final previous = _availableScopes;
@@ -431,8 +430,7 @@ final class SettingsPanel {
         final blurb = choice == 0
             ? delivery.description
             : pluginInfo[id]?.description ?? fields[choice - 1].description;
-        List<String> lines() => wrapDialogWords(blurb, _aboutWidth);
-        await _menu('About $id', lines(), itemsNow: lines);
+        await _help('About $id', [blurb]);
         continue;
       }
       if (choice == 0) {
@@ -570,7 +568,15 @@ final class SettingsPanel {
         '$prefix${output.buffer.isEmpty ? automaticOutput == null ? 'Automatic (the server default)' : 'Automatic (${formatInteger(automaticOutput)})' : view.text}',
         '${selected == 1 ? '›' : ' '} Thinking: ${labels[thinking]}',
         error ??
-            '${staged ? 'Enter confirm' : 'Ctrl-S/F2 save'} · Esc cancel · ↑↓ select · ←→ edit · Ctrl-U Automatic',
+            navigationHints(_contentWidth,
+                action: staged ? 'Enter confirm' : 'F2 save',
+                back: 'cancel',
+                extra: [
+                  '↑↓ select',
+                  '←→ edit',
+                  'Ctrl-U Automatic',
+                  if (!staged) 'Ctrl-S save'
+                ]),
       ],
           cursor: selected == 0
               ? (
@@ -784,11 +790,17 @@ final class SettingsPanel {
       final top = _frame.height >= 6 ? 2 : 1;
       String status() =>
           '${draft.hasChanges ? 'Unsaved · ' : ''}Model presets · Global · ${compact ? '${row + 1}/${names.length}' : list.position(row, names.length)}';
-      final hints = renaming
-          ? 'Enter accept name · Esc cancel'
-          : width < 54
-              ? 'Enter edit · F2 save · Esc · ?'
-              : 'Enter edit · Ctrl-S/F2 save · Esc back · ? keys';
+      final hints = navigationHints(width,
+          action: renaming ? 'Enter accept name' : 'Enter edit',
+          back: renaming ? 'cancel' : 'back',
+          extra: renaming
+              ? []
+              : [
+                  width >= 54 ? 'Ctrl-S/F2 save' : 'F2 save',
+                  '? keys',
+                  '↑↓ profile',
+                  '←→ field'
+                ]);
       const actions = 'a add · c copy · s active · x clear · d delete';
       compact = showDetails || width < 72 || available < 3;
       if (compact) {
@@ -942,9 +954,10 @@ final class SettingsPanel {
           } on FormatException catch (failure) {
             error = failure.message;
           }
-        case ControlKey(code: ControlCode.tab):
+        case ControlKey(code: ControlCode.tab || ControlCode.backtab):
           showDetails = !showDetails;
         case ScrollEvent():
+        case EditingKey(action: EditingAction.home || EditingAction.end):
           row = list.move(event, row, names.length)!;
         case MouseEvent():
           final index = list.hit(event);
@@ -962,12 +975,9 @@ final class SettingsPanel {
           switch (direction) {
             case ArrowDirection.up:
             case ArrowDirection.pageUp:
-              row = (row - (direction == ArrowDirection.up ? 1 : 5))
-                  .clamp(0, names.length - 1);
             case ArrowDirection.down:
             case ArrowDirection.pageDown:
-              row = (row + (direction == ArrowDirection.down ? 1 : 5))
-                  .clamp(0, names.length - 1);
+              row = list.move(event, row, names.length)!;
             case ArrowDirection.left:
               column = (column - 1).clamp(0, 3);
             case ArrowDirection.right:
@@ -997,7 +1007,7 @@ final class SettingsPanel {
         case CharInput(:final text):
           switch (text.toLowerCase()) {
             case '?':
-              await _menu('Profile keys', [
+              await _help('Profile keys', [
                 '↑↓  Select profile',
                 '←→  Select field',
                 'Enter  Rename or edit model',
@@ -1184,7 +1194,12 @@ final class SettingsPanel {
       final built = current();
       if (chosenIndex >= built.length) return;
       final control = built[chosenIndex];
-      await _openControl(control, controls, valid);
+      _breadcrumbs.add(title);
+      try {
+        await _openControl(control, controls, valid);
+      } finally {
+        _breadcrumbs.removeLast();
+      }
     }
   }
 
@@ -1508,6 +1523,67 @@ final class SettingsPanel {
     ].join()}';
   }
 
+  // Read-only help has no selection, search field or settings scope.
+  // Reflow it on resize and return to the same row in the parent.
+  Future<void> _help(String title, List<String> paragraphs) async {
+    final parent = _paint;
+    var top = 0, page = 1, last = 0;
+    void paint() {
+      final lines = [
+        for (final paragraph in paragraphs)
+          if (paragraph.isEmpty)
+            ''
+          else
+            ...wrapDialogWords(paragraph, _contentWidth)
+      ];
+      page = (_frame.height - 4).clamp(1, _menuMaxHeight);
+      last = (lines.length - page).clamp(0, lines.length);
+      top = top.clamp(0, last);
+      final visible = lines.skip(top).take(page).toList();
+      final hasHeader = _frame.height >= 6;
+      _show([
+        last == 0
+            ? title
+            : '$title · ${top + 1}–${top + visible.length}/${lines.length}',
+        ...visible.skip(hasHeader ? 1 : 0),
+        navigationHints(_contentWidth,
+            action: last > 0 ? '↑↓ scroll' : 'Enter back',
+            extra: [if (last > 0) 'PgUp/PgDn', if (last > 0) 'Home/End']),
+      ], contextLine: visible.firstOrNull ?? '');
+    }
+
+    _paint = paint;
+    try {
+      while (!_cancelled) {
+        paint();
+        switch (await _nextEvent()) {
+          case EscapeKey() ||
+                ControlKey(code: ControlCode.ctrlC || ControlCode.enter) ||
+                CharInput(text: '?'):
+            return;
+          case ArrowKey(:final direction):
+            top += switch (direction) {
+              ArrowDirection.up => -1,
+              ArrowDirection.down => 1,
+              ArrowDirection.pageUp => -page,
+              ArrowDirection.pageDown => page,
+              _ => 0,
+            };
+          case ScrollEvent(:final up):
+            top += up ? -3 : 3;
+          case EditingKey(action: EditingAction.home):
+            top = 0;
+          case EditingKey(action: EditingAction.end):
+            top = last;
+          default:
+            break;
+        }
+      }
+    } finally {
+      _paint = parent;
+    }
+  }
+
   Future<int?> _menu(String title, List<String> items,
       {int initialSelected = 0,
       String initialQuery = '',
@@ -1530,6 +1606,7 @@ final class SettingsPanel {
     final list = DialogList();
     var selected = initialSelected;
     var query = initialQuery;
+    var beforeSearch = initialSelected;
     String? selectedKey = initialSelected < items.length
         ? (keysNow?.call() ?? items)[initialSelected]
         : null;
@@ -1543,12 +1620,12 @@ final class SettingsPanel {
       final filtered = matches();
       final bounds = _frame;
       final bodyHeight = (bounds.height -
-              (bounds.height >= 4 ? 4 : 2) -
+              (bounds.height >= 4 ? 3 : 2) -
               (bounds.height >= 6 ? 1 : 0))
           .clamp(1, _menuMaxHeight);
       final titleRows = 1;
       final footerRows = 1;
-      final searchRows = bodyHeight >= 2 ? 1 : 0;
+      final searchRows = bodyHeight >= (showDescription ? 3 : 2) ? 1 : 0;
       // Reserve a stable description area in plugin selectors. On short
       // screens it takes precedence over status, with at least one item left
       // visible. The full text remains available through ?.
@@ -1561,11 +1638,24 @@ final class SettingsPanel {
       final room = (bodyHeight - searchRows - detailRows - descriptionRows)
           .clamp(1, _menuMaxHeight);
       list.begin(bounds, room);
-      final footer = onHorizontal != null
-          ? '←→/Tab column · space toggle · ^R inherit · ? about · esc'
-          : checkboxes
-              ? '${_availableScopes.length > 1 ? 'Tab scope · ' : ''}space toggle · ^R inherit · ? about · esc'
-              : '${_availableScopes.length > 1 ? 'Tab scope · ' : ''}↑↓ move · ${canToggle != null ? 'space toggle · ' : ''}enter select · esc back${descriptionFor != null ? ' · ? help' : ''}';
+      final footer = navigationHints(_contentWidth,
+          action: filtered.isEmpty
+              ? ''
+              : checkboxes
+                  ? 'Space toggle'
+                  : 'Enter select',
+          back: query.isEmpty ? 'back' : 'clear',
+          extra: [
+            if (onHorizontal != null)
+              '←→ column'
+            else if (_availableScopes.length > 1)
+              'Tab scope',
+            if (canToggle != null) 'Space toggle',
+            if (descriptionFor != null) '? help',
+            if (onReset != null) 'Ctrl-R inherit',
+            '↑↓ move',
+            if (filtered.length > room) 'PgUp/PgDn',
+          ]);
       if (filtered.isEmpty) {
         _show([
           if (titleRows > 0)
@@ -1600,7 +1690,7 @@ final class SettingsPanel {
       _show([
         if (titleRows > 0)
           contextLine != null && bounds.height < 6 ? contextLine() : heading,
-        if (searchRows > 0) 'Find: $query',
+        if (searchRows > 0) query.isEmpty ? 'Type to filter' : 'Find: $query',
         for (var i = start; i < start + shownRows; i++)
           '${selected == i ? '›' : ' '} ${rowFor?.call(filtered[i]) ?? _compactRow(items[filtered[i]])}',
         for (var i = shownRows; i < room; i++) '',
@@ -1612,11 +1702,7 @@ final class SettingsPanel {
                 : description[i]
           else
             '',
-        if (footerRows > 0)
-          inlineDescription && descriptionRows == 0
-              ? clipDialogText(
-                  descriptionFor(filtered[selected]), _contentWidth)
-              : footer,
+        if (footerRows > 0) footer,
       ], contextLine: contextLine?.call());
     };
     while (true) {
@@ -1646,19 +1732,27 @@ final class SettingsPanel {
         continue;
       }
       switch (event) {
-        case ControlKey(code: ControlCode.tab) when onHorizontal != null:
-          onHorizontal(1);
+        case ControlKey(code: ControlCode.tab || ControlCode.backtab)
+            when onHorizontal != null:
+          onHorizontal(event.code == ControlCode.tab ? 1 : -1);
         case ArrowKey(direction: ArrowDirection.left) when onHorizontal != null:
           onHorizontal(-1);
         case ArrowKey(direction: ArrowDirection.right)
             when onHorizontal != null:
           onHorizontal(1);
-        case ControlKey(code: ControlCode.tab) when _availableScopes.isNotEmpty:
+        case ControlKey(code: ControlCode.tab || ControlCode.backtab)
+            when _availableScopes.isNotEmpty:
           final scopes =
               SettingScope.values.where(_availableScopes.contains).toList();
-          _scope = scopes[(scopes.indexOf(_scope) + 1) % scopes.length];
+          _scope = scopes[(scopes.indexOf(_scope) +
+                  (event.code == ControlCode.tab ? 1 : -1)) %
+              scopes.length];
         case EscapeKey():
-          return null;
+          if (query.isEmpty) return null;
+          query = '';
+          selected = beforeSearch;
+          selectedKey = null;
+          list.reset();
         case ControlKey(code: ControlCode.ctrlC):
           return null;
         case ControlKey(code: ControlCode.enter):
@@ -1677,10 +1771,7 @@ final class SettingsPanel {
           if (filtered.isNotEmpty) {
             final paint = _paint;
             try {
-              await _menu(
-                  'About $title',
-                  wrapDialogWords(
-                      descriptionFor(filtered[selected]), _aboutWidth));
+              await _help('About $title', [descriptionFor(filtered[selected])]);
             } finally {
               _paint = paint;
             }
@@ -1695,23 +1786,23 @@ final class SettingsPanel {
             return filtered[selected];
           }
         case ControlKey(code: ControlCode.ctrlR) when onReset != null:
-        case ControlKey(code: ControlCode.backspace)
-            when checkboxes && query.isEmpty:
           if (filtered.isNotEmpty) {
-            onReset?.call();
+            onReset();
             onQuery?.call(query);
             onSelected?.call(filtered[selected]);
             return filtered[selected];
           }
-        case CharInput(:final text):
-        case PasteInput(:final text):
-          query += text.replaceAll(RegExp(r'[\r\n]'), '');
-          selected = 0;
-          selectedKey = null;
+        case CharInput():
+        case PasteInput():
+        case EditingKey(action: EditingAction.killToStart):
         case ControlKey(code: ControlCode.backspace):
-          if (query.isNotEmpty) query = query.substring(0, query.length - 1);
-          selected = 0;
+          final text = DialogList.filter(event, query);
+          if (text == null || text == query) continue;
+          if (query.isEmpty) beforeSearch = selected;
+          query = text;
+          selected = query.isEmpty ? beforeSearch : 0;
           selectedKey = null;
+          list.reset();
         default:
           break;
       }
@@ -1735,7 +1826,13 @@ final class SettingsPanel {
         label,
         view.text,
         error ??
-            '${suggestions.isEmpty ? '' : 'tab complete · '}enter accept · esc cancel · ctrl-u clear'
+            navigationHints(_contentWidth,
+                action: 'Enter accept',
+                back: 'cancel',
+                extra: [
+                  if (suggestions.isNotEmpty) 'Tab complete',
+                  'Ctrl-U clear'
+                ])
       ], cursor: (
         1,
         view.cursorColumn

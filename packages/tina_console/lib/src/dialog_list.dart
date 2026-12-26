@@ -40,6 +40,10 @@ final class DialogList {
       : null;
 
   int? move(InputEvent event, int selected, int length) {
+    if (event is EditingKey) {
+      if (event.action == EditingAction.home) return 0;
+      if (event.action == EditingAction.end) return length > 0 ? length - 1 : 0;
+    }
     final delta = switch (event) {
       ArrowKey(direction: ArrowDirection.up) => -1,
       ArrowKey(direction: ArrowDirection.down) => 1,

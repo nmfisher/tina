@@ -176,6 +176,8 @@ void main() {
       registry.commands
           .publish(Command(name: 'zap', description: 'z', handler: (_) {}));
       expect(await source.complete('z'), ['/zap']);
+      expect(source.descriptionFor('/zap'), 'z');
+      expect(source.descriptionFor('/unknown'), isNull);
     });
 
     test('an unknown prefix is an empty list, never an error', () async {

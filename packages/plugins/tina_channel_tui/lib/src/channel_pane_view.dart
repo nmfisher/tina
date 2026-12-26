@@ -225,6 +225,7 @@ final class _ChannelBrowser implements ModalSurface {
   bool _open = false;
   String _selected = '#lobby';
   int _scroll = 0;
+  int _page = 1;
   List<String> visibleLines = const [];
 
   bool get isOpen => _open;
@@ -329,14 +330,18 @@ final class _ChannelBrowser implements ModalSurface {
       self: view._humanName,
       input: input,
     );
-    final room = (area.height - 2).clamp(1, 10000);
+    final room = _page = (area.height - 2).clamp(1, 10000);
     _scroll = _scroll.clamp(0, (body.length - room).clamp(0, body.length));
     visibleLines = [
       ...body.skip(_scroll).take(room),
-      if (body.length > room) '↑↓ channel · PgUp/PgDn scroll · Esc close',
+      if (body.length > room)
+        navigationHints(area.width,
+            action: 'PgUp/PgDn',
+            back: composer.isActive ? 'back' : 'close',
+            extra: ['↑↓ channel']),
     ].map((line) => clipDialogText(line, area.width)).toList();
-    _overlay ??= OverlayRegion(console.screen,
-        Rect(row: 0, col: 0, width: 0, height: 0));
+    _overlay ??= OverlayRegion(
+        console.screen, Rect(row: 0, col: 0, width: 0, height: 0));
     _overlay!.update(bounds: area, lines: visibleLines);
   }
 
@@ -374,11 +379,11 @@ final class _ChannelBrowser implements ModalSurface {
         _move(1);
         return true;
       case ArrowKey(direction: ArrowDirection.pageUp):
-        _scroll -= 10;
+        _scroll -= _page;
         repaint();
         return true;
       case ArrowKey(direction: ArrowDirection.pageDown):
-        _scroll += 10;
+        _scroll += _page;
         repaint();
         return true;
       case ScrollEvent(:final up):

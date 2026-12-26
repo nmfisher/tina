@@ -176,8 +176,10 @@ class FocusManager {
         moveHighlightDirection(event.direction);
         return true;
       }
-      if (event is ControlKey && event.code == ControlCode.tab) {
-        moveHighlightCyclic(1);
+      if (event is ControlKey &&
+          (event.code == ControlCode.tab ||
+              event.code == ControlCode.backtab)) {
+        moveHighlightCyclic(event.code == ControlCode.tab ? 1 : -1);
         return true;
       }
       if (event is ControlKey && event.code == ControlCode.enter) {
@@ -195,6 +197,7 @@ class FocusManager {
       return true;
     }
     if (event is EscapeKey && !exclusive) {
+      if (target is NestedPanel && target.handleEvent(event)) return true;
       final homeIdx = _home == null ? -1 : _ring.indexOf(_home!);
       if (homeIdx >= 0 && _focusIndex != homeIdx) {
         returnHome();

@@ -59,6 +59,26 @@ final class _SettingsBrowser {
   final Map<String, String> selections = {};
   String category = 'Models', query = '';
   String? configuring;
+  // A plugin drill-down owns its own query. Returning restores the exact
+  // result (including a scope-specific row in Modified).
+  ({String query, String id, String? beforeSearch})? _parent;
+  String? _beforeSearch;
+
+  void _leavePlugin() {
+    configuring = null;
+    query = _parent?.query ?? '';
+    final id = _parent?.id;
+    _beforeSearch = _parent?.beforeSearch;
+    _parent = null;
+    _filter(keep: id);
+  }
+
+  void _search(String text) {
+    if (query.isEmpty) _beforeSearch = current?.id;
+    query = text;
+    _filter(keep: query.isEmpty ? _beforeSearch : null);
+  }
+
   final _list = DialogList();
   final _scopeRows = <int, SettingScope>{};
   int _sideWidth = 0, _paneStart = 0;
@@ -280,7 +300,10 @@ final class _SettingsBrowser {
         .where((c) => c == 'Modified' || catalog.any((r) => r.category == c))
         .toList();
     if (!categories.contains(category)) category = categories.first;
-    if (configuring != null && !_hasSettings(configuring!)) configuring = null;
+    if (configuring != null && !_hasSettings(configuring!)) {
+      _leavePlugin();
+      return;
+    }
     _filter(keep: id);
   }
 
@@ -290,7 +313,11 @@ final class _SettingsBrowser {
     final term = query.toLowerCase().replaceAll('_', ' ').trim();
     if (configuring != null) {
       rows = catalog
-          .where((r) => r.owner == configuring && !r.plugin && !r.dormant)
+          .where((r) =>
+              r.owner == configuring &&
+              !r.plugin &&
+              !r.dormant &&
+              term.split(RegExp(r'\s+')).every(r.terms.contains))
           .toList();
     } else if (_modified) {
       rows = [
@@ -330,8 +357,8 @@ final class _SettingsBrowser {
       keep ??= selections[category];
     } else {
       final words = term.split(RegExp(r'\s+'));
-      final matches = catalog
-          .where((r) => !r.dormant && words.every(r.terms.contains));
+      final matches =
+          catalog.where((r) => !r.dormant && words.every(r.terms.contains));
       // Prefer names over category, provider and identifier matches.
       final ranked = [
         <_SettingRow>[],
@@ -395,6 +422,8 @@ final class _SettingsBrowser {
       {bool toggle = false, bool reset = false, bool help = false}) async {
     final field = row.field;
     if (!toggle && !reset && !help && row.plugin && _hasSettings(row.owner!)) {
+      _parent = (query: query, id: row.id, beforeSearch: _beforeSearch);
+      query = '';
       configuring = row.owner;
       _filter();
       return;
@@ -404,7 +433,9 @@ final class _SettingsBrowser {
     final target = panel._scope;
     try {
       await panel._openEntry(
-          row.category,
+          configuring != null
+              ? 'Plugins › ${_name(configuring!)}'
+              : row.category,
           () => panel._withinScopes(row.scopes, () async {
                 if (help) {
                   final text = [
@@ -417,10 +448,16 @@ final class _SettingsBrowser {
                       field.scopeReason,
                     if (row.plugin) ...?plugins[row.owner]?.blockingReasons,
                   ].join('\n');
-                  List<String> lines() =>
-                      wrapDialogWords(text, panel._aboutWidth);
-                  await panel._menu('About ${row.label}', lines(),
-                      itemsNow: lines);
+                  await panel._help('About ${row.label}', [
+                    ...text.split('\n'),
+                    '',
+                    'Navigation',
+                    '↑↓ move   PgUp/PgDn page   Home/End first or last',
+                    '←→ categories   Type to search   Esc clear or back',
+                    if (row.scopes.length > 1) 'Tab / Shift-Tab change scope',
+                    if (field != null && state.hasOverride(field, target))
+                      'Ctrl-R remove this override and inherit',
+                  ]);
                 } else if (row.plugin) {
                   await panel._changePlugin(field!, plugins[row.owner],
                       reset: reset);
@@ -451,7 +488,7 @@ final class _SettingsBrowser {
   // A space inside a query such as "plugin scopes" must never change
   // configuration just because a plugin currently heads the results.
   bool _spaceToggles(_SettingRow row) {
-    if (query.isEmpty || moved || configuring != null) return true;
+    if (query.isEmpty || moved) return true;
     final term = query.toLowerCase();
     if (row.owner == term) return true;
     if (rows.any((r) => [r.label, r.group, r.category]
@@ -507,35 +544,42 @@ final class _SettingsBrowser {
         case ControlKey(code: ControlCode.ctrlC):
           return panel._savedSection;
         case EscapeKey():
-          if (configuring != null) {
-            final id = category == 'Modified' && query.isEmpty
-                ? selections[category]
-                : '$configuring/enabled';
-            configuring = null;
-            _filter(keep: id);
-          } else if (query.isNotEmpty) {
-            query = '';
-            _filter();
+          if (query.isNotEmpty) {
+            _search('');
+          } else if (configuring != null) {
+            _leavePlugin();
           } else {
             return panel._savedSection;
           }
         case ArrowKey(direction: ArrowDirection.left || ArrowDirection.right):
+          if (configuring != null || query.isNotEmpty) {
+            if (event.direction == ArrowDirection.left) {
+              if (query.isNotEmpty) {
+                _search('');
+              } else {
+                _leavePlugin();
+              }
+            } else if (row != null && row.plugin && _hasSettings(row.owner!)) {
+              await _activate(row);
+            }
+            continue;
+          }
           final delta = event.direction == ArrowDirection.right ? 1 : -1;
-          query = '';
-          configuring = null;
           category = categories[
               (categories.indexOf(category) + delta) % categories.length];
           _filter();
+        case EditingKey(action: EditingAction.home || EditingAction.end):
         case ArrowKey():
         case ScrollEvent():
           _move((_list.move(event, selected, rows.length) ?? selected) -
               selected);
-        case ControlKey(code: ControlCode.tab):
+        case ControlKey(code: ControlCode.tab || ControlCode.backtab):
           if (row != null && row.scopes.length > 1) {
             final allowed =
                 SettingScope.values.where(row.scopes.contains).toList();
-            panel._scope =
-                allowed[(allowed.indexOf(_target(row)) + 1) % allowed.length];
+            panel._scope = allowed[(allowed.indexOf(_target(row)) +
+                    (event.code == ControlCode.tab ? 1 : -1)) %
+                allowed.length];
           }
         case ControlKey(code: ControlCode.enter):
           if (row != null) await _activate(row);
@@ -546,20 +590,12 @@ final class _SettingsBrowser {
         case CharInput(text: ' ')
             when row != null && row.toggle && _spaceToggles(row):
           await _activate(row, toggle: true);
-        case CharInput(:final text):
-        case PasteInput(:final text):
-          if (configuring != null) query = '';
-          configuring = null;
-          query += text.replaceAll(RegExp(r'[\x00-\x1f\x7f]'), '');
-          _filter();
+        case CharInput():
+        case PasteInput():
         case ControlKey(code: ControlCode.backspace):
         case EditingKey(action: EditingAction.killToStart):
-          if (query.isNotEmpty && configuring == null) {
-            query = event is EditingKey
-                ? ''
-                : String.fromCharCodes(query.runes.toList()..removeLast());
-            _filter();
-          }
+          final next = DialogList.filter(event, query);
+          if (next != null && next != query) _search(next);
         default:
           break;
       }
@@ -581,15 +617,32 @@ final class _SettingsBrowser {
     var index = options.indexOf(value.toString()).clamp(0, options.length - 1);
     var filter = '';
     String label(int i) => field.choiceLabels[options[i]] ?? options[i];
-    panel._paint = () => paint(choice: label(index));
+    panel._paint = () => paint(
+        choice: label(index),
+        choicePosition: '${index + 1}/${options.length}',
+        alternatives: [
+          if (index > 0) '← ${label(index - 1)}',
+          '[${label(index)}]',
+          if (index + 1 < options.length) '${label(index + 1)} →',
+        ].join('  '));
     while (!panel._cancelled) {
       panel.repaint();
-      switch (await panel._nextEvent()) {
+      final event = await panel._nextEvent();
+      switch (event) {
         case EscapeKey():
         case ControlKey(code: ControlCode.ctrlC):
           return null;
         case ControlKey(code: ControlCode.enter):
           return index;
+        case EditingKey(action: EditingAction.home || EditingAction.end):
+          index = event.action == EditingAction.home ? 0 : options.length - 1;
+          filter = '';
+        case ArrowKey(
+            direction: ArrowDirection.pageUp || ArrowDirection.pageDown
+          ):
+          index =
+              event.direction == ArrowDirection.pageUp ? 0 : options.length - 1;
+          filter = '';
         case ArrowKey(:final direction):
           final previous = direction == ArrowDirection.up ||
               direction == ArrowDirection.left;
@@ -673,7 +726,12 @@ final class _SettingsBrowser {
     ].join(' · ');
   }
 
-  void paint({TextLineInput? input, String? choice, String? error}) {
+  void paint(
+      {TextLineInput? input,
+      String? choice,
+      String? choicePosition,
+      String? alternatives,
+      String? error}) {
     final row = current;
     final field = row?.field;
     final editing = input != null || choice != null;
@@ -746,6 +804,8 @@ final class _SettingsBrowser {
         cursor = (1 + i, col + labelWidth + 3 + view.cursorColumn);
       }
       if (active && choice != null) value = '‹ $choice ›';
+      if (item.plugin && _hasSettings(item.owner!) && !(active && editing))
+        value += ' ›';
       final grouped =
           room >= 5 && query.isEmpty && item.group.startsWith('Generation · ');
       final name = grouped ? item.label.split(' (').first : item.label;
@@ -784,14 +844,12 @@ final class _SettingsBrowser {
     }
     final scope = row == null || row.scopes.isEmpty
         ? ''
-        : width < 46 && row.scopes.length > 1
-            ? 'Edit in [${_target(row).name}] · Tab scope'
-            : panel._scopeLabel(row.scopes, _target(row));
-    final search = configuring != null
-        ? _name(configuring!)
-        : query.isEmpty
+        : panel._scopeLabel(row.scopes, _target(row));
+    final search = query.isEmpty
+        ? configuring == null
             ? 'Type to search all settings'
-            : 'Find: $query  (${rows.length})';
+            : 'Type to filter'
+        : 'Find: $query  (${rows.length})';
     final info = row == null ? '' : _detail(row);
     final description = row == null
         ? ''
@@ -800,47 +858,55 @@ final class _SettingsBrowser {
                 ? plugins[row.owner]!.blockingReasons.join(' · ')
                 : row.description);
     if (_details >= 4) body.add(focus('─' * width));
-    if (_details >= 1) body.add(clipDialogText(info, width));
+    if (_details >= 1) body.add(clipDialogText(alternatives ?? info, width));
     if (_details >= 2) {
       final lines = wrapDialogWords(description, width);
       body.addAll(lines.take(_details == 4 ? 2 : 1));
     }
-    final action = row != null && row.toggle && _spaceToggles(row)
-        ? 'Space toggle'
-        : 'Enter edit';
-    final back = configuring != null
-        ? 'back'
-        : query.isNotEmpty
-            ? 'clear'
+    final drill = row?.plugin == true && _hasSettings(row!.owner!);
+    final toggle = row != null && row.toggle && _spaceToggles(row);
+    final action = row == null
+        ? ''
+        : drill
+            ? 'Enter configure'
+            : toggle
+                ? 'Space toggle'
+                : row.open != null
+                    ? 'Enter open'
+                    : 'Enter edit';
+    final back = query.isNotEmpty
+        ? 'clear'
+        : configuring != null
+            ? 'back'
             : 'close';
-    final hints = [
-      if (row?.plugin == true && _hasSettings(row!.owner!)) 'Enter configure',
-      action,
-      'Esc $back',
+    final hints = navigationHints(width, action: action, back: back, extra: [
+      if (drill && toggle) 'Space toggle',
+      if (query.isEmpty && configuring == null) '←→ category',
       if ((row?.scopes.length ?? 0) > 1) 'Tab scope',
-      if (query.isEmpty) '←→ category',
-      '? help',
+      if (row != null) '? help',
       '↑↓ move',
-    ];
-    var title = configuring != null
-        ? 'Settings · ${_name(configuring!)}'
+      if (rows.length > room) 'PgUp/PgDn',
+    ]);
+    final location = configuring != null
+        ? navigationTrail(['Settings', 'Plugins', _name(configuring!)], width)
         : query.isNotEmpty
             ? 'Settings · Search'
-            : 'Settings · $category';
-    final header = scope.isEmpty
-        ? search
-        : width >= visibleWidth(scope) + visibleWidth(search) + 2
-            ? '${_cell(search, width - visibleWidth(scope))}$scope'
-            : query.isEmpty
-                ? scope
-                : '${_cell(search, (width - visibleWidth(_target(row!).name) - 3).clamp(1, width))} [${_target(row).name}]';
-    if (rows.length > 1) title += ' · ${_list.position(selected, rows.length)}';
+            : sidebar
+                ? 'Settings · $category'
+                : 'Settings · ‹ $category ›  ${categories.indexOf(category) + 1}/${categories.length}';
+    final indicator = choicePosition ?? _list.position(selected, rows.length);
+    var title = location;
+    if (rows.length > 1 || choice != null) title += ' · $indicator';
     if (panel._notice != null) title = '${panel._notice} · $title';
+    final compactScope = scope.isEmpty ? '' : '[${_target(row!).name}]';
+    final scopeText = width >= visibleWidth(scope) + visibleWidth(search) + 2
+        ? scope
+        : compactScope;
+    final header = scopeText.isEmpty
+        ? search
+        : '${_cell(search, (width - visibleWidth(scopeText)).clamp(1, width))}$scopeText';
     if (panel._frame.height < 6) {
-      final scopeName = scope.isEmpty ? '' : ' [${_target(row!).name}]';
-      final context = query.isNotEmpty ? 'Find: $query' : category;
-      title =
-          '${clipDialogText(context, (width - visibleWidth(scopeName)).clamp(1, width))}$scopeName';
+      title = '${query.isNotEmpty ? "Find: $query" : location} $compactScope';
     }
     panel._show([
       state.applicationErrors.isEmpty
@@ -849,12 +915,11 @@ final class _SettingsBrowser {
       ...body,
       error ??
           (editing
-              ? (choice == null
-                  ? 'Enter save · Esc cancel · Ctrl-U clear'
-                  : '←→ change · Enter save · Esc cancel')
-              : width < 46
-                  ? '$action · ${query.isEmpty ? "←→ tabs" : "Esc clear"} · ?'
-                  : hints.join(' · ')),
+              ? navigationHints(width,
+                  action: 'Enter save',
+                  back: 'cancel',
+                  extra: [choice == null ? 'Ctrl-U clear' : '←→ change'])
+              : hints),
     ], contextLine: header, cursor: cursor);
   }
 }

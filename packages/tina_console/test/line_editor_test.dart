@@ -104,8 +104,10 @@ void main() {
         await _flush();
         terminal.feed(io.written.toString());
         io.written.clear();
-        expect(terminal.rowText(screen.input.bounds.row - 1),
+        expect(terminal.rowText(screen.input.bounds.row - 2),
             contains('/settings'));
+        expect(terminal.rowText(screen.input.bounds.row - 1),
+            contains('Esc close'));
         switch (dismiss) {
           case 'escape':
             io.feedBytes([0x1b]);
@@ -150,8 +152,8 @@ void main() {
     io.written.clear();
     final inputRow = screen.input.bounds.row;
     final covered = [
-      terminal.rowText(inputRow - 3),
-      terminal.rowText(inputRow - 2)
+      terminal.rowText(inputRow - 4),
+      terminal.rowText(inputRow - 3)
     ];
     io.feedBytes('/'.codeUnits);
     await _flush();
@@ -160,8 +162,9 @@ void main() {
     io.feedBytes('q'.codeUnits);
     await _flush();
     terminal.feed(io.written.toString());
-    expect(terminal.rowText(inputRow - 1), contains('/quit'));
-    expect([terminal.rowText(inputRow - 3), terminal.rowText(inputRow - 2)],
+    expect(terminal.rowText(inputRow - 2), contains('/quit'));
+    expect(terminal.rowText(inputRow - 1), contains('Tab insert'));
+    expect([terminal.rowText(inputRow - 4), terminal.rowText(inputRow - 3)],
         covered);
     io.feedBytes([0x1b]);
     await _flush();

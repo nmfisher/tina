@@ -50,6 +50,7 @@ void main() {
   });
   final enter = ControlKey(ControlCode.enter);
   final escape = EscapeKey();
+  final clearFilter = EscapeKey(); // Local filter, before leaving the grid.
   final space = CharInput(' ');
   final reset = ControlKey(ControlCode.ctrlR);
   final down = ArrowKey(ArrowDirection.down);
@@ -124,7 +125,7 @@ void main() {
         scoped ? ArrowKey(ArrowDirection.left) : ArrowKey(ArrowDirection.right),
         space,
         if (!scoped) escape, // live viewer awaits the context plugin's restart
-        escape,
+        clearFilter, escape,
         escape, escape,
       ], resizeEachKey: false, scoped: scoped);
       expect(
@@ -137,7 +138,7 @@ void main() {
         scoped ? ArrowKey(ArrowDirection.left) : ArrowKey(ArrowDirection.right),
         space,
         if (!scoped) escape,
-        escape,
+        clearFilter, escape,
         escape, escape,
       ], resizeEachKey: false, scoped: scoped);
       for (final id in ['tina/dynamic-context', 'tina/dynamic-context-tui']) {
@@ -200,7 +201,7 @@ void main() {
         CharInput('tina/goals'),
         scoped ? ArrowKey(ArrowDirection.left) : ArrowKey(ArrowDirection.right),
         space,
-        escape,
+        clearFilter, escape,
         escape, escape,
       ], resizeEachKey: false, scoped: scoped);
       for (final scope in PluginScope.values) {
@@ -222,7 +223,7 @@ void main() {
         else
           ArrowKey(ArrowDirection.right),
         space,
-        escape,
+        clearFilter, escape,
         escape, escape,
       ], resizeEachKey: false, scoped: scoped, onReady: (screen, _) {
         screen.resize(ScreenLayout.fromSize(40, 8, split: false));
@@ -281,7 +282,7 @@ void main() {
           expect(File('${project.path}/.tina/config').readAsStringSync(),
               isNot(contains('enabled =')));
         },
-        escape,
+        clearFilter, escape,
         escape, escape,
       ], resizeEachKey: false, scoped: scoped);
       expect(output, matches(RegExp(r'Session\s+Workspace\s+Global\s+All')));
@@ -297,7 +298,7 @@ void main() {
           CharInput('Plugin scopes'),
           enter,
           CharInput('acme/notes'),
-          escape,
+          clearFilter, escape,
           escape, escape,
         ], resizeEachKey: narrow, scoped: scoped);
         expect(output, contains('Summarizes release notes'));
@@ -349,7 +350,7 @@ void main() {
           original = bounds.toString();
           creations = backend.surfaces.length;
         },
-        space, stable, escape, escape, escape,
+        space, stable, clearFilter, escape, escape, escape,
       ], resizeEachKey: false, scoped: scoped, onReady: (s, b) {
         screen = s;
         backend = b;
@@ -383,7 +384,7 @@ void main() {
       down, stable,
       () => screen.resize(ScreenLayout.fromSize(100, 24, split: false)),
       down, stable,
-      escape, stable, escape, stable, escape, stable, escape,
+      escape, stable, clearFilter, escape, stable, escape, stable, escape,
     ], resizeEachKey: false, onReady: (s, b) {
       screen = s;
       backend = b;
@@ -468,7 +469,7 @@ void main() {
       down,
       down,
       escape,
-      escape,
+      clearFilter, escape,
       escape, escape,
     ]);
     expect(output, contains('Summarizes release notes'));
@@ -491,7 +492,7 @@ void main() {
       CharInput('acme/notes'),
       CharInput('?'),
       escape,
-      escape,
+      clearFilter, escape,
       escape, escape,
     ], resizeEachKey: false);
     expect(output, contains('About acme/notes'));
@@ -522,7 +523,7 @@ void main() {
                 app.settings.catalog['tina/goals/enabled'], PluginScope.global),
             isNull);
       },
-      escape,
+      clearFilter, escape,
       escape, escape,
     ]);
     expect(output, matches(RegExp(r'tina/goals[^\n]*\[✓\]')));
@@ -544,7 +545,7 @@ void main() {
         expect(app.commands['goal'], isNull);
         expect(app.pluginSettings.state('tina/goals').source, 'workspace');
       },
-      escape, escape, escape,
+      clearFilter, escape, escape, escape,
     ]);
     final workspace = File('${project.path}/.tina/config');
     final persisted = workspace.readAsStringSync();
@@ -559,7 +560,7 @@ void main() {
       },
       reset,
       () => expect(app.commands['goal'], isNull),
-      escape, escape, escape,
+      clearFilter, escape, escape, escape,
     ]);
     expect(workspace.readAsStringSync(), persisted);
     expect(
@@ -583,12 +584,12 @@ void main() {
       enter,
       CharInput('tina/goals'),
       space,
-      escape, escape,
+      clearFilter, escape, escape,
       CharInput('Plugin scopes'),
       enter,
       CharInput('tina/tools'),
       space,
-      escape,
+      clearFilter, escape,
       escape, escape,
     ]);
     expect(loadTinaConfig(path: config.path).config.model, 'next-model');
@@ -609,7 +610,7 @@ void main() {
       enter,
       CharInput('tina/persistence'),
       space,
-      escape,
+      clearFilter, escape,
       escape, escape,
     ]);
     expect(app.host.plugins.any((p) => p.id == 'tina/persistence'), false);

@@ -2,6 +2,18 @@ import 'package:test/test.dart';
 import 'package:tina_console/tina_console.dart';
 
 void main() {
+  test('back stays visible and the current level survives narrow widths', () {
+    for (var width = 3; width <= 90; width++) {
+      final hints = navigationHints(width,
+          action: 'Enter open', extra: ['←→ category', 'Tab scope', '? help']);
+      expect(visibleWidth(hints), lessThanOrEqualTo(width));
+      expect(hints, endsWith(width < 8 ? 'Esc' : 'Esc back'));
+      final trail = navigationTrail(['Settings', 'Plugins', '日本語'], width);
+      expect(visibleWidth(trail), lessThanOrEqualTo(width));
+      if (width >= 6) expect(trail, endsWith('日本語'));
+    }
+  });
+
   test(
       'preferred dialog dimensions are centered and constrained by the viewport',
       () {

@@ -33,8 +33,10 @@ void main() {
     await Future<void>.delayed(Duration.zero);
   }
 
-  String revPrompt(String q) => '(reverse-i-search)\\`$q\': ';
-  String failedPrompt(String q) => '(failed reverse-i-search)\\`$q\': ';
+  String revPrompt(String q) =>
+      'History [Enter use · Ctrl+R older · Esc back] $q: ';
+  String failedPrompt(String q) =>
+      'No match [Enter use · Ctrl+R older · Esc back] $q: ';
 
   test('ctrl+r opens the search prompt over an empty draft', () async {
     withHistory(['ls -la', 'git status', 'dart test']);
