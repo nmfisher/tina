@@ -337,7 +337,10 @@ final class CompactionPlugin extends AgentPlugin {
   @override
   Future<void> beforeModelCall(TurnContext c) async {
     final loop = _loop;
-    if (loop == null) return;
+    // An earlier hook can enqueue a steer without cancelling the turn.
+    // The loop drains that queue only after all boundary hooks return.
+    if (loop == null || c.cancelled || c.stopRequest != null ||
+        loop.pendingInputCount != 0) return;
     if (!(readOverflowEnabled?.call() ?? true)) return;
     if (_baseThreshold() <= 0) return;
     if (!(canCompact?.call() ?? true)) return;
@@ -718,7 +721,11 @@ final class CompactionPlugin extends AgentPlugin {
   Future<String?> _readSummary(
       Stream<StreamEvent>? Function() send, CancelToken cancel,
       {void Function()? onInvalidMarkup}) async {
-    if (cancel.cancelled) return null;
+    // Recheck before every send, including a prefix fallback or a retry
+    // after an invalid handoff. Cancellation callbacks run asynchronously.
+    final loop = _loop;
+    if (cancel.cancelled || loop == null || loop.pendingInputCount != 0 ||
+        (loop.inTurn && !loop.acceptsInput)) return null;
     final buf = StringBuffer();
     var completed = false;
     StreamIterator<StreamEvent>? iterator;

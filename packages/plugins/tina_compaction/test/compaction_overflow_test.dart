@@ -91,7 +91,54 @@ final class _Projection extends AgentPlugin implements MessageProjection {
   }
 }
 
+final class _Interrupt extends AgentPlugin {
+  _Interrupt(this.stop);
+  final bool stop;
+  late AgentLoop loop;
+  var boundaries = 0;
+
+  @override
+  String get id => 'test/interrupt';
+  @override
+  int get order => -500;
+  @override
+  void mountOn(AgentLoop value) => loop = value;
+  @override
+  void beforeModelCall(TurnContext c) {
+    if (++boundaries != 1) return;
+    if (stop) {
+      c.requestStop('test-stop');
+    } else {
+      loop.offerInput(const Input('steered', id: 'next'));
+    }
+  }
+}
+
 void main() {
+  for (final stop in [false, true]) {
+    test('a boundary interrupt preempts the summary send (stop=$stop)', () async {
+      final interrupt = _Interrupt(stop);
+      final provider = ScriptedProvider([scriptedReply('done')]);
+      final plugin = CompactionPlugin(
+          readContextWindow: () => window,
+          // Isolate the first boundary. The steered turn needs no summary.
+          canCompact: () => interrupt.boundaries == 1);
+      final loop = AgentLoop(provider: provider, plugins: [interrupt, plugin],
+          seedLog: await fatHistory());
+      loop.mountPlugin(interrupt);
+      loop.mountPlugin(plugin);
+      await loop.runTurn(const Input('original', id: 'now'));
+      expect(interrupt.boundaries, stop ? 1 : 2);
+      expect(provider.callCount, stop ? 0 : 1);
+      if (!stop) {
+        expect((provider.requests.single.messages.last.content.single as TextBlock).text,
+            'steered');
+      }
+      expect(loop.log.whereType<CompactedEntry>(), isEmpty);
+      expect(loop.hookFailures, isEmpty);
+    });
+  }
+
   test('uncached measured usage compacts early and keeps a closed recent batch',
       () async {
     final provider = ScriptedProvider([
