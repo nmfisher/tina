@@ -154,6 +154,11 @@ final class GeminiBuilder with WireBuilderState {
   /// Apply one SSE envelope. Returns true when it carried a stop reason
   /// (the wire's end marker). Unknown shapes are ignored, never fatal.
   bool applyFrame(Map<String, dynamic> evt, List<StreamEvent> out) {
+    if (evt['error'] != null) {
+      errored = true;
+      out.add(frameError(evt));
+      return true;
+    }
     final usage = evt['usageMetadata'];
     if (usage is Map<String, dynamic>) {
       inputTokens = (usage['promptTokenCount'] as num?)?.toInt() ?? inputTokens;

@@ -76,6 +76,7 @@ Stream<StreamEvent> pumpSse(
   final flag = PumpFlag();
   final parser = SseParser(
     onFrame: (frame) {
+      if ((builder as WireBuilderState).errored) return;
       if (protocol.apply(builder, frame, mapped)) {
         flag.value = true;
         flag.sawStop = true;
@@ -147,6 +148,7 @@ Stream<StreamEvent> pumpSse(
         return;
       }
       final b = builder as WireBuilderState;
+      if (b.errored) return;
       if (b.badFrame != null) {
         // A bad frame surfaces no matter how the body ended — a clean
         // end followed by junk still gets reported.
@@ -166,11 +168,6 @@ Stream<StreamEvent> pumpSse(
         if (completion != null && !completions.isClosed) {
           completions.add(completion);
         }
-        return;
-      }
-      if (b.errored) {
-        // The provider ended the response with an error frame; it was
-        // already yielded. No completion is fabricated after it.
         return;
       }
       // The transport closed without an end: not a completion.

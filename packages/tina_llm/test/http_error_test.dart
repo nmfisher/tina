@@ -12,6 +12,29 @@ import 'package:tina_llm/tina_llm.dart';
 import 'helpers.dart';
 
 void main() {
+  for (final wire in ['anthropic', 'openai', 'gemini']) {
+    for (final suffix in ['', '\n\n', '\n\ndata: [DONE]\n\n']) {
+      test('$wire HTTP 200 overflow is terminal with suffix length ${suffix.length}', () async {
+        const raw = 'prompt is too long: 10001 tokens > 10000 maximum';
+        final data = jsonEncode({'type':'error', 'error':{'message':raw}});
+        final ep = ReplayEndpoint(HttpResponse(statusCode: 200,
+            body: Stream.value(utf8.encode('data: $data$suffix'))));
+        final LlmProvider provider = switch (wire) {
+          'anthropic' => AnthropicProvider(model: 'm', tokenFrom: () => 'k', endpoint: ep),
+          'gemini' => GeminiProvider(model: 'm', tokenFrom: () => 'k', endpoint: ep),
+          _ => OpenAiCompatibleProvider(model: 'm', baseUrl: 'http://local/v1',
+              tokenFrom: () => 'k', endpoint: ep)
+        };
+        final events = await provider.send(system: '', messages: [], tools: []).toList();
+        final error = events.single as StreamError;
+        expect(error.requiresUserAction, isTrue);
+        expect(error.providerCode, contextOverflowCode);
+        expect(error.transient, isFalse);
+        expect(error.error, contains(raw));
+      });
+    }
+  }
+
   StreamError errorFor(int status, Object? body, {Map<String, String> headers = const {}}) =>
       httpStreamError(
           statusCode: status,
