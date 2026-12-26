@@ -118,7 +118,9 @@ void main() {
     await loop.runTurn(const Input('read two files', id: 't1'));
     expect(provider.requests, hasLength(4));
     final finalRequest = provider.requests.last;
-    expect(finalRequest.messages.first.isSynthetic, isTrue);
+    expect((finalRequest.messages.first.content.single as TextBlock).text,
+        'read two files');
+    expect(finalRequest.messages[1].isSynthetic, isTrue);
     final calls = finalRequest.messages
         .expand((m) => m.content)
         .whereType<ToolUseBlock>();
@@ -149,7 +151,9 @@ void main() {
       loop.mountPlugin(plugin);
       loop.registerExecutor('read', (_) async => ToolResult('x' * 9000));
       await loop.runTurn(const Input('read a file', id: 't1'));
-      expect(p.requests[3].messages.first.isSynthetic, isTrue);
+      expect((p.requests[3].messages.first.content.single as TextBlock).text,
+          'read a file');
+      expect(p.requests[3].messages[1].isSynthetic, isTrue);
     },
   );
   test('summary does not split tool pairs in completed turn', () async {
@@ -248,7 +252,7 @@ void main() {
       [const StreamError('summary transport failed', transient: true)],
       scriptedReply('done'),
     ]);
-    final plugin = CompactionPlugin(readContextWindow: () => 1000);
+    final plugin = CompactionPlugin(readContextWindow: () => 15000);
     final loop =
         AgentLoop(provider: provider, plugins: [plugin], seedLog: await fatHistory());
     loop.mountPlugin(plugin);
@@ -350,7 +354,28 @@ void main() {
         contains('Summarize the conversation above'));
   });
 
-  test('the triggers count tool-call inputs the transcript gauge skips',
+  test('summary fits the serialized UTF-8 budget and preserves active input', () async {
+    final seed = AgentLoop(provider: ScriptedProvider([
+      for (var i = 0; i < 3; i++) scriptedReply('好' * 2000),
+    ]), plugins: const []);
+    for (var i = 0; i < 3; i++) {
+      await seed.runTurn(Input('問' * 2000, id: 'old-$i'));
+    }
+    final p = ScriptedProvider([scriptedReply('handoff'), scriptedReply('done')]);
+    final plugin = CompactionPlugin(readContextWindow: () => 6000);
+    final loop = AgentLoop(provider: p, plugins: [plugin], seedLog: seed.log);
+    loop.mountPlugin(plugin);
+    final input = 'active' * 2000;
+    await loop.runTurn(Input(input, id: 'now'));
+    final request = p.requests.first;
+    expect(request.systemPrompt, contains('summarizing'));
+    expect(estimateInputTokens(system: request.systemPrompt,
+        messages: request.messages, tools: request.tools), lessThanOrEqualTo(6000));
+    expect(request.messages, hasLength(3));
+    expect((p.requests[1].messages.last.content.single as TextBlock).text, input);
+  });
+
+  test('an oversized tool input cannot be sent for summary',
       () async {
     // A turn whose request bulk is a file-writing tool call: its input is
     // 40000 characters, none of them transcript text.
@@ -371,11 +396,9 @@ void main() {
     loop.mountPlugin(plugin);
     loop.registerExecutor('write', (_) async => const ToolResult('ok'));
     await loop.runTurn(const Input('write it', id: 't1'));
-    // The turn's own second request carried the tool-call input and
-    // crossed the boundary, so the summary request went out first.
     expect(
         provider.requests.any((r) => r.systemPrompt.contains('summarizing')),
-        isTrue);
+        isFalse);
     expect(estimateTranscriptTokensChars(
             '', loop.derive().messages),
         lessThan(1000),

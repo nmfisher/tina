@@ -17,6 +17,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'package:tina_engine_2/tina_engine_2.dart';
 
 import 'compaction_window.dart';
@@ -223,6 +224,10 @@ final class CompactionPlugin extends AgentPlugin {
                   // request carrying the whole over-full history could
                   // never be served.
                   final fitted = _fitSummaryBudget(view.messages, split);
+                  if (fitted == null) {
+                    terminal?.writeln('No new history fits the summary request.');
+                    return;
+                  }
                   if (fitted.to < split.to) {
                     terminal?.writeln(
                         'Compacting the oldest ${fitted.to - fitted.from + 1} '
@@ -366,8 +371,18 @@ final class CompactionPlugin extends AgentPlugin {
     final keep = efficiency && _keepTokens() > uncachedLimit ~/ 4
         ? uncachedLimit ~/ 4
         : _keepTokens();
-    final split =
+    final candidate =
         _splitAtTokenBoundary(view.messages, keep, allowInsideTurn: efficiency);
+    if (candidate == null) return;
+    // The loop appends the original input first, even on a tool-heavy
+    // turn. Preserve that exact message across every boundary splice.
+    final input = loop.log.whereType<MessageAppendedEntry>()
+        .where((e) => e.turnId == view.pendingTurnId).firstOrNull?.message;
+    final index = view.messages.indexWhere((m) => identical(m, input));
+    if (index < 0) return;
+    final split = _fitSummaryBudget(view.messages,
+            _Split(0, candidate.to < index ? candidate.to : index - 1)) ??
+        _fitSummaryBudget(view.messages, _Split(index + 1, candidate.to));
     if (split == null) return; // nothing to summarize: the policy refuses
     final cancel = _summaryCancel = CancelToken();
     unawaited(c.whenCancelled.then((_) => cancel.cancel('turn cancelled')));
@@ -452,8 +467,13 @@ final class CompactionPlugin extends AgentPlugin {
     if (estimate < _nextTrigger) return;
     if (view.messages.length < config.minMessagesToCompact) return;
 
-    final split = _splitAtTokenBoundary(view.messages, _keepTokens());
+    final candidate = _splitAtTokenBoundary(view.messages, _keepTokens());
+    if (candidate == null) return;
+    final split = _fitSummaryBudget(view.messages, candidate);
     if (split == null) return;
+    // A failed turn may still need the original question on retry.
+    if (outcome?.stopReason == StopReason.error &&
+        split.to >= (_turnStarts(view.messages).lastOrNull ?? 0)) return;
 
     final cancel = _summaryCancel = CancelToken();
     unawaited(c.whenCancelled.then((_) => cancel.cancel('turn cancelled')));
@@ -545,49 +565,53 @@ final class CompactionPlugin extends AgentPlugin {
     return _Split(0, messages.length - 1);
   }
 
-  /// Narrows [split] to the oldest portion whose estimated size fits
-  /// the summary request's budget ([summaryHistoryBudget]): the request
-  /// summarizes the history it sends, so it must itself fit the window.
-  /// At least one message is always attempted — a single message over
-  /// the budget is sent anyway and the provider's answer decides (the
-  /// policy refuses it before any round-trip when it cannot fit, and
-  /// the compaction is a silent skip, as any failed summary is).
-  _Split _fitSummaryBudget(List<Message> messages, _Split split) {
-    final budget = summaryHistoryBudget(readContextWindow?.call());
-    if (budget == null) return split;
-    var used = 0;
-    var to = split.from;
-    for (var i = split.from; i <= split.to; i++) {
-      final size = estimateTranscriptMessageChars(messages[i]) ~/ 4;
-      if (i > split.from && used + size > budget) break;
-      used += size;
-      to = i;
+  static const _closing = Message(role: Role.user, content: [
+    TextBlock('Summarize the conversation above following the system instructions.'),
+  ]);
+
+  // Count the JSON bytes once per message, including the separator before
+  // the closing prompt. Reserve the rounded-up fixed request overhead.
+  _Split? _fitSummaryBudget(List<Message> messages, _Split split) {
+    if (split.to < split.from) return null;
+    final window = readContextWindow?.call();
+    final budget = summaryHistoryBudget(window);
+    var remaining = budget == null ? null : budget * 4;
+    if (remaining != null && window != null) {
+      final overhead = estimateInputTokens(system: compactionSummarySystemPrompt(),
+          messages: const [_closing], tools: const []);
+      final space = (window - overhead) * 4;
+      if (space < remaining) remaining = space;
     }
-    if (to == split.to) return split;
-    // Snap back to the LAST exchange boundary inside the budget, so the
-    // summary never ends on a question whose answer stays verbatim.
-    final starts = _turnStarts(messages);
-    int? snapped;
-    for (final start in starts) {
-      if (start > split.from && start <= to + 1) snapped = start;
-    }
-    if (snapped != null) return _Split(split.from, snapped - 1);
-    // A single exchange can exceed the summary budget. Keep every tool
-    // batch intact, including parallel calls with separate result messages.
     final pending = <String>{};
+    final starts = _turnStarts(messages);
     int? safe;
+    int? exchange;
+    var progress = false;
     for (var i = split.from; i <= split.to; i++) {
-      for (final block in messages[i].content) {
+      final m = messages[i];
+      if (remaining != null) {
+        remaining -= utf8.encode(jsonEncode(m.toJson())).length + 1;
+        if (remaining < 0) break;
+      }
+      if (!m.isSynthetic || !m.content.whereType<TextBlock>()
+          .any((b) => b.text.startsWith(compactionSummaryMarker))) {
+        progress = true;
+      }
+      for (final block in m.content) {
         if (block is ToolUseBlock) pending.add(block.id);
         if (block is ToolResultBlock) pending.remove(block.toolUseId);
       }
-      if (pending.isEmpty) {
-        if (i > to && safe != null) break;
+      if (pending.isEmpty && progress) {
         safe = i;
-        if (i >= to) break;
+        if (starts.contains(i + 1)) exchange = i;
       }
     }
-    return _Split(split.from, safe ?? split.to);
+    if (safe == null) return null;
+    // A lone question preceding an oversized batch in the only turn
+    // cannot make room for that batch. Keep its instructions intact.
+    if (safe == split.from && safe < split.to &&
+        starts.length == 1 && starts.contains(safe)) return null;
+    return _Split(split.from, safe == split.to ? safe : exchange ?? safe);
   }
 
   /// One compaction: the summary request for the (budget-fitted) range,
@@ -599,7 +623,6 @@ final class CompactionPlugin extends AgentPlugin {
   /// [_projectionServed]).
   Future<bool> _compact(AgentLoop loop, List<Message> messages, _Split split,
       CancelToken cancel) async {
-    split = _fitSummaryBudget(messages, split);
     final history = messages.sublist(split.from, split.to + 1);
     final summary = await _summarize(loop, history, cancel, closeWithPrompt: true);
     if (_loop != loop || cancel.cancelled || summary == null) return false;
@@ -629,46 +652,43 @@ final class CompactionPlugin extends AgentPlugin {
       AgentLoop loop, List<Message> messages, CancelToken cancel,
       {bool closeWithPrompt = false}) async {
     final active = loop.provider;
+    Future<String?> send(String system, List<Message> history,
+        List<ToolSchema> tools, {bool prefix = false,
+        void Function()? onInvalidMarkup}) async {
+      final window = readContextWindow?.call();
+      if (window != null && window > 0 &&
+          estimateInputTokens(system: system, messages: history, tools: tools) > window) {
+        return null;
+      }
+      return _readSummary(
+          () => prefix
+              ? (active as PrefixCompactionProvider).sendCompactionWithPrefix(
+                  system: system, messages: history, tools: tools)
+              : active.send(system: system, messages: history, tools: tools),
+          cancel, onInvalidMarkup: onInvalidMarkup);
+    }
+
     final last = _lastRequest;
     if (active is PrefixCompactionProvider &&
         last != null &&
         identical(last.$1, active) &&
         _matchesHistoryPrefix(last.$2, messages)) {
-      final reusable = await _readSummary(
-          () => (active as PrefixCompactionProvider).sendCompactionWithPrefix(
-              system: last.$2.systemPrompt,
-              messages: [
-                ...messages,
-                Message(role: Role.user, content: [
-                  TextBlock(
-                    'Summarize the preceding conversation as a handoff for a later '
-                    'turn. Do not call tools.\n\n${compactionSummarySystemPrompt()}',
-                  )
-                ]),
-              ],
-              tools: last.$2.tools),
-          cancel);
+      final reusable = await send(last.$2.systemPrompt, [
+        ...messages,
+        Message(role: Role.user, content: [
+          TextBlock('Summarize the preceding conversation as a handoff for a later '
+              'turn. Do not call tools.\n\n${compactionSummarySystemPrompt()}'),
+        ]),
+      ], last.$2.tools, prefix: true);
       if (reusable != null || cancel.cancelled) return reusable;
     }
     var invalidMarkup = false;
-    Future<String?> summarize({required bool retry}) => _readSummary(
-        () => active.send(
-                system: compactionSummarySystemPrompt() +
-                    (retry
-                        ? '\nReturn a handoff in plain Markdown bullets. Do not emit any tool syntax.'
-                        : ''),
-                messages: [
-                  ...messages,
-                  if (closeWithPrompt || retry)
-                    const Message(role: Role.user, content: [
-                      TextBlock(
-                        'Summarize the conversation above following the system instructions.',
-                      )
-                    ]),
-                ],
-                tools: const []),
-        cancel,
-        onInvalidMarkup: () => invalidMarkup = true);
+    Future<String?> summarize({required bool retry}) => send(
+        compactionSummarySystemPrompt() + (retry
+            ? '\nReturn a handoff in plain Markdown bullets. Do not emit any tool syntax.'
+            : ''),
+        [...messages, if (closeWithPrompt || retry) _closing],
+        const [], onInvalidMarkup: () => invalidMarkup = true);
     final summary = await summarize(retry: false);
     if (summary != null || !invalidMarkup || cancel.cancelled) return summary;
     return summarize(retry: true);
