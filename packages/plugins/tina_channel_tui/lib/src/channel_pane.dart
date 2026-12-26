@@ -7,6 +7,7 @@ library;
 import 'package:tina_channel/tina_channel.dart';
 import 'package:tina_console/tina_console.dart'
     show
+        navigationHints,
         CharInput,
         ControlCode,
         ControlKey,
@@ -231,11 +232,16 @@ List<String> renderChannelPane({
         : clip(_inputRow(input.draft, width)));
   }
 
-  final header = input == null
-      ? 'Channels · ↑↓ select · type to chat · Esc close'
-      : input.disabledHint != null
-          ? 'Channels · ↑↓ select · PgUp/PgDn scroll · Esc close'
-          : 'Channels · ↑↓ channel · Enter post · Esc back';
+  final writing = input != null && input.disabledHint == null;
+  final keys = navigationHints(width - 11,
+      action: writing
+          ? 'Enter post'
+          : input == null
+              ? 'Type to chat'
+              : '↑↓ select',
+      back: writing ? 'back' : 'close',
+      extra: [if (input?.disabledHint == null) '↑↓ channel', 'PgUp/PgDn']);
+  final header = 'Channels · $keys';
   return [
     clip(header),
     ...body,

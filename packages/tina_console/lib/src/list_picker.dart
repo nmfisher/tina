@@ -13,7 +13,7 @@ final class ListPickerItem {
 }
 
 /// A minimal modal list picker: title, focus-marked rows, Enter selects,
-/// Escape cancels. No filtering, no grouping — the caller owns ordering
+/// Escape clears the filter, then cancels. The caller owns ordering
 /// and numbering. Driven by an injectable [readEvent] like the other
 /// overlays, so tests can drive it headlessly.
 Future<int?> runListPickerOverlay({
@@ -64,7 +64,10 @@ class _ListPicker {
   late OverlayRegion _overlay;
   late Rect _rect;
   int _focus = 0;
-  int _scroll = 0;
+  final _list = DialogList();
+  String _query = '';
+  late List<int> _matches = List.generate(_items.length, (i) => i);
+  int _beforeSearch = 0;
   bool _open = false;
   int? _selected;
 
@@ -80,6 +83,11 @@ class _ListPicker {
       _render();
       while (true) {
         final ev = await _readEvent();
+        if (ev is EscapeKey && _query.isNotEmpty) {
+          _filter('');
+          _render();
+          continue;
+        }
         if (ev is EscapeKey ||
             (ev is ControlKey && ev.code == ControlCode.ctrlC)) return null;
         if (_dispatch(ev)) return _selected;
@@ -93,33 +101,41 @@ class _ListPicker {
     }
   }
 
+  void _filter(String query) {
+    if (_query.isEmpty) _beforeSearch = _focus;
+    _query = query;
+    final words = query.trim().toLowerCase().split(RegExp(r'\s+'));
+    _matches = [
+      for (var i = 0; i < _items.length; i++)
+        if (words.every('${_items[i].label} ${_items[i].detail ?? ''}'
+            .toLowerCase()
+            .contains))
+          i
+    ];
+    _focus = query.isEmpty ? _beforeSearch : 0;
+    _list.reset();
+  }
+
   bool _dispatch(InputEvent ev) {
     if (ev is ControlKey && ev.code == ControlCode.enter) {
-      _selected = _focus;
+      if (_matches.isEmpty) return false;
+      _selected = _matches[_focus];
       return true;
     }
-    if (ev is! ArrowKey) return false;
-    final page = _visibleRows;
-    switch (ev.direction) {
-      case ArrowDirection.up:
-        _focus = (_focus - 1).clamp(0, _items.length - 1);
-      case ArrowDirection.down:
-        _focus = (_focus + 1).clamp(0, _items.length - 1);
-      case ArrowDirection.pageUp:
-        _focus = (_focus - page).clamp(0, _items.length - 1);
-      case ArrowDirection.pageDown:
-        _focus = (_focus + page).clamp(0, _items.length - 1);
-      case ArrowDirection.left:
-      case ArrowDirection.right:
-        break;
+    if (ev is MouseEvent) {
+      final hit = _list.hit(ev);
+      if (hit == _focus) {
+        _selected = _matches[_focus];
+        return true;
+      }
+      if (hit != null) _focus = hit;
+    } else if (DialogList.filter(ev, _query) case final text?) {
+      _filter(text);
+    } else {
+      _focus = _list.move(ev, _focus, _matches.length) ?? _focus;
     }
     return false;
   }
-
-  /// Item rows that fit: the box's body holds `height - 4` lines and the
-  /// context line, when present, spends one of them.
-  int get _visibleRows =>
-      (_rect.height - 4 - (contextLine == null ? 0 : 1)).clamp(1, 1 << 30);
 
   void _render() {
     final area = dialogArea(_screen.layout);
@@ -132,40 +148,45 @@ class _ListPicker {
       width: width,
       height: height,
     );
-    if (_focus < _scroll) _scroll = _focus;
-    if (_focus >= _scroll + _visibleRows) _scroll = _focus - _visibleRows + 1;
-    _overlay.update(
-      bounds: _rect,
-      lines: dialogBoxLines(
-        width: _rect.width,
-        height: _rect.height,
-        title: _title,
-        body: _body(_rect.width - 4),
-        footer: footer,
-        paint: _paint,
-      ),
-    );
-  }
-
-  String _paint(String s) {
-    final tint = accent; // local copy so the null check promotes
-    return tint == null ? s : _screen.colorize(tint, s);
-  }
-
-  List<String> _body(int innerW) {
-    final out = <String>[
-      if (contextLine != null) clipToVisibleColumns(contextLine!, innerW),
+    final inner = (width - 4).clamp(0, width);
+    final context = contextLine != null && height >= 6;
+    final search = height >= (context ? 7 : 6);
+    final page = (height - 4 - (context ? 1 : 0) - (search ? 1 : 0))
+        .clamp(1, _items.length);
+    _list.begin(_rect, page);
+    final first = _list.first(_focus, _matches.length);
+    final body = [
+      if (context) clipToVisibleColumns(contextLine!, inner),
+      if (search) _query.isEmpty ? _dim('Type to filter') : 'Find: $_query',
+      if (_matches.isEmpty) 'No matches',
     ];
-    for (var i = _scroll;
-        i < _items.length && out.length < _visibleRows + 1;
-        i++) {
-      final item = _items[i];
+    for (var i = first; i < first + page && i < _matches.length; i++) {
+      _list.mark(body.length + 1, i);
+      final item = _items[_matches[i]];
       final detail = item.detail == null ? '' : '${_dim(item.detail!)}  ';
-      final text = clipToVisibleColumns('$detail${item.label}', innerW - 4);
-      out.add(i == _focus ? '  $_focusMark ${_accentText(text)}' : '    $text');
+      final text = clipToVisibleColumns(
+          '$detail${item.label}', (inner - 4).clamp(0, inner));
+      body.add(
+          i == _focus ? '  $_focusMark ${_accentText(text)}' : '    $text');
     }
-    return out;
+    final keys = _query.isEmpty && visibleWidth(footer) <= inner
+        ? footer
+        : navigationHints(inner,
+            action: _matches.isEmpty ? '' : 'Enter select',
+            back: _query.isEmpty ? 'cancel' : 'clear',
+            extra: ['↑↓ move', 'PgUp/PgDn']);
+    _overlay.update(
+        bounds: _rect,
+        lines: dialogBoxLines(
+            width: width,
+            height: height,
+            title: '$_title · ${_list.position(_focus, _matches.length)}',
+            body: body,
+            footer: keys,
+            paint: _paint));
   }
+
+  String _paint(String s) => accent == null ? s : _screen.colorize(accent!, s);
 
   String _dim(String s) => _screen.colorize(_screen.theme.chat.dim, s);
   String _accentText(String s) => _screen.colorize(accent ?? 'cyan', s);

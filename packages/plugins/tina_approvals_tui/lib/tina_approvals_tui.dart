@@ -64,7 +64,9 @@ final class ApprovalView implements ConsoleContribution, ConsoleApprovalStatus {
       final cursor = context.screen.claimCursor();
       _cursor = cursor;
       try {
-        await asker.ask(ticket, keys: _ConsoleKeys(input));
+        await asker.ask(ticket,
+            keys: _ConsoleKeys(
+                input, () => asker.currentDialog?.hasParent ?? false));
       } finally {
         input.dispose();
         cursor.release();
@@ -321,18 +323,22 @@ final class _CancellableKeys implements KeySource {
 }
 
 final class _ConsoleKeys implements CommandPatternKeySource {
-  _ConsoleKeys(this.input);
+  _ConsoleKeys(this.input, this.hasParent);
+  final bool Function() hasParent;
   final InputSession input;
   @override
   Future<InputEvent?> nextEvent() => input.read();
   @override
-  void editingPattern(bool editing) =>
-      input.configure(acceptPaste: editing, releaseOnEscape: false);
+  void editingPattern(bool editing) => input.configure(
+      acceptPaste: editing, releaseOnEscape: false, localEscape: true);
   @override
   Future<ApprovalKey?> next() async {
-    input.configure(acceptPaste: false, releaseOnEscape: true);
+    final nested = hasParent();
+    input.configure(
+        acceptPaste: false, releaseOnEscape: !nested, localEscape: nested);
     while (true) {
       final event = await input.read();
+      if (event is ControlKey && event.code == ControlCode.ctrlC) return null;
       final key = switch (event) {
         CharInput(text: 'y') => ApprovalKey.allow,
         CharInput(text: 'n') => ApprovalKey.deny,
@@ -355,7 +361,6 @@ final class _ConsoleKeys implements CommandPatternKeySource {
         ArrowKey(direction: ArrowDirection.right) => ApprovalKey.down,
         ControlKey(code: ControlCode.enter) => ApprovalKey.confirm,
         ControlKey(code: ControlCode.tab) => ApprovalKey.details,
-        ControlKey(code: ControlCode.ctrlC) => ApprovalKey.cancel,
         EscapeKey() => ApprovalKey.cancel,
         _ => null,
       };

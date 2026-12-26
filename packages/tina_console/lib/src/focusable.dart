@@ -43,3 +43,6 @@ abstract class Focusable {
   /// handler (typically the line editor).
   bool handleEvent(InputEvent event);
 }
+
+/// Panels with a detail view may consume Back before focus returns home.
+abstract interface class NestedPanel implements Focusable {}

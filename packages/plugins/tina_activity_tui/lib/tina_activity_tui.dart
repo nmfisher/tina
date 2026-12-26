@@ -31,6 +31,7 @@ final class ActivityView implements ConsoleContribution, ConsoleCommandHandler {
   bool _liveLine = false;
   int _selected = 0;
   int _scroll = 0;
+  int _page = 1;
   bool _technical = false;
   bool get isOpen => _open;
   List<String> visibleLines = const [];
@@ -281,7 +282,7 @@ final class ActivityView implements ConsoleContribution, ConsoleCommandHandler {
         body.add('    ${row.progress}');
       }
     }
-    final room = (area.height - 2).clamp(1, 10000);
+    final room = _page = (area.height - 2).clamp(1, 10000);
     if (body.isEmpty) body.add('No tool calls yet.');
     if (followSelection) {
       if (model.records.isNotEmpty && model.records[_selected].expanded) {
@@ -295,7 +296,14 @@ final class ActivityView implements ConsoleContribution, ConsoleCommandHandler {
     visibleLines = [
       'Activity · ${model.records.length} recent calls · $running running',
       ...body.skip(_scroll).take(room),
-      '↑↓ select · Enter expand · T details · PgUp/PgDn · Esc close',
+      navigationHints(area.width,
+          action: model.records.isEmpty
+              ? ''
+              : model.records[_selected].expanded
+                  ? 'Enter collapse'
+                  : 'Enter expand',
+          back: 'close',
+          extra: ['↑↓ move', if (body.length > room) 'PgUp/PgDn', 'T details']),
     ].take(area.height).map((s) => clipDialogText(s, area.width)).toList();
     final painted = visibleLines.map((line) {
       final clean = line.trimLeft();
@@ -325,10 +333,10 @@ final class ActivityView implements ConsoleContribution, ConsoleCommandHandler {
         _selected++;
         repaintConsole(followSelection: true);
       case ArrowKey(direction: ArrowDirection.pageUp):
-        _scroll -= 5;
+        _scroll -= _page;
         repaintConsole();
       case ArrowKey(direction: ArrowDirection.pageDown):
-        _scroll += 5;
+        _scroll += _page;
         repaintConsole();
       case ScrollEvent(:final up):
         _scroll += up ? -3 : 3;

@@ -96,6 +96,23 @@ void main() {
 
     // -- F10 activation via bytes -------------------------------------------
 
+    test('Enter opens, Page Down skips separators, Escape backs up', () async {
+      final bar = MenuBar(screen, buildMenus());
+      editor.menuBar = bar;
+      editor.readLine('> ');
+      await _flush();
+      io.feedBytes('\x1b[21~\r'.codeUnits);
+      await _flush();
+      expect(bar.isOpen, isTrue);
+      io.feedBytes([0x1b]);
+      await _waitForAltTimer();
+      expect(bar.isOpen, isFalse);
+      expect(bar.isActive, isTrue);
+      io.feedBytes('\r\x1b[6~\r'.codeUnits);
+      await _flush();
+      expect(activations, ['exit']);
+    });
+
     test('F10 activates bar with highlighted label', () async {
       final bar = MenuBar(screen, buildMenus());
       editor.menuBar = bar;

@@ -540,6 +540,14 @@ void main() {
       editor.inject(ArrowKey(ArrowDirection.down));
       expect(visible(), isNot(before));
       editor.inject(ArrowKey(ArrowDirection.left));
+      expect(view.panel!.details, false);
+      editor.inject(ControlKey(ControlCode.enter));
+      expect(view.panel!.details, true);
+      editor.inject(EscapeKey());
+      expect(view.panel!.details, false);
+      expect(focus.focused, same(view.panel));
+      expect(terminal().cursorVisible, false);
+      // Rapid Back presses must not clear the underlying draft.
       editor.inject(EscapeKey());
       expect(focus.focused, same(home));
       expect(terminal().cursorVisible, true);

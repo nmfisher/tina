@@ -51,6 +51,19 @@ void main() {
         readEvent: canned.readEvent,
       ).timeout(overlayTimeout);
 
+  test('Escape clears a model filter and returns to the previous model',
+      () async {
+    final (_, screen) = rig();
+    canned.events = [
+      ArrowKey(ArrowDirection.down),
+      CharInput('b1'),
+      EscapeKey(),
+      ControlKey(ControlCode.enter)
+    ];
+    expect(await run(screen), 'alpha/a2');
+    screen.dispose();
+  });
+
   test(
     'typing filters to the matching models; enter selects the first',
     () async {

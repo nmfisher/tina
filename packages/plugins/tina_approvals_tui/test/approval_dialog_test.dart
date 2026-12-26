@@ -415,6 +415,7 @@ void main() {
     dialog.handleKey(ApprovalKey.details);
     rows = dialog.rows(width: 120, height: 30).map(text).toList();
     expect(rows.join('\n'), contains('Why: $requestReason'));
+    expect(rows.join('\n'), contains('Auto approver denied this: $reason'));
     for (var height = 1; height <= 7; height++) {
       final compact =
           ApprovalDialog(null, ask: dialog.ask).rows(width: 30, height: height);

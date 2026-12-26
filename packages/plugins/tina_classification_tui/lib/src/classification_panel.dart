@@ -252,7 +252,7 @@ String _safe(String text) =>
 /// Inspection never owns a model turn. It participates in the normal focus
 /// ring and yields to dialogs. History belongs to the runtime observation;
 /// selection, expansion and scrolling belong to this panel.
-final class ClassificationPanel implements PanelInputTarget {
+final class ClassificationPanel implements PanelInputTarget, NestedPanel {
   ClassificationPanel({required this.classification, required this.context});
   final ClassificationObservation classification;
   final ConsoleContext context;
@@ -295,7 +295,10 @@ final class ClassificationPanel implements PanelInputTarget {
     // The side column (classifier, plans, channel — fixed order, right
     // of the conversation); falls back to the stacked sidebar geometry
     // on terminals too narrow for the split.
-    _slot = context.bindSideColumnPanel(refresh, rank: SideColumnRank.classifier);
+    _slot = context.bindSideColumnPanel(
+      refresh,
+      rank: SideColumnRank.classifier,
+    );
     focusManager?.register(this);
     refresh();
   }
@@ -739,8 +742,17 @@ final class ClassificationPanel implements PanelInputTarget {
         : 0;
     final footer = _focused
         ? (_details
-              ? '↑↓ scroll · ← back · r ${_raw ? 'readable' : 'raw JSON'}'
-              : '↑↓ select · Space checks · → details · h all')
+              ? navigationHints(
+                  width,
+                  action: '↑↓ scroll',
+                  extra: ['r ${_raw ? 'readable' : 'raw JSON'}', 'PgUp/PgDn'],
+                )
+              : navigationHints(
+                  width,
+                  action: 'Enter details',
+                  back: 'chat',
+                  extra: ['↑↓ move', 'Space checks', 'h all'],
+                ))
         : '/classification inspect · F6 hide';
     String paint(String text) => screen.colorize(
       _focused

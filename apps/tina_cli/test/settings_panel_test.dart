@@ -58,6 +58,8 @@ enabled = ["tina/chat-tui", "tina/session-controls"]
       String initialQuery = '',
       bool temporary = false,
       bool configure = false,
+      int width = 106,
+      int height = 28,
       void Function(int index, String frame)? inspect,
       List<ScopedSettingEditor>? editors,
       void Function(SessionAssembly assembly)? verify}) async {
@@ -80,9 +82,9 @@ enabled = ["tina/chat-tui", "tina/session-controls"]
       panel.repaint();
       if (inspect != null) {
         io.written.clear();
-        screen.resize(ScreenLayout.fromSize(106, 28, split: false));
+        screen.resize(ScreenLayout.fromSize(width, height, split: false));
         panel.repaint();
-        final vt = VirtualTerminal(width: 106, height: 28)
+        final vt = VirtualTerminal(width: width, height: height)
           ..feed(io.written.toString());
         inspect(index, List.generate(vt.height, vt.rowText).join('\n'));
       }
@@ -117,6 +119,43 @@ enabled = ["tina/chat-tui", "tina/session-controls"]
       io.closeInput();
     }
   }
+
+  test('plugin search and help return to the original result', () async {
+    final before = config.readAsStringSync();
+    final (saved, _) = await drive([
+      CharInput('tina/chat-tui'), enter, CharInput('zzz-no-match'),
+      escape, CharInput('?'), ArrowKey(ArrowDirection.pageDown), escape,
+      escape, escape, escape,
+    ], inspect: (i, frame) {
+      if (i == 1 || i == 8) {
+        expect(frame, contains('Find: tina/chat-tui'));
+        expect(frame, contains('› Chat interface'));
+      }
+      if (i == 2 || i == 4 || i == 7) {
+        expect(frame, contains('Settings › Plugins › Chat interface'));
+        expect(frame, contains('Esc back'));
+      }
+      if (i == 3) {
+        expect(frame, contains('No matches'));
+        expect(frame, contains('Esc clear'));
+      }
+      if (i == 5) {
+        expect(frame, contains('Navigation'));
+        expect(frame, isNot(contains('Type to filter')));
+      }
+    });
+    expect(saved, isFalse);
+    expect(config.readAsStringSync(), before);
+  });
+
+  test('compact navigation keeps the exit and cycles scopes both ways', () async {
+    await drive([CharInput('goals'), tab, ControlKey(ControlCode.backtab),
+      escape, escape], width: 40, height: 8, inspect: (i, frame) {
+      expect(frame, contains(i == 0 || i == 4 ? 'Esc close' : 'Esc clear'));
+      if (i == 1 || i == 3) expect(frame, contains('[session]'));
+      if (i == 2) expect(frame, contains('[workspace]'));
+    });
+  });
 
   test('modified settings show explicit overrides and reset just the selected scope', () async {
     final (saved, _) = await drive([
@@ -589,6 +628,7 @@ enabled = []
     final (saved, output) = await drive([
       CharInput('approver model'), enter,
       CharInput('hidden'), // the disabled model matches nothing
+      escape, // clear the picker filter
       escape, // cancel the picker
       escape, escape, // close settings
     ]);
@@ -713,6 +753,7 @@ enabled = []
       ArrowKey(ArrowDirection.right), // global column
       CharInput('tina/pl'),
       CharInput(' '), // enable tina/plans at global scope
+      escape, // clear the local plugin filter
       escape,
       escape, escape,
     ]);

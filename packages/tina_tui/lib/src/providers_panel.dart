@@ -176,14 +176,19 @@ final class _ProviderEditor {
           : text);
     }
     final back = query.isEmpty ? 'back' : 'clear';
-    final compactHint = items[focus].kind == _Kind.model
-        ? 'Enter edit/Space toggle'
-        : hint.split(' · ').first;
-    final actions = panel._contentWidth < 54
-        ? '${draft.hasChanges ? 'F2 save · ' : ''}$compactHint · Esc $back'
-        : '$hint · Ctrl-S/F2 save · Esc $back';
+    final bindings = hint.split(' · ');
+    final actions = navigationHints(panel._contentWidth,
+        action: bindings.first,
+        back: back,
+        extra: [
+          if (draft.hasChanges) 'F2 save',
+          ...bindings.skip(1),
+          if (items[focus].kind == _Kind.provider) 'Space toggle',
+          if (draft.hasChanges) 'Ctrl-S save',
+          if (items.length > room) 'PgUp/PgDn',
+        ]);
     lines.add(message ?? actions);
-    var contextLine = '${panel._scopeLine} · $search';
+    var contextLine = '$search · ${panel._scopeLine}';
     if (id != null && query.isEmpty) {
       final catalog = models(id);
       final off = disabled(id);
@@ -280,8 +285,7 @@ final class _ProviderEditor {
         } else {
           final windows = contextWindows(id);
           final automatic = formatInteger(automaticContextWindow(id, model));
-          final value = await panel._edit(
-              'Context window (blank = $automatic)',
+          final value = await panel._edit('Context window (blank = $automatic)',
               windows[model]?.toString() ?? '',
               numeric: true,
               validate: (text) => text.isEmpty || (int.tryParse(text) ?? 0) > 0

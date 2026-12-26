@@ -61,6 +61,26 @@ void main() {
     screen.dispose();
   });
 
+  test('filter returns the source index and Escape restores the old row',
+      () async {
+    final (io, screen) = rig();
+    canned.events = [
+      CharInput('10:02 compaction'),
+      ControlKey(ControlCode.enter)
+    ];
+    expect(await run(screen), 2);
+    canned.events = [
+      EditingKey(EditingAction.end),
+      CharInput('nothing here'),
+      ControlKey(ControlCode.enter),
+      EscapeKey(),
+      ControlKey(ControlCode.enter),
+    ];
+    expect(await run(screen), 2);
+    expect(io.written.toString(), contains('Esc clear'));
+    screen.dispose();
+  });
+
   test('escape cancels — nothing is selected', () async {
     final (io, screen) = rig();
     canned.events = [EscapeKey()];

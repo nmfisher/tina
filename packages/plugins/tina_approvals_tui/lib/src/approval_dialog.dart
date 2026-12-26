@@ -118,6 +118,7 @@ class ApprovalDialog {
   int _selected = 0;
   bool _rememberMenu = false;
   bool _details = false;
+  bool get hasParent => _details || _rememberMenu;
   int _detailOffset = 0;
   int _maxDetailOffset = 0;
   int _previewOffset = 0;
@@ -416,6 +417,8 @@ class ApprovalDialog {
     final hasDenialReason =
         denialReason is String && denialReason.trim().isNotEmpty;
     final details = <String>[
+      if (_details && hasDenialReason)
+        'Auto approver denied this: $denialReason',
       if (_hasPrefixes && _details) ...[
         'Command prefixes offered for remembering (every command and pipeline stage is checked):',
         for (final prefix in _commandPrefixes) '  $prefix …',
@@ -553,11 +556,15 @@ class ApprovalDialog {
       _maxDetailOffset = (lines.length - count).clamp(0, lines.length);
       _detailOffset = _detailOffset.clamp(0, _maxDetailOffset);
       return [
-        if (height > 1)
+        if (height > 2)
           row('Details ${_detailOffset + 1}/${lines.length}',
               theme.dialog.confirm),
         for (final line in lines.skip(_detailOffset).take(count)) line,
-        if (height > 2) row('↑↓ scroll · tab back · esc cancel', chat.dim),
+        if (height > 1)
+          row(
+              navigationHints(width,
+                  action: '↑↓ scroll', extra: ['PgUp/PgDn', 'Tab back']),
+              chat.dim),
       ].take(height).toList();
     }
     final exactCommand = unconfined
@@ -612,8 +619,17 @@ class ApprovalDialog {
     RenderLine choice(int i, {bool compact = false}) => row(
         '${i == _selected ? '❯' : ' '} ${choices[i]}${compact ? ' (${i + 1}/${choices.length})' : ''}',
         i == _selected ? theme.dialog.confirm : null);
+    final hints = navigationHints((width - 2).clamp(0, width),
+        action: 'Enter confirm',
+        back: _rememberMenu ? 'back' : 'cancel',
+        extra: ['Tab details', '↑↓ choose']);
     if (height <= 3) {
-      return [choice(_selected, compact: true)];
+      return [
+        if (height == 3)
+          row(hasDenialReason ? '⚠ $denialReason' : label, chat.yellow),
+        if (height >= 2) row(hints, chat.dim),
+        choice(_selected, compact: true)
+      ];
     }
     // Every answer gets its own row. Only very short terminals show the
     // selected answer alone, keeping one row for the request's context. A
@@ -621,14 +637,16 @@ class ApprovalDialog {
     // outranks the full answer list.
     final bannerLines = hasDenialReason && !_details
         ? (width < 48
-            // Narrow terminal: one clipped row beats a banner that eats the
-            // dialog; Tab still shows the full reason.
-            ? [
-                clipDialogText('Auto approver denied this: $denialReason',
-                    (width - 4).clamp(1, width))
-              ]
-            : wrapDialogText('Auto approver denied this: $denialReason',
-                (width - 2).clamp(1, width)))
+                // Narrow terminal: one clipped row beats a banner that eats the
+                // dialog; Tab still shows the full reason.
+                ? [
+                    clipDialogText('Auto approver denied this: $denialReason',
+                        (width - 4).clamp(1, width))
+                  ]
+                : wrapDialogText('Auto approver denied this: $denialReason',
+                    (width - 4).clamp(1, width)))
+            .take((height - 4).clamp(1, height))
+            .toList()
         : const <String>[];
     final roomForChoices = (height - bannerLines.length - 3).clamp(0, 1000);
     final choiceRows = roomForChoices >= choices.length
@@ -651,7 +669,11 @@ class ApprovalDialog {
     _maxPreviewOffset = (preview.length - budget).clamp(0, preview.length);
     _previewOffset = _previewOffset.clamp(0, _maxPreviewOffset);
     return [
-      row('┌ $label · awaiting approval', theme.dialog.confirm),
+      row(
+          _rememberMenu
+              ? '┌ Approval › Remember · $label'
+              : '┌ $label · awaiting approval',
+          theme.dialog.confirm),
       // The auto-approver's reason for refusing is the decision the user must
       // weigh in on: pin it under the header, unpaged, and style it as a
       // warning so it never hides among the preview rows or pages away.
@@ -660,11 +682,7 @@ class ApprovalDialog {
       if (paged)
         row('│ Preview ${_previewOffset + 1}–${_previewOffset + budget}/${preview.length} · PgUp/PgDn or wheel',
             chat.dim),
-      row(
-          width >= 56
-              ? '│ ↑↓ choose · Enter confirm · Tab details · Esc cancel'
-              : '│ ↑↓ · Enter · Tab details · Esc cancel',
-          chat.dim),
+      row('│ $hints', chat.dim),
       ...choiceRows,
     ].take(height).toList();
   }
@@ -879,6 +897,11 @@ class ApprovalDialog {
           handleKey(key!);
           onKey?.call();
         case ApprovalKey.cancel:
+          if (_details) {
+            _details = false;
+            onKey?.call();
+            continue;
+          }
           if (_rememberMenu) {
             _rememberMenu = false;
             _selected = 0;

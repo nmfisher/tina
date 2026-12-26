@@ -7,7 +7,9 @@ import 'backend/input_backend.dart';
 import 'package:fuzzy_ranker/fuzzy_ranker.dart';
 import 'completion_picker.dart';
 import 'bang_words.dart';
+import 'dialog_layout.dart';
 import 'focus_manager.dart';
+import 'focusable.dart' show NestedPanel;
 import 'input_event.dart';
 import 'input_session.dart';
 import 'input_latency.dart';
@@ -359,7 +361,8 @@ class LineEditor {
     if (_inputSession != null || _readKeyTurn != null) {
       throw StateError('another dialog owns the keyboard');
     }
-    final resumeMouse = mouse ? screen.bindMouseSelection() : screen.pauseMouseSelection();
+    final resumeMouse =
+        mouse ? screen.bindMouseSelection() : screen.pauseMouseSelection();
     _burstTimer?.cancel();
     _burstTimer = null;
     _pending.clear();
@@ -997,26 +1000,35 @@ class LineEditor {
     if (debugKeys) {
       _log.fine('[keys] event: $event');
     }
-    if (event is EscapeKey) {
-      // A screen-owning dialog (settings, pickers — a non-global input
-      // session or readKey) keeps its Escapes: they back its own menus out
-      // one level and close it at the top. Global prompts (approvals, gate
-      // questions) sit above the conversation, so only they keep the
-      // cancel-work-first and double-Esc force-cancel arms in front. The
-      // double window still tracks a dialog's Escapes: the dialog may
-      // release ownership between two quick presses (a readKey completing
-      // synchronously), and the second press must complete the gesture.
-      final dialogOwnsKeys = (_inputSession?.globalKeys == false) ||
-          (_keyCompleter != null && !_keyCompleterGlobal);
-      if (!dialogOwnsKeys) {
-        if (onCancelRequest?.call() == true) {
-          // A second press after cancellation must not erase the saved draft.
-          _lastGlobalEsc = null;
-          _lastEsc = null;
-          _forceCancelInput(preserveDraft: true, notifyCancellation: false);
-          return KeyHandledBy.appShortcut;
-        }
-      }
+    // Only a dialog that owns Escape can preempt cancellation. A completion
+    // popup belongs to the draft, which stays editable even during a turn.
+    final localBack = event is EscapeKey && _inputSession?.localEscape == true;
+    final dialogOwnsKeys = localBack ||
+        _inputSession?.globalKeys == false ||
+        (_keyCompleter != null && !_keyCompleterGlobal);
+    if (event is EscapeKey &&
+        !dialogOwnsKeys &&
+        onCancelRequest?.call() == true) {
+      // A second press after cancellation must not erase the saved draft.
+      _lastGlobalEsc = null;
+      _lastEsc = null;
+      _forceCancelInput(preserveDraft: true, notifyCancellation: false);
+      return KeyHandledBy.appShortcut;
+    }
+    // Idle navigation consumes one level without priming double-Escape.
+    final navigating = _inputSession == null &&
+        _keyCompleter == null &&
+        _cancelHandler == null &&
+        (_menuBar?.isActive == true ||
+            _activePicker != null ||
+            _searchActive ||
+            _focusManager?.focused is NestedPanel);
+    if (event is EscapeKey && (localBack || navigating)) {
+      _lastEsc = null;
+      _lastGlobalEsc = null;
+    } else if (event is EscapeKey) {
+      // A dialog may release ownership between two quick presses. Keep
+      // tracking Escape across ordinary readKey calls for force-cancel.
       final now = DateTime.now();
       final isDouble = _lastGlobalEsc != null &&
           now.difference(_lastGlobalEsc!) <= _activeDoubleEscWindow;
@@ -1072,7 +1084,7 @@ class LineEditor {
     // Ctrl+C itself stays clear/quit property (see above).
     if (_offerToModals(event)) return KeyHandledBy.modal;
     if (_inputSession case final session?) {
-      if (session.globalKeys && _handleFocusRingKeys(event)) {
+      if (session.globalKeys && !localBack && _handleFocusRingKeys(event)) {
         return KeyHandledBy.focusRing;
       }
       if (session.globalKeys &&
@@ -1211,7 +1223,9 @@ class LineEditor {
     }
     // Standalone ESC dismisses an open picker without firing escape logic.
     final openPicker = _activePicker;
-    if (openPicker != null && event is EscapeKey) {
+    if (openPicker != null &&
+        _menuBar?.isActive != true &&
+        event is EscapeKey) {
       openPicker.closeState();
       _redraw();
       return KeyHandledBy.modal;
@@ -1400,12 +1414,12 @@ class LineEditor {
   /// Render the reverse-search prompt: an indicator, the query, and the
   /// current match as the buffer.
   void _renderSearch() {
-    final prefix = _searchFailed
-        ? '(failed reverse-i-search)\\`'
-        : '(reverse-i-search)\\`';
+    final prefix = _searchFailed ? 'No match' : 'History';
+    final keys = navigationHints((screen.input.bounds.width - 25).clamp(8, 80),
+        action: 'Enter use', extra: ['Ctrl+R older']);
     final text = _searchMatch ?? '';
     screen.input.render(
-      prompt: '$prefix${_searchQuery}\': ',
+      prompt: '$prefix [$keys] $_searchQuery: ',
       buffer: text,
       cursor: text.length,
     );
@@ -1573,7 +1587,7 @@ class LineEditor {
     }
     // Shift+Tab rides at the same rank (the app cycles permission modes from
     // any focus).
-    if (_handleBackTab(event)) {
+    if (_focusManager?.isCycling != true && _handleBackTab(event)) {
       return KeyHandledBy.appShortcut;
     }
     // 3. Modal cycling: the focus manager owns all keys (arrows/Tab move the
@@ -1582,6 +1596,20 @@ class LineEditor {
       _focusManager!.handleEvent(event);
       _redraw();
       return KeyHandledBy.focusRing;
+    }
+    // The topmost surface owns Back and paging, even above a chat
+    // panel that also handles scrollback or a non-home focus target.
+    if (_menuBar?.isOpen == true && event is EscapeKey) {
+      _menuBar!.handleEvent(event);
+      return KeyHandledBy.menu;
+    }
+    if (_activePicker case final picker? when _menuBar?.isActive != true) {
+      if (event is ArrowKey &&
+          (event.direction == ArrowDirection.pageUp ||
+              event.direction == ArrowDirection.pageDown)) {
+        picker.page(down: event.direction == ArrowDirection.pageDown);
+        return KeyHandledBy.chatBox;
+      }
     }
     // 4. Esc / entry keys: engage cycling or return home. Returns false when
     //    already home, so the editor's double-Esc clear runs in the switch.
@@ -2115,9 +2143,12 @@ final class _EditorInputSession implements InputSession {
       required this.onDispose});
   final bool globalKeys, panelNavigation;
   bool acceptPaste, releaseOnEscape;
+  bool localEscape = false;
   @override
-  void configure({bool? acceptPaste, bool? releaseOnEscape}) {
+  void configure(
+      {bool? acceptPaste, bool? releaseOnEscape, bool? localEscape}) {
     if (acceptPaste != null) this.acceptPaste = acceptPaste;
+    if (localEscape != null) this.localEscape = localEscape;
     if (releaseOnEscape != null) this.releaseOnEscape = releaseOnEscape;
   }
 

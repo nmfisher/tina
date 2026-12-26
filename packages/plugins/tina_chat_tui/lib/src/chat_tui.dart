@@ -98,11 +98,30 @@ final class ChatView implements ConsoleContribution, ConsoleTranscript {
     _unbindMouseModal = context.addModal(selection);
     _unbindMouseShortcut = context.bindPointer(selection.handleEvent);
     _unbindMouseStatus = context.bindStatus(selection.status, priority: -20);
+    String navigation() {
+      final width = context.screen.layout.width;
+      if (context.statusSelection.active) {
+        return navigationHints(width, action: 'Enter open',
+            back: 'chat', extra: ['←→ status', 'Tab / Shift-Tab']);
+      }
+      if (_selected != null) {
+        return navigationHints(width, action: 'Enter fold',
+            back: 'chat', extra: ['↑↓ block', 'PgUp/PgDn page']);
+      }
+      if (context.input.focusManager?.isCycling == true) {
+        return navigationHints(width, action: 'Enter focus',
+            back: 'cancel', extra: ['Tab / Shift-Tab panel', 'Arrows move']);
+      }
+      return [
+        '/ commands', '/settings', 'Ctrl+G panels',
+        if (context.statusSelection.hasSegments) 'F5 status',
+        'Drag to copy', 'Alt/Option+↑↓ line', 'PgUp/PgDn page',
+      ].join(' · ');
+    }
     _unbindScrollHint = context.bindStatus(
         () => [
               RenderLine(runs: [
-                RenderRun('Drag to copy · Alt/Option+↑↓ line · PgUp/PgDn page',
-                    context.screen.theme.chat.dim)
+                RenderRun(navigation(), context.screen.theme.chat.dim)
               ])
             ],
         priority: 1000);
@@ -147,6 +166,7 @@ final class ChatView implements ConsoleContribution, ConsoleTranscript {
       if (indexes.isEmpty) return true;
       _selected = indexes.last;
       _paintSelection();
+      context.refreshStatus();
       return true;
     });
     _unbindModal = context.addModal(_TranscriptModal(this));
@@ -925,6 +945,7 @@ final class ChatView implements ConsoleContribution, ConsoleTranscript {
         event == ControlKey(ControlCode.ctrlC)) {
       _selected = null;
       _rebuild();
+      _console?.refreshStatus();
       return true;
     }
     final lineRows = _lineScrollRows(event);
@@ -940,8 +961,8 @@ final class ChatView implements ConsoleContribution, ConsoleTranscript {
       if (event.direction == ArrowDirection.down) at++;
       if (event.direction == ArrowDirection.pageUp ||
           event.direction == ArrowDirection.pageDown) {
-        _console!.chat
-            .scrollBy(event.direction == ArrowDirection.pageUp ? -5 : 5);
+        final chat = _console!.chat;
+        chat.scrollBy(event.direction == ArrowDirection.pageUp ? -chat.usableHeight : chat.usableHeight);
         return true;
       }
       if (indexes.isNotEmpty)

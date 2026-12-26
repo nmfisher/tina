@@ -138,8 +138,9 @@ List<String> renderPlanOverlayLines({
   final visible = body.skip(offset).take(ui.maxRows ?? body.length).toList();
   final hasMore = offset > 0 || offset + visible.length < body.length;
   final footer = ui.focused
-      ? '↑↓ select · ←→ fold · Esc chat'
-      : 'Ctrl+G, Tab, Enter focus · Ctrl+P hide';
+      ? navigationHints(inner,
+          action: 'Enter fold', back: 'chat', extra: ['↑↓ move', '←→ fold'])
+      : 'Ctrl+P hide · Ctrl+G, Tab, Enter focus';
   String box(String text, [String? kind]) {
     final shown = _fit(text, inner);
     return '${paint('│', border)} ${paint(shown, kind)}'
@@ -150,8 +151,11 @@ List<String> renderPlanOverlayLines({
     '${paint('┌', border)}$title${paint('─' * (width - 2 - visibleWidth(title)), border)}${paint('┐', border)}',
     for (final row in visible) box(row.$1, row.$2),
     box(
-      hasMore
-          ? '${offset + 1}–${offset + visible.length}/${body.length} · PgUp/PgDn scroll'
+      hasMore && ui.focused
+          ? navigationHints(inner, action: 'PgUp/PgDn', back: 'chat', extra: [
+              '${offset + 1}–${offset + visible.length}/${body.length}',
+              'Enter fold'
+            ])
           : footer,
       'dim',
     ),

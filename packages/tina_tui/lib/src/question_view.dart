@@ -75,12 +75,17 @@ final class QuestionView implements ConsoleContribution {
           top = top.clamp(0, (rows.length - page).clamp(0, rows.length));
           final prompt = rows.skip(top).take(page).toList();
           final field = textFieldView(edit, width: width);
-          final footer = 'Enter answer · Esc cancel · PgUp/PgDn scroll';
+          final footer = navigationHints(width,
+              action: 'Enter answer',
+              back: 'cancel',
+              extra: [if (rows.length > page) 'PgUp/PgDn scroll']);
           final lines = framed
               ? dialogBoxLines(
                   width: bounds.width,
                   height: bounds.height,
-                  title: 'Session question',
+                  title: rows.length > page
+                      ? 'Question · ${top + 1}–${top + prompt.length}/${rows.length}'
+                      : 'Session question',
                   body: [...prompt, field.text],
                   footer: footer,
                   paint: (text) =>
@@ -131,6 +136,12 @@ final class QuestionView implements ConsoleContribution {
                 ):
                 edit =
                     hasAlt || hasCtrl ? edit.moveWordRight() : edit.moveRight();
+              case ArrowKey(direction: ArrowDirection.up):
+                if (top > 0) top--;
+              case ArrowKey(direction: ArrowDirection.down):
+                top++;
+              case ScrollEvent(:final up):
+                top += up ? -3 : 3;
               case ArrowKey(direction: ArrowDirection.pageUp):
                 top = (top - page).clamp(0, top);
               case ArrowKey(direction: ArrowDirection.pageDown):
