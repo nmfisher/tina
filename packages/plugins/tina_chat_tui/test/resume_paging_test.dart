@@ -150,4 +150,119 @@ void main() {
           hasLength(1));
     });
   }
+
+  test('scrolling up pages all the way to the session start', () async {
+    const turns = 800;
+    final runtime = ChatPlugin(model: 'fixture', showSessionId: false);
+    final host = Host.resume(
+        HostConfig(
+            workingDirectory: '.',
+            plugins: [_History(history(turns)), runtime],
+            providerFactory: (_) =>
+                ScriptedProvider([scriptedReply('live reply')]),
+            snapshotFeatureFor: (plugin) => plugin is ChatPlugin
+                ? SnapshotFeature(
+                    () => {
+                          ...runtime.observation.events.snapshot,
+                          'session_tokens': 12345,
+                          'show_session_id': false,
+                        },
+                    listen: runtime.observation.events.listenChanges,
+                    historyMetadata: runtime.historyMetadata,
+                  )
+                : null),
+        'saved');
+    addTearDown(host.shutdown);
+    final connection = host.connect();
+    addTearDown(connection.close);
+    final io = _Io();
+    final screen =
+        Screen(io: io, layout: ScreenLayout.fromSize(80, 24, split: false));
+    final editor = LineEditor(screen: screen);
+    final context = ConsoleContext(screen: screen, editor: editor);
+    final view = ChatView(ConnectionChatObservation(connection));
+    addTearDown(() {
+      view.detachConsole();
+      editor.close(reportLatency: false);
+      screen.dispose();
+    });
+    view.attachConsole(context);
+    expect(view.blocks.any((b) => b.subject.contains('question 0')), isFalse);
+    for (var i = 0; i < 500; i++) {
+      screen.chat.scrollBy(-screen.chat.usableHeight);
+      if (view.blocks.any((b) => b.subject.contains('question 0'))) break;
+    }
+    expect(view.blocks.any((b) => b.subject.contains('question 0')), isTrue,
+        reason: 'scrolling up must page back to the start of the session');
+    // The resumed transcript must be able to grow past the live 2,000-row
+    // scrollback cap in order to reach its oldest entry.
+    expect(screen.chat.contentRows, greaterThan(2100));
+    screen.chat.scrollBy(-screen.chat.contentRows);
+    expect(screen.chat.snapshotLines().join('\n'), contains('question 0'));
+  });
+
+  test('resumed session shows earlier ! shell commands and output', () async {
+    final runtime = ChatPlugin(model: 'fixture', showSessionId: false);
+    final entries = <SessionEntry>[
+      InputRecordedEntry(seq: 0, turnId: 't0', text: 'hi'),
+      MessageAppendedEntry(
+          seq: 1,
+          turnId: 't0',
+          message: Message(
+              role: Role.assistant, content: [TextBlock('hello')])),
+      PluginStateEntry.snapshot(
+          pluginId: 'tina/shell',
+          stateKey: 'transcript',
+          schemaVersion: 1,
+          value: {
+            'lines': ['!echo saved', 'saved']
+          },
+          at: '2026-09-28T03:04:05.000Z',
+          seq: 2),
+      InputRecordedEntry(seq: 3, turnId: 't1', text: 'next'),
+      MessageAppendedEntry(
+          seq: 4,
+          turnId: 't1',
+          message: Message(
+              role: Role.assistant, content: [TextBlock('done')])),
+    ];
+    final host = Host.resume(
+        HostConfig(
+            workingDirectory: '.',
+            plugins: [_History(entries), runtime],
+            providerFactory: (_) =>
+                ScriptedProvider([scriptedReply('live reply')]),
+            snapshotFeatureFor: (plugin) => plugin is ChatPlugin
+                ? SnapshotFeature(
+                    () => {
+                          ...runtime.observation.events.snapshot,
+                          'session_tokens': 12345,
+                          'show_session_id': false,
+                        },
+                    listen: runtime.observation.events.listenChanges,
+                    historyMetadata: runtime.historyMetadata,
+                  )
+                : null),
+        'saved');
+    addTearDown(host.shutdown);
+    final connection = host.connect();
+    addTearDown(connection.close);
+    final io = _Io();
+    final screen =
+        Screen(io: io, layout: ScreenLayout.fromSize(80, 24, split: false));
+    final editor = LineEditor(screen: screen);
+    final context = ConsoleContext(screen: screen, editor: editor);
+    final view = ChatView(ConnectionChatObservation(connection));
+    addTearDown(() {
+      view.detachConsole();
+      editor.close(reportLatency: false);
+      screen.dispose();
+    });
+    view.attachConsole(context);
+    final transcript = screen.chat.snapshotLines().join('\n');
+    expect(transcript, contains('hello'));
+    expect(transcript, contains('done'));
+    expect('!echo saved'.allMatches(transcript), hasLength(1));
+    expect(transcript, contains('saved'));
+  });
 }

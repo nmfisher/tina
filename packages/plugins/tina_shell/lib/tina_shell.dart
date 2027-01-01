@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:tina_core/tina_core.dart';
-import 'package:tina_engine_2/tina_engine_2.dart' show AgentPlugin;
+import 'package:tina_engine_2/tina_engine_2.dart' show AgentLoop, AgentPlugin;
 import 'package:tina_tools/tina_tools.dart';
 
 /// Commands explicitly entered by the user. The process runner provides
@@ -27,6 +27,12 @@ final class ShellPlugin extends AgentPlugin {
   final ProcessJobs _jobs;
   Completer<void>? _cancelled;
   bool _closed = false;
+  void Function(PluginStateEntry)? _writeState;
+
+  @override
+  void mountOn(AgentLoop loop) {
+    _writeState = loop.stateWriter(id);
+  }
 
   @override
   List<Command> get commands => [
@@ -53,8 +59,9 @@ final class ShellPlugin extends AgentPlugin {
     }
     final cancelled = Completer<void>();
     _cancelled = cancelled;
+    final transcript = <String>[];
     try {
-      _write('!$command');
+      transcript.addAll(_write('!$command'));
       final outcome = await _jobs.run((
         command: shell,
         arguments: [Platform.isWindows ? '/c' : '-c', command],
@@ -67,10 +74,27 @@ final class ShellPlugin extends AgentPlugin {
             isCancelled: () => cancelled.isCompleted,
             whenCancelled: cancelled.future,
           ));
-      if (!_closed) _write(processOutcomeResult(outcome).content);
+      if (!_closed) {
+        transcript.addAll(_write(processOutcomeResult(outcome).content));
+      }
+      _recordTranscript(transcript);
     } finally {
       _cancelled = null;
     }
+  }
+
+  /// Keep the rendered shell exchange in the session log so a resumed
+  /// transcript still shows commands the user ran with `!`.
+  void _recordTranscript(List<String> lines) {
+    final write = _writeState;
+    if (write == null || lines.isEmpty || _closed) return;
+    write(PluginStateEntry.snapshot(
+      pluginId: id,
+      stateKey: 'transcript',
+      schemaVersion: 1,
+      value: {'lines': lines},
+      at: DateTime.now().toUtc().toIso8601String(),
+    ));
   }
 
   void cancel() {
@@ -88,7 +112,7 @@ final class ShellPlugin extends AgentPlugin {
 
   // A command can emit terminal controls and megabytes of output. Only plain,
   // bounded lines reach the frontend, which owns all terminal rendering.
-  void _write(String text) {
+  List<String> _write(String text) {
     final clean = text
         .replaceAll(RegExp(r'\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)'), '')
         .replaceAll(RegExp(r'\x1b\[[0-?]*[ -/]*[@-~]'), '')
@@ -96,12 +120,16 @@ final class ShellPlugin extends AgentPlugin {
         .replaceAll('\t', '    ');
     final bounded = clean.length > 65536 ? clean.substring(0, 65536) : clean;
     final lines = bounded.split('\n');
+    final shown = <String>[];
     for (final line in lines.take(200)) {
       terminal.writeln(line);
+      shown.add(line);
     }
     if (clean.length > bounded.length || lines.length > 200) {
       terminal.writeln('… (shell output truncated)');
+      shown.add('… (shell output truncated)');
     }
+    return shown;
   }
 
   @override

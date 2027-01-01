@@ -117,13 +117,13 @@ class ScrollingTextRegion extends Region {
   /// scrollback history. The visible window ([_rows]) keeps its fixed height
   /// (so the offset-0 emit/native-scroll/diff paths are byte-identical to the
   /// pre-scrollback behaviour); rows evicted by [_advanceRow]'s scroll land
-  /// here so PgUp/PgDn can reach them. Bounded by [_maxHistoryRows].
+  /// here so PgUp/PgDn can reach them. Bounded by [historyLimit].
   final List<_StyledRow> _history = [];
 
   /// Cap on retained scrollback rows. Past this the oldest history row is
-  /// dropped. Large enough for paging back through a long turn, bounded so a
-  /// long session can't grow without limit.
-  static const int _maxHistoryRows = 2000;
+  /// dropped. Defaults to 2000 for live sessions; a resumed transcript raises
+  /// this so paging can reach the start of a long session.
+  int historyLimit = 2000;
 
   /// Scrollback offset: 0 = pinned to the tail (newest at the bottom),
   /// increasing values look further back into [_history]. PgUp increases it,
@@ -701,7 +701,7 @@ class ScrollingTextRegion extends Region {
   int get debugHistoryLength => _history.length;
 
   /// The retained scrollback is full; prepending more rows would evict them.
-  bool get historyAtCapacity => _history.length >= _maxHistoryRows;
+  bool get historyAtCapacity => _history.length >= historyLimit;
 
   /// Scroll the view by [deltaRows] lines, where positive scrolls toward the
   /// tail (PgDn) and negative scrolls back into history (PgUp) — matching the
@@ -951,8 +951,8 @@ class ScrollingTextRegion extends Region {
       _history
         ..clear()
         ..addAll(rebuilt.sublist(0, overflow));
-      if (_history.length > _maxHistoryRows) {
-        _history.removeRange(0, _history.length - _maxHistoryRows);
+      if (_history.length > historyLimit) {
+        _history.removeRange(0, _history.length - historyLimit);
       }
       final visible = rebuilt.sublist(overflow);
 
@@ -1128,8 +1128,8 @@ class ScrollingTextRegion extends Region {
   /// past the cap. Called when a row scrolls out of the visible window.
   void _retainRow(_StyledRow dropped) {
     _history.add(dropped);
-    if (_history.length > _maxHistoryRows) {
-      _history.removeRange(0, _history.length - _maxHistoryRows);
+    if (_history.length > historyLimit) {
+      _history.removeRange(0, _history.length - historyLimit);
     }
   }
 

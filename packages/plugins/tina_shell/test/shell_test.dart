@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:test/test.dart';
-import 'package:tina_core/tina_core.dart';
+import 'package:tina_engine_2/tina_engine_2.dart';
 import 'package:tina_shell/tina_shell.dart';
 import 'package:tina_tools/tina_tools.dart';
 
@@ -91,6 +91,17 @@ void main() {
     await plugin.run('echo next');
     expect(terminal.lines, contains('next'));
   }, skip: Platform.isWindows);
+  test('records its transcript in the session log', () async {
+    final loop = AgentLoop(provider: ScriptedProvider([]), plugins: [plugin]);
+    loop.mountPlugin(plugin);
+    await plugin.run('echo durable');
+    final entry = loop.log.whereType<PluginStateEntry>().single;
+    expect(entry.pluginId, plugin.id);
+    expect(entry.stateKey, 'transcript');
+    final lines = entry.value!['lines'] as List;
+    expect(lines, contains('!echo durable'));
+    expect(lines, contains('durable'));
+  });
   test('unloading cancels execution and suppresses late output', () async {
     plugin.closeSession();
     final runner = _PendingRunner();

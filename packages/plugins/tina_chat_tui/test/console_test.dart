@@ -1228,6 +1228,24 @@ void main() {
       }
     }
   });
+  test('replayed shell transcripts restore ! commands and output', () {
+    final entry = PluginStateEntry.snapshot(
+      pluginId: 'tina/shell',
+      stateKey: 'transcript',
+      schemaVersion: 1,
+      value: {
+        'lines': ['!echo survived', 'survived']
+      },
+      at: '2026-09-28T03:04:05.000Z',
+    );
+    chat.entry(entry, LogEvent.replay);
+    expect(transcript(), contains('!echo survived'));
+    expect(transcript(), contains('survived'));
+    // A live append is already shown as session notices; it must not duplicate.
+    final count = '!echo survived'.allMatches(transcript()).length;
+    chat.entry(entry, LogEvent.appended);
+    expect('!echo survived'.allMatches(transcript()).length, count);
+  });
   test('prompt and timestamp layout fit small widths and both themes', () {
     for (final theme in [const Theme.dark(), const Theme.light()]) {
       for (final width in [1, 2, 10, 12, 20, 80, 120]) {

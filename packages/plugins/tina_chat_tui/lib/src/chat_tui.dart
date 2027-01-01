@@ -32,6 +32,12 @@ final class ChatView implements ConsoleContribution, ConsoleTranscript {
   void Function()? _unlistenState;
   SessionHistorySubscription? _history;
   bool _replaying = false;
+
+  /// Paged transcripts load older entries on demand when scrolling up. Once
+  /// the user pages into history, retain every loaded page so PgUp can reach
+  /// the session start instead of evicting the oldest rows at the live cap.
+  static const int _pagedHistoryLimit = 1 << 30;
+  int? _savedHistoryLimit;
   void Function()? _releaseHistory;
   final DateTime Function() _now;
   final TimestampChatRenderer renderer;
@@ -172,8 +178,14 @@ final class ChatView implements ConsoleContribution, ConsoleTranscript {
     _unbindModal = context.addModal(_TranscriptModal(this));
     final previousHistoryRequest = context.chat.onHistoryRequested;
     void requestHistory() {
-      if (!context.chat.historyAtCapacity && _history?.hasEarlier == true)
-        _history!.loadEarlier();
+      if (_history != null) {
+        final chat = _console?.chat;
+        if (chat != null) {
+          _savedHistoryLimit ??= chat.historyLimit;
+          chat.historyLimit = _pagedHistoryLimit;
+        }
+        if (_history!.hasEarlier) _history!.loadEarlier();
+      }
       previousHistoryRequest?.call();
     }
 
@@ -571,6 +583,19 @@ final class ChatView implements ConsoleContribution, ConsoleTranscript {
               at: at);
         }
       }
+    } else if (entry is PluginStateEntry &&
+        entry.pluginId == 'tina/shell' &&
+        entry.stateKey == 'transcript' &&
+        entry.schemaVersion == 1 &&
+        event == LogEvent.replay) {
+      // `!` shell output is live session notices; the durable transcript entry
+      // makes it part of resumed history too, once, when replayed.
+      final lines = entry.value?['lines'];
+      if (lines is List) {
+        for (final line in lines) {
+          if (line is String) _writeNotice(line, at: at);
+        }
+      }
     } else if (GoalChangedEntry.matches(entry)) {
       try {
         _goal = GoalChangedEntry.decode(entry as PluginStateEntry);
@@ -694,7 +719,9 @@ final class ChatView implements ConsoleContribution, ConsoleTranscript {
   }
 
   @override
-  void writeNotice(String text) {
+  void writeNotice(String text) => _writeNotice(text);
+
+  void _writeNotice(String text, {DateTime? at}) {
     _flushThinking();
     _flushMarkdown();
     // A notice about an ONGOING status (same leading segment, before
@@ -712,7 +739,7 @@ final class ChatView implements ConsoleContribution, ConsoleTranscript {
         }
       }
     }
-    _add(ChatBlock.notice(_speaker, _clean(text)));
+    _add(ChatBlock.notice(_speaker, _clean(text)), at: at);
   }
 
   /// The ongoing-status key of a notice: its text before the first
@@ -1009,6 +1036,11 @@ final class ChatView implements ConsoleContribution, ConsoleTranscript {
     _unbindScrollHint = null;
     _unbindAttention?.call();
     _unbindAttention = null;
+    final savedHistoryLimit = _savedHistoryLimit;
+    if (savedHistoryLimit != null) {
+      _console?.chat.historyLimit = savedHistoryLimit;
+      _savedHistoryLimit = null;
+    }
     _console = null;
     _width = -1;
   }
