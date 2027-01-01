@@ -147,6 +147,145 @@ void main() {
     expect(waits, isEmpty, reason: 'no backoff when another member answers');
   });
 
+  test('once every member failed with a 5xx, the LAST member is the one '
+      'retried — not the rotation\'s next, which is the first again',
+      () async {
+    final a = Scripted([
+      [const StreamError('HTTP 502', statusCode: 502)],
+      [const StreamError('HTTP 502', statusCode: 502)],
+    ]);
+    final b = Scripted([
+      [const StreamError('HTTP 502', statusCode: 502)],
+      null, // recovers on the retry
+    ]);
+    final waits = <Duration>[];
+    final policy = ProviderPolicyPlugin(
+        targets: (_) => [
+              ProviderTarget(id: 'a', create: () => a),
+              ProviderTarget(id: 'b', create: () => b),
+            ],
+        limits: const RequestLimits(serverErrorRetries: 1),
+        transportWait: (delay, aborted) async {
+          waits.add(delay);
+          return true;
+        },
+        transportJitter: () => 1.0);
+    addTearDown(policy.closeSession);
+
+    final events = await run(policy.mainProvider('x'));
+
+    expect([a.calls, b.calls], [1, 2],
+        reason: 'docs/engine2-config.md: the last member is retried');
+    expect(waits, [const Duration(seconds: 1)]);
+    expect(events.last, answer);
+    expect(events.whereType<StreamError>(), isEmpty);
+  });
+
+  test('with three members the retry stays on the third, not back to the first',
+      () async {
+    final members = [for (var i = 0; i < 3; i++) Scripted(
+        List.filled(5, [const StreamError('HTTP 503', statusCode: 503)]))];
+    final waits = <Duration>[];
+    final policy = ProviderPolicyPlugin(
+        targets: (_) => [
+              for (var i = 0; i < members.length; i++)
+                ProviderTarget(id: '${i}', create: () => members[i]),
+            ],
+        limits: const RequestLimits(serverErrorRetries: 2),
+        transportWait: (delay, aborted) async {
+          waits.add(delay);
+          return true;
+        },
+        transportJitter: () => 1.0);
+    addTearDown(policy.closeSession);
+
+    final events = await run(policy.mainProvider('x'));
+
+    expect(members.map((m) => m.calls).toList(), [1, 1, 3],
+        reason: 'c is tried once by failover, then twice more by the 5xx loop');
+    expect(waits, hasLength(2));
+    expect(events.whereType<StreamError>().single.statusCode, 503);
+  });
+
+  test('a 429 after a 5xx retry still rotates away from that member',
+      () async {
+    final a = Scripted([
+      [const StreamError('HTTP 502', statusCode: 502)],
+    ]);
+    final b = Scripted([
+      [const StreamError('HTTP 502', statusCode: 502)],
+      [const StreamError('rate limited', statusCode: 429)],
+    ]);
+    final policy = ProviderPolicyPlugin(
+        targets: (_) => [
+              ProviderTarget(id: 'a', create: () => a),
+              ProviderTarget(id: 'b', create: () => b),
+            ],
+        limits: const RequestLimits(
+            serverErrorRetries: 1, rateLimitRetries: 1),
+        transportWait: (_, __) async => true,
+        transportJitter: () => 1.0);
+    addTearDown(policy.closeSession);
+
+    final events = await run(policy.mainProvider('x'));
+
+    expect([a.calls, b.calls], [2, 2],
+        reason: '502 retries b, then its 429 retry rotates to a');
+    expect(events.last, answer);
+  });
+
+  test('mixed retries never shrink the untried pool budget', () async {
+    final a = Scripted([
+      [const StreamError('rate limited', statusCode: 429)],
+    ]);
+    final b = Scripted(List.filled(5, [serverError]));
+    final c = Scripted([null]);
+    final policy = ProviderPolicyPlugin(
+        targets: (_) => [
+              ProviderTarget(id: 'a', create: () => a),
+              ProviderTarget(id: 'b', create: () => b),
+              ProviderTarget(id: 'c', create: () => c),
+            ],
+        limits: const RequestLimits(
+            rateLimitRetries: 1, serverErrorRetries: 0),
+        transportWait: (_, __) async => true,
+        transportJitter: () => 1.0);
+    addTearDown(policy.closeSession);
+
+    final events = await run(policy.mainProvider('x'));
+
+    expect([a.calls, b.calls, c.calls], [1, 1, 1],
+        reason: 'the early 429 must not cancel failover to the healthy member');
+    expect(events.last, answer);
+  });
+
+  test('429, empty and 5xx failures still reach the fourth member', () async {
+    final a = Scripted([
+      [const StreamError('rate limited', statusCode: 429)],
+    ]);
+    final b = Scripted([
+      [const MessageComplete(content: [], stopReason: 'end_turn')],
+    ]);
+    final c = Scripted(List.filled(5, [serverError]));
+    final d = Scripted([null]);
+    final policy = ProviderPolicyPlugin(
+        targets: (_) => [
+              ProviderTarget(id: 'a', create: () => a),
+              ProviderTarget(id: 'b', create: () => b),
+              ProviderTarget(id: 'c', create: () => c),
+              ProviderTarget(id: 'd', create: () => d),
+            ],
+        transportWait: (_, __) async => true,
+        transportJitter: () => 1.0);
+    addTearDown(policy.closeSession);
+
+    final events = await run(policy.mainProvider('x'));
+
+    expect([a.calls, b.calls, c.calls, d.calls], [1, 1, 1, 1],
+        reason: 'recovery attempts extend, rather than replace, the pool walk');
+    expect(events.last, answer);
+  });
+
   test('a published (mid-stream) 520 stays terminal', () async {
     final member = Scripted([
       [const TextDelta('partial'), serverError],

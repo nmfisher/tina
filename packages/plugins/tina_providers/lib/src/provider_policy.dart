@@ -502,9 +502,16 @@ final class _PolicyProvider extends LlmProvider
         // spends theirs.
         var emptyRetries = 0;
         var attempts = targets.length;
+        // Ordinary failover walks start, start + 1, … . Recovery loops that
+        // continue here advance this cursor explicitly. Only the 5xx loop
+        // leaves it on the last member, as docs/engine2-config.md specifies;
+        // a later 429/stall/empty retry must still rotate normally.
+        var nextTarget = start;
         pool:
         for (var attempt = 0; attempt < attempts && live; attempt++) {
-          final target = targets[(start + attempt) % targets.length];
+          final targetIndex = nextTarget % targets.length;
+          nextTarget++;
+          final target = targets[targetIndex];
           final provider = _members.putIfAbsent(target.id, target.create);
           if (schema != null && provider is! StructuredOutputProvider) {
             if (attempt + 1 == attempts) {
@@ -726,7 +733,9 @@ final class _PolicyProvider extends LlmProvider
           // no longer counts 429 as retryable. The cooldown above still
           // applies on every 429, so pool rotation keeps skipping the
           // throttled member.
-          if (error.statusCode == 429 &&
+          if ((error.statusCode == 429 ||
+                  (error.statusCode == null &&
+                      error.providerCode == 'rate_limited')) &&
               !published &&
               !error.requiresUserAction) {
             final limit = policy.limits.rateLimitRetries;
@@ -760,7 +769,8 @@ final class _PolicyProvider extends LlmProvider
               final waited =
                   await policy.transportWait(delay, cancelled.future);
               if (!waited || !live) return; // cancellation wins
-              attempts = attempt + 2; // room for exactly this retry
+              // Extend the pool walk; never cancel members not tried yet.
+              attempts = math.max(attempts, attempt + 2);
               continue pool; // rotation unchanged; the cooldown gates the member
             }
             // Exhausted (or disabled): terminal, naming the attempts used
@@ -779,8 +789,7 @@ final class _PolicyProvider extends LlmProvider
               (retryable || error.providerCode == 'output_limit');
           if (recoverable && reasoned && !recovered) {
             recovered = true;
-            attempts =
-                attempt + 2; // exactly one recovery, regardless of pool size
+            attempts = math.max(attempts, attempt + 2);
             if (error.providerCode == 'output_limit') {
               recoveryInstruction =
                   '\nThe previous attempt exhausted its output budget during reasoning. '
@@ -804,7 +813,7 @@ final class _PolicyProvider extends LlmProvider
               !error.requiresUserAction &&
               !recovered) {
             recovered = true;
-            attempts = attempt + 2;
+            attempts = math.max(attempts, attempt + 2);
             recoveryInstruction =
                 '\nThe previous attempt stalled mid-stream. The partial '
                 'output above stands - continue from exactly where it '
@@ -833,7 +842,8 @@ final class _PolicyProvider extends LlmProvider
             final limit = policy.limits.emptyResponseRetries;
             if (limit > 0 && emptyRetries < limit) {
               emptyRetries++;
-              attempts = attempt + 2; // room for exactly this retry
+              // Extend the pool walk; never cancel members not tried yet.
+              attempts = math.max(attempts, attempt + 2);
               output.add(StreamNotice(
                   'empty response - attempt ${emptyRetries + 1}/${limit + 1}: '
                   'the model stopped without text, reasoning or a tool '
@@ -889,7 +899,12 @@ final class _PolicyProvider extends LlmProvider
                 final waited =
                     await policy.transportWait(delay, cancelled.future);
                 if (!waited || !live) return; // cancellation wins
-                attempts = attempt + 2; // room for exactly this retry
+                // The cursor already points just past THIS member. Put it
+                // back so exactly this member, not the rotation's next, is
+                // retried. A later non-5xx recovery advances it normally.
+                nextTarget = targetIndex;
+                // Extend the pool walk; never cancel members not tried yet.
+              attempts = math.max(attempts, attempt + 2);
                 continue pool;
               }
             }

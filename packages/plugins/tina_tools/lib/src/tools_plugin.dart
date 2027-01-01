@@ -155,6 +155,11 @@ final class ToolsPlugin extends AgentPlugin
       workspaceRoot: workspaceRoot,
       plan: osPlan,
       approvalStore: commandApprovals,
+      // A certified read-only pipeline is rebuilt for bash with pipefail
+      // under exactly the condition the bash tool used to launch it.
+      bashAvailable: () =>
+          (settings?.read(pipelineExitCodesSetting).value ?? true) &&
+          isExecutableFile('/bin/bash'),
     );
     processRunner.outputWritePermission = (target) =>
         osPlan.canWrite(target) &&

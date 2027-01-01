@@ -21,9 +21,18 @@ const int kTinaConfigVersion = 1;
 
 const defaultApprovalChannel = 'tina/approvals-tui';
 
-/// Preserve selections written before the system-instruction plugin rename.
-String canonicalPluginId(String id) =>
-    id == 'tina/persona' ? 'tina/system-instruction' : id;
+/// Preserve selections written before a plugin rename: the id a config
+/// or session baseline carries is read as the plugin's current name, so an
+/// override written against the old name still governs the plugin.
+/// `tina/persona` → `tina/system-instruction`;
+/// `tina/context`/`tina/context-tui` → `tina/dynamic-context`/`-tui`.
+const _renamedPluginIds = <String, String>{
+  'tina/persona': 'tina/system-instruction',
+  'tina/context': 'tina/dynamic-context',
+  'tina/context-tui': 'tina/dynamic-context-tui',
+};
+
+String canonicalPluginId(String id) => _renamedPluginIds[id] ?? id;
 
 /// v1 configs listed optional features only; these were previously implicit.
 const retiredPluginIds = {'tina/mode-tui'};

@@ -13,6 +13,7 @@ import 'session_view.dart';
 export 'theme.dart';
 import 'session_selection.dart';
 import 'terminal_startup.dart';
+import 'yes_no_prompt.dart';
 
 /// Render [view] until the user quits or stdin ends, then detach it.
 /// The application supplies session creation and ownership callbacks. Without
@@ -294,10 +295,23 @@ Screen _newScreen({Theme? theme, required String backend}) {
   );
 }
 
+/// What a pre-app question needs from the startup terminal: ask, and
+/// release when the caller opened it only for that question. The CLI's
+/// gitignore offer is typed against this so its decision logic can be
+/// scripted without a screen.
+abstract interface class AskTerminal {
+  Future<bool?> askYesNo({
+    required String title,
+    required String message,
+    bool defaultYes,
+  });
+  void close();
+}
+
 /// One terminal owner from the startup picker through the resumed app. The
 /// same reader stays attached to stdin; native terminal initialization runs
 /// once. The CLI also closes this on cancellation or assembly failure.
-final class StartupTerminal {
+final class StartupTerminal implements AskTerminal {
   StartupTerminal._(this.screen, this.editor, this._echo, this._line,
       {String? tmuxNotice})
       : _tmuxNotice = tmuxNotice;
@@ -356,6 +370,29 @@ final class StartupTerminal {
     });
     try {
       return await picker.run();
+    } finally {
+      await resize.cancel();
+    }
+  }
+
+  /// Ask one yes/no question on this terminal before the app starts.
+  /// Null when dismissed — the caller treats that as "not now", never yes.
+  Future<bool?> askYesNo({
+    required String title,
+    required String message,
+    bool defaultYes = true,
+  }) async {
+    await editor.input.ready;
+    final prompt = YesNoPrompt(screen, editor,
+        title: title, message: message, defaultYes: defaultYes);
+    final resize = screen.io.watchSignal(ProcessSignal.sigwinch).listen((_) {
+      screen.resize(ScreenLayout.fromSize(
+          screen.io.terminalColumns, screen.io.terminalLines,
+          split: false));
+      prompt.repaint();
+    });
+    try {
+      return await prompt.run();
     } finally {
       await resize.cancel();
     }

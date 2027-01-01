@@ -158,6 +158,19 @@ final _overflowShapes = <RegExp>[
   RegExp(r'too many (?:input |prompt )?tokens', caseSensitive: false),
 ];
 
+/// Throttling, never a context error: a rate statement may also say
+/// "exceeds the maximum limit of N tokens" and carry a number that would
+/// otherwise be read as a window size. Checked before the overflow shapes.
+/// Deliberately does NOT match "too many tokens" on its own — that is
+/// also OpenAI's context-overflow wording; only a rate qualifier
+/// ("per minute", "rate limit", "quota", "throttled") makes it a limit.
+final _rateLimitShapes = [
+  RegExp(r'\brate[ _-]?limit', caseSensitive: false),
+  RegExp(r'\bthrottl(?:ed|ing)\b', caseSensitive: false),
+  RegExp(r'\bper[ _-]?(?:minute|second|min\b|sec\b|day|hour)\b', caseSensitive: false),
+  RegExp(r'\bquota\b', caseSensitive: false),
+];
+
 final _promptOverWindow = RegExp(r'(\d[\d,]*)\s*(?:tokens?)?\s*>\s*(\d[\d,]*)');
 final _requestedOverMax = RegExp(
     r'maximum context length is\s+(\d[\d,]*).*?requested\s+(\d[\d,]*)',
@@ -175,11 +188,13 @@ int? _num(String? digits) =>
 /// REQUEST WAS TOO LARGE for the model's context window, and the numbers
 /// it named. Liberal in matching (servers word this many ways; the raw
 /// text is kept by the caller), strict in what counts: an output-limit
-/// error ("max_output", "finish_reason=length") never matches.
+/// error ("max_output", "finish_reason=length") never matches, and
+/// neither does a throttling statement (see [rateLimitIn]).
 ContextOverflow? contextOverflowIn(String text) {
   if (text.contains('finish_reason=length') ||
       text.contains('output_limit') ||
-      text.contains('max_output')) {
+      text.contains('max_output') ||
+      rateLimitIn(text)) {
     return null;
   }
   if (!_overflowShapes.any((shape) => shape.hasMatch(text))) return null;
@@ -198,6 +213,13 @@ ContextOverflow? contextOverflowIn(String text) {
   return ContextOverflow(promptTokens: _num(_inputCount.firstMatch(text)?.group(1)),
       windowTokens: _num(limit?.group(1)));
 }
+
+/// Whether [text] says the request was THROTTLED — a per-minute/per-second
+/// rate, a rate limit, a quota — which is a wait-and-retry, never the
+/// session ceiling a context overflow is. Shared by the HTTP and framed
+/// error classifiers so both agree on what 429-shaped prose means.
+bool rateLimitIn(String text) =>
+    _rateLimitShapes.any((shape) => shape.hasMatch(text));
 
 /// What the user reads when the context is full: exactly what to do, and
 /// the numbers. [promptTokens] null when the provider gave none;

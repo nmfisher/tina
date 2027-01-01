@@ -388,6 +388,9 @@ final class GitInspectionTool extends ProcessToolBase {
       }
       if (file != null) return await git(['show', '$ref:$file']);
       final path = optionalString(input, 'path');
+      // `--` always: without it, a ref that happens to name a tracked
+      // file (a branch called `readme`) makes git treat it as a path and
+      // grep the working tree instead of the revision.
       final result = await git([
         'grep',
         '-n',
@@ -395,7 +398,8 @@ final class GitInspectionTool extends ProcessToolBase {
         '-e',
         query!,
         ref,
-        if (path != null) ...['--', path]
+        '--',
+        if (path != null) path
       ]);
       return result.content == 'exit code: 1'
           ? const ToolResult('(no matches in revision)')

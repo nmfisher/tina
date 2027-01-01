@@ -239,8 +239,15 @@ final class SandboxedProcessRunner
     this.workspaceRoot,
     this.plan,
     this.approvalStore,
+    this.bashAvailable,
   })  : writableDirectories = writableDirectories ?? WritableDirectories(),
         grants = grants ?? CommandGrants();
+
+  /// Whether the shell a certified read-only pipeline is rebuilt for may be
+  /// bash (the request asked for pipefail). Null when bash is never
+  /// available; the pipeline then runs under `/bin/sh` with its ordinary
+  /// last-stage status.
+  final bool Function()? bashAvailable;
 
   @override
   Future<RunOutcome> run(ProcessRequest request,
@@ -345,7 +352,8 @@ final class SandboxedProcessRunner
         filteredEnvironment: plan != null,
         control: control,
         searchPath: searchPath,
-        canWrite: outputWritePermission);
+        canWrite: outputWritePermission,
+        bashAvailable: bashAvailable);
     final ProcessDirectoryAccess access;
     try {
       access = _directoryRequirements(envelope, request, control,

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:path/path.dart' as path;
 import 'package:crypto/crypto.dart';
 
+import 'bash_tool.dart' show isExecutableFile;
 import 'process_runner.dart';
 import 'read_directories.dart';
 import 'sandbox_home.dart';
@@ -441,10 +442,18 @@ ProcessRequest? literalShellRequest(ProcessRequest request) {
 /// trusted executables and quoted literal arguments. No PATH lookup or shell
 /// expansion remains in the script that is executed. File output requires an
 /// already-writable directory; Git gets its read-only environment per component.
+///
+/// The reconstruction keeps the request's pipeline semantics: a script the
+/// bash tool asked to run under pipefail (`bash -o pipefail -c …`, the
+/// `tina/tools/pipeline_exit_codes` setting) is rebuilt for bash with the
+/// same stage-status check, so a failing stage is reported rather than
+/// masked by a later `| wc -l`. Without that request — or without bash —
+/// the pinned script runs under `/bin/sh` as before.
 ProcessRequest? readOnlyShellRequest(ProcessRequest request,
     {String? searchPath,
     Map<String, String> trustedExecutables = const {},
-    bool Function(String)? canWrite}) {
+    bool Function(String)? canWrite,
+    bool Function()? bashAvailable}) {
   final parts = _literalShellParts(request);
   if (parts == null) return null;
   final script = StringBuffer();
@@ -477,9 +486,22 @@ ProcessRequest? readOnlyShellRequest(ProcessRequest request,
     }
     if (part.operator != null) script.write(' ${part.operator} ');
   }
+  final body = script.toString();
+  // Only a multi-stage script can differ under pipefail; a single reader
+  // has no stages to fail, and keeping /bin/sh there preserves the exact
+  // historical request shape.
+  final pipefail = parts.length > 1 &&
+      shellStringOf(request).pipefail &&
+      (bashAvailable?.call() ?? isExecutableFile('/bin/bash'));
   return (
-    command: '/bin/sh',
-    arguments: ['-c', script.toString()],
+    command: pipefail ? '/bin/bash' : '/bin/sh',
+    arguments: pipefail
+        ? shellArgumentsFor(
+            body.contains('|')
+                ? '$pipelineExitTrap$body$pipelineStatusCheck'
+                : body,
+            pipefail: true)
+        : ['-c', body],
     workingDirectory: request.workingDirectory,
     environment: request.environment,
     stdin: request.stdin,

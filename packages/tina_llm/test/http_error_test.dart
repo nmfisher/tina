@@ -141,4 +141,96 @@ void main() {
     expect('${error.error}', contains('215019 tokens'));
     expect('${error.error}', contains('200000'));
   });
+
+  group('a rate limit is throttling, never the session ceiling', () {
+    test('429 with token-per-minute prose keeps Retry-After and the code',
+        () {
+      for (final text in [
+        'Too many tokens per minute. Please retry later.',
+        'Rate exceeds the maximum limit of 100,000 tokens per minute.',
+        'Rate limit reached for requests',
+        'quota exceeded for this project',
+      ]) {
+        final e = httpStreamError(
+            statusCode: 429, text: text, headers: {'retry-after': '5'});
+        expect(e.providerCode, 'rate_limited', reason: text);
+        expect(e.requiresUserAction, isFalse, reason: text);
+        expect(e.retryAfter, const Duration(seconds: 5), reason: text);
+        expect(e.statusCode, 429);
+        expect('${e.error}', isNot(contains("The session's context is full")),
+            reason: text);
+      }
+    });
+
+    test('a 429 is throttling even when its body quotes an overflow shape',
+        () {
+      final e = errorFor(429,
+          {'error': {'message': 'prompt is too long: 10001 tokens > 10000 maximum'}},
+          headers: {'retry-after': '9'});
+      expect(e.providerCode, 'rate_limited');
+      expect(e.requiresUserAction, isFalse);
+      expect(e.retryAfter, const Duration(seconds: 9));
+    });
+
+    test('a gateway\'s plain-text rate prose on a 500 is throttling too',
+        () {
+      final e = errorFor(
+          500, 'Rate exceeds the maximum limit of 100,000 tokens per minute.');
+      expect(e.providerCode, 'rate_limited');
+      expect(e.requiresUserAction, isFalse);
+      expect(e.statusCode, 500);
+    });
+
+    test('an auth failure stays terminal even with quota wording', () {
+      final e = errorFor(403, {'error': {'message': 'quota exceeded: billing'}});
+      expect(e.requiresUserAction, isTrue);
+      expect(e.providerCode, isNull);
+    });
+
+    test('a genuine overflow is still the overflow — no rate qualifier', () {
+      for (final text in [
+        'This model\'s maximum context length is 128000 tokens. However, you requested 130000 tokens.',
+        'prompt is too long: 215019 tokens > 200000 maximum',
+        'too many tokens in the request',
+      ]) {
+        final e = errorFor(400, {'error': {'message': text}});
+        expect(e.providerCode, contextOverflowCode, reason: text);
+        expect(e.requiresUserAction, isTrue, reason: text);
+      }
+    });
+
+    test('an error frame after HTTP 200 with rate prose is rate_limited', () {
+      final e = frameError({
+        'type': 'error',
+        'error': {'type': 'rate_limit_error', 'message': 'Too many tokens per minute'}
+      }, prefix: 'stream: ');
+      expect(e.providerCode, 'rate_limited');
+      expect(e.requiresUserAction, isFalse);
+      expect('${e.error}', startsWith('stream: '));
+    });
+
+    test('through a wire: the OpenAI-compatible 429 is typed rate_limited',
+        () async {
+      final endpoint = ReplayEndpoint(HttpResponse(
+          statusCode: 429,
+          headers: {'retry-after': '3'},
+          body: Stream.value(utf8.encode(jsonEncode({
+                'error': {
+                  'message': 'Rate exceeds the maximum limit of 100,000 tokens per minute.',
+                  'type': 'tokens',
+                }
+              })))));
+      final events = await OpenAiCompatibleProvider(
+              model: 'm',
+              baseUrl: 'http://local/v1',
+              tokenFrom: () => 'k',
+              endpoint: endpoint)
+          .send(system: '', messages: [], tools: [])
+          .toList();
+      final error = events.whereType<StreamError>().single;
+      expect(error.providerCode, 'rate_limited');
+      expect(error.requiresUserAction, isFalse);
+      expect(error.retryAfter, const Duration(seconds: 3));
+    });
+  });
 }

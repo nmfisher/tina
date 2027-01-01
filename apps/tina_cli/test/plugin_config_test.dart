@@ -6,6 +6,7 @@ import 'package:tina_persistence/tina_persistence.dart';
 import 'package:tina/session.dart';
 import 'package:tina/src/console_catalog.dart';
 import 'package:tina_cwd_tui/tina_cwd_tui.dart';
+import 'package:tina_dynamic_context/tina_dynamic_context.dart';
 
 void main() {
   test('legacy system-instruction selections retain their enabled state', () {
@@ -23,6 +24,23 @@ void main() {
         {'tina/system-instruction': true});
   });
 
+  test('legacy context-plugin selections (pre-rename) keep their state', () {
+    expect(
+        pluginBaseline(['tina/context', 'tina/context-tui'],
+            selectionVersion: 2),
+        ['tina/dynamic-context', 'tina/dynamic-context-tui']);
+    expect(
+        parsePluginOverrides({
+          'overrides': {'tina/context': false}
+        }),
+        {'tina/dynamic-context': false});
+    expect(
+        parsePluginOverrides({
+          'overrides': {'tina/dynamic-context': true, 'tina/context': false}
+        }),
+        {'tina/dynamic-context': true});
+  });
+
   late Directory workspace;
   late File config;
   setUp(() {
@@ -31,11 +49,100 @@ void main() {
   });
   tearDown(() => workspace.deleteSync(recursive: true));
 
-  SessionAssembly assemble() => SessionAssembly.start(
+  SessionAssembly assemble({String? sessionId}) => SessionAssembly.start(
         options: AssemblyOptions(
-            configPath: config.path, workingDirectory: workspace.path),
+            configPath: config.path,
+            workingDirectory: workspace.path,
+            sessionId: sessionId),
         providerFactory: (_) => ScriptedProvider([scriptedReply('done')]),
       );
+
+  test('an old config naming tina/context mounts both current plugins '
+      'and reports neither legacy id as skipped', () {
+    config.writeAsStringSync(
+      '[default]\nmodel="scripted"\n[plugins.overrides]\n'
+      '"tina/context"=true\n"tina/context-tui"=true\n',
+    );
+    final assembly = assemble();
+    addTearDown(assembly.close);
+
+    expect(assembly.host.plugins.whereType<ContextPlugin>(), hasLength(1),
+        reason: 'Skipped ${assembly.pluginSettings.skippedPluginIds}');
+    expect(
+      assembly.host.plugins
+          .where((plugin) => plugin.id == 'tina/dynamic-context-tui'),
+      hasLength(1),
+    );
+    expect(assembly.pluginSettings.skippedPluginIds,
+        isNot(contains('tina/context')));
+    expect(assembly.pluginSettings.skippedPluginIds,
+        isNot(contains('tina/context-tui')));
+  });
+
+  test('raw enabled baselines canonicalize legacy ids without skip notices',
+      () {
+    config.writeAsStringSync('''
+[default]
+model = "scripted"
+[plugins]
+enabled = [
+  "tina/tools",
+  "tina/persistence",
+  "tina/context",
+  "tina/context-tui",
+]
+''');
+    final assembly = assemble();
+    addTearDown(assembly.close);
+
+    expect(assembly.host.plugins.whereType<ContextPlugin>(), hasLength(1));
+    expect(
+      assembly.host.plugins
+          .any((plugin) => plugin.id == 'tina/dynamic-context-tui'),
+      isTrue,
+    );
+    expect(assembly.pluginSettings.skippedPluginIds, isEmpty);
+  });
+
+  test('SQLite resume restores legacy plugin override keys', () async {
+    final initial = assemble();
+    await initial.host.send('create session');
+    final sessionId = initial.host.session.id;
+    initial.close();
+
+    final storePath = defaultSessionStorePath(workspace.path);
+    final store = SessionStore.open(storePath);
+    store.append(sessionId, [
+      PluginStateEntry.snapshot(
+        pluginId: 'tina/persistence',
+        stateKey: 'settings',
+        schemaVersion: 1,
+        value: {
+          'overrides': {
+            'tina/context/enabled': false,
+            'tina/dynamic-context/enabled': true,
+            'tina/context-tui/enabled': true,
+          },
+        },
+        at: DateTime.now().toUtc().toIso8601String(),
+      ).withSeq(store.readEntries(sessionId).length),
+    ]);
+    store.close();
+
+    final resumed = assemble(sessionId: sessionId);
+    addTearDown(resumed.close);
+    expect(resumed.pluginSettings.sessionOverrides, {
+      'tina/dynamic-context': true,
+      'tina/dynamic-context-tui': true,
+    });
+    expect(resumed.pluginSettings.skippedPluginIds, isEmpty);
+    expect(resumed.host.plugins.whereType<ContextPlugin>(), hasLength(1));
+    expect(
+      resumed.host.plugins
+          .any((plugin) => plugin.id == 'tina/dynamic-context-tui'),
+      isTrue,
+    );
+  });
 
   test('CWD plugin uses the session workspace and supports live toggling', () {
     final assembly = assemble();

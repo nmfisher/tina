@@ -537,6 +537,18 @@ final class SessionAssembly {
       diagnostics?.stage?.call('store-open-end');
       return store;
     }
+    Map<String, bool> restoredPluginOverrides() {
+      final enabledSetting =
+          RegExp(r'^([a-z][a-z0-9-]*/[a-z][a-z0-9-]*)/enabled$');
+      final values = <String, bool>{};
+      for (final entry in settings.layer(SettingScope.session).entries) {
+        final match = enabledSetting.firstMatch(entry.key);
+        if (match != null && entry.value is bool) {
+          values[match.group(1)!] = entry.value as bool;
+        }
+      }
+      return values;
+    }
 
     if (options.sessionId != null) {
       // A read: the settings replay takes no lease, so it never
@@ -551,12 +563,7 @@ final class SessionAssembly {
             stack.effectiveDocument(),
             descriptors: descriptors);
         policy.updateLimits(resolved.limits);
-        pluginSettings.restoreSessionOverrides({
-          for (final id in registry.ids)
-            if (settings.layer(SettingScope.session)['$id/enabled']
-                case final bool enabled)
-              id: enabled,
-        });
+        pluginSettings.restoreSessionOverrides(restoredPluginOverrides());
         if (options.model == null && options.profile == null)
           model = storedSessionModel(stored, options.sessionId!) ?? model;
       } finally {
@@ -763,12 +770,7 @@ final class SessionAssembly {
         // Persisted layers can change while session overrides keep the
         // effective configuration identical. Refresh scope metadata anyway.
         pluginSettings.reload();
-        pluginSettings.restoreSessionOverrides({
-          for (final id in registry.ids)
-            if (settings.layer(SettingScope.session)['$id/enabled']
-                case final bool enabled)
-              id: enabled,
-        });
+        pluginSettings.restoreSessionOverrides(restoredPluginOverrides());
         if (encoded == previousConfiguration) return;
         final next =
             ConfigDocument.validateValues(values, descriptors: descriptors);

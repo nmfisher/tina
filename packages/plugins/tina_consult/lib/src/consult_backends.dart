@@ -8,7 +8,7 @@ import 'dart:io';
 
 import 'package:tina_tools/tina_tools.dart'
     show buildBwrapArguments, buildSeatbeltProfile, SandboxHostLayout,
-        CommandCompleted, IoProcessRunner, literalShellParts;
+        CommandCompleted, IoProcessRunner, literalShellParts, ProcessControl;
 
 String? _credentialFor(String executable) => switch (executable) {
   'codex' => 'CODEX_API_KEY',
@@ -150,6 +150,7 @@ final class ConsultRun {
     this.outputFileText,
     this.timedOut = false,
     this.notFound = false,
+    this.cancelled = false,
   });
   final int exitCode;
   final String stdout;
@@ -160,7 +161,11 @@ final class ConsultRun {
   final bool timedOut;
   final bool notFound;
 
-  bool get ok => exitCode == 0 && !timedOut && !notFound;
+  /// The turn was stopped while the CLI ran: it was terminated and no
+  /// answer came back. Distinct from a timeout — the user asked for this.
+  final bool cancelled;
+
+  bool get ok => exitCode == 0 && !timedOut && !notFound && !cancelled;
 
   /// The answer: the output file's text when there is one, else stdout.
   String get answer => (outputFileText?.trim().isNotEmpty == true
@@ -169,8 +174,17 @@ final class ConsultRun {
       .trim();
 }
 
-typedef ConsultRunner = Future<ConsultRun> Function(
-    List<String> command, Duration timeout, {String? customPrompt});
+/// Runs the approved command once. [whenCancelled] completes when the turn
+/// is stopped; the runner MUST terminate its process then rather than at
+/// the timeout — the shape is mandatory, not optional, so a runner that
+/// cannot be told about the stop does not compile (a five-minute
+/// subprocess outliving its turn is the bug this parameter exists for).
+/// Custom commands ([customPrompt] non-null) receive the prompt through
+/// the configured `%prompt%` placeholder or stdin.
+typedef ConsultRunner = Future<ConsultRun> Function(List<String> command,
+    Duration timeout,
+    {String? customPrompt,
+    Future<void>? whenCancelled});
 
 String? _executable(String name) {
   if (name.startsWith('/')) {
@@ -226,7 +240,8 @@ List<String> _confine(String executable, String home) {
   throw const ProcessException('consult', [], 'OS sandbox unavailable');
 }
 
-Future<ConsultRun> runConsultProcess(List<String> command, Duration timeout, {String? customPrompt}) async {
+Future<ConsultRun> runConsultProcess(List<String> command, Duration timeout,
+    {String? customPrompt, Future<void>? whenCancelled}) async {
   final executable = _executable(command.first);
   if (executable == null) {
     return ConsultRun(exitCode: 127, stdout: '', notFound: true,
@@ -268,7 +283,8 @@ Future<ConsultRun> runConsultProcess(List<String> command, Duration timeout, {St
     }
     final launch = _confine(executable, home);
     // The shared runner drains both streams through EOF after exit,
-    // bounds inherited pipes and terminates descendants on timeout.
+    // bounds inherited pipes and terminates descendants on timeout — and,
+    // when the turn is stopped, on that signal rather than the timeout.
     final outcome = await const IoProcessRunner().run((
       command: launch.first,
       arguments: [...launch.skip(1), ...args],
@@ -276,9 +292,13 @@ Future<ConsultRun> runConsultProcess(List<String> command, Duration timeout, {St
       environment: environment,
       stdin: input,
       timeout: timeout,
-    ));
+    ), control: ProcessControl(whenCancelled: whenCancelled));
     if (outcome is! CommandCompleted) {
       return const ConsultRun(exitCode: 1, stdout: '', stderr: 'Sandbox refused consult.');
+    }
+    if (outcome.cancelled) {
+      return ConsultRun(exitCode: outcome.exitCode, stdout: '',
+          stderr: outcome.stderr, cancelled: true);
     }
     return ConsultRun(
         exitCode: outcome.exitCode,

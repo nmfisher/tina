@@ -203,6 +203,86 @@ void main() {
       expect(p.requests[3].messages[1].isSynthetic, isTrue);
     },
   );
+  test('a short earlier turn does not displace the batch needed for overflow',
+      () async {
+    final seed = AgentLoop(
+        provider: ScriptedProvider([scriptedReply('ok')]), plugins: []);
+    await seed.runTurn(const Input('hello', id: 'old'));
+    final provider = ScriptedProvider([
+      for (final id in ['a', 'b'])
+        scriptedReply('', calls: [ToolUseBlock(id: id, name: 'read', input: {})]),
+      scriptedReply('handoff'),
+      scriptedReply('done'),
+    ]);
+    final plugin = CompactionPlugin(readContextWindow: () => 4000);
+    final loop = AgentLoop(
+        provider: provider, plugins: [plugin], seedLog: seed.log);
+    loop.mountPlugin(plugin);
+    loop.registerExecutor('read', (_) async => ToolResult('x' * 9000));
+    await loop.runTurn(const Input('read both', id: 'now'));
+
+    final splice = loop.log.whereType<CompactedEntry>().single;
+    expect([splice.replacedFrom, splice.replacedTo], [3, 4]);
+    final sent = provider.requests.last;
+    expect((sent.messages[2].content.single as TextBlock).text, 'read both');
+    expect(sent.messages[3].isSynthetic, isTrue);
+    expect(estimateInputTokens(system: sent.systemPrompt,
+        messages: sent.messages, tools: sent.tools), lessThan(4000));
+  });
+
+  test('overflow selection counts the summary inserted into the window',
+      () async {
+    // Window 1000, boundary 800, request 815. The older range 0..1 frees
+    // 32 raw tokens, but its 800-char summary checkpoints 230 tokens back:
+    // replacing it leaves 1013, past the window. The active tool batch
+    // 3..4 frees 772 and leaves 273. Selection must weigh the net recovery.
+    final seed = AgentLoop(
+        provider: ScriptedProvider([scriptedReply('ok')]), plugins: const []);
+    await seed.runTurn(const Input('hi', id: 'old'));
+    final provider = ScriptedProvider([
+      scriptedReply('',
+          calls: [const ToolUseBlock(id: 'a', name: 'read', input: {})]),
+      scriptedReply('s' * 800),
+      scriptedReply('done'),
+    ]);
+    final plugin = CompactionPlugin(readContextWindow: () => 1000);
+    final loop = AgentLoop(
+        provider: provider, plugins: [plugin], seedLog: seed.log);
+    loop.mountPlugin(plugin);
+    loop.registerExecutor('read', (_) async => ToolResult('x' * 2860));
+    await loop.runTurn(const Input('q', id: 'now'));
+
+    final splice = loop.log.whereType<CompactedEntry>().single;
+    expect([splice.replacedFrom, splice.replacedTo], [3, 4]);
+    final sent = provider.requests.last;
+    expect((sent.messages[2].content.single as TextBlock).text, 'q');
+    expect(sent.messages[3].isSynthetic, isTrue);
+    expect(estimateInputTokens(system: sent.systemPrompt,
+        messages: sent.messages, tools: sent.tools),
+        lessThanOrEqualTo((1000 * compactionBoundaryFraction).floor()));
+  });
+
+  test('boundary selection never starts a summary range on a tool result',
+      () async {
+    const call = Message(
+        role: Role.assistant,
+        content: [ToolUseBlock(id: 'a', name: 'read', input: {})]);
+    const input = Message(role: Role.user, content: [TextBlock('active')]);
+    const result = Message(
+        role: Role.user,
+        content: [ToolResultBlock(toolUseId: 'a', content: 'r')]);
+    const tail = Message(role: Role.assistant, content: [TextBlock('after')]);
+    final plugin = CompactionPlugin(readContextWindow: () => 100000);
+
+    // call at 0, active input at 1, result at 2: range 2..2 would keep the
+    // call verbatim and summarize its result away.
+    expect(plugin.fitSummaryBudgetForTest([call, input, result], 2, 2),
+        isNull);
+    // A wider range advances past the result instead of taking it.
+    expect(plugin.fitSummaryBudgetForTest([call, input, result, tail], 2, 3),
+        (from: 3, to: 3));
+  });
+
   test('summary does not split tool pairs in completed turn', () async {
     final seed = AgentLoop(
       provider: ScriptedProvider([

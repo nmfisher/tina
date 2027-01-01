@@ -178,6 +178,7 @@ final class CapabilityEnvelope {
     Map<String, String> trustedExecutables = const {},
     bool Function(String executable)? canWrite,
     bool filteredEnvironment = false,
+    bool Function()? bashAvailable,
   }) {
     // The gate freezes the sandbox's ordinary environment before review.
     // That snapshot is not a custom tool environment. Reader certification
@@ -200,7 +201,8 @@ final class CapabilityEnvelope {
     final shellReader = readOnlyShellRequest(request,
         searchPath: searchPath,
         trustedExecutables: trustedExecutables,
-        canWrite: canWrite ?? writesNothing);
+        canWrite: canWrite ?? writesNothing,
+        bashAvailable: bashAvailable);
     final reader = readOnlyExecutable(readerRequest,
         searchPath: searchPath, trustedExecutables: trustedExecutables);
     final accesses = verifiedReaderAccesses(request,

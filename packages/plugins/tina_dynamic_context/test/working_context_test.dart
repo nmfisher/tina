@@ -46,6 +46,62 @@ PluginStateEntry snapshot(int revision, int throughSeq,
     ).toEntry();
 
 void main() {
+  test('legacy and current snapshots share one revision history', () {
+    PluginStateEntry legacySnapshot(
+        String pluginId, int revision, int throughSeq, String value) {
+      final entry = snapshot(revision, throughSeq, value: value);
+      return PluginStateEntry.snapshot(
+          pluginId: pluginId,
+          stateKey: entry.stateKey,
+          schemaVersion: entry.schemaVersion,
+          value: entry.value!);
+    }
+
+    final contextLog = stamp([
+      ...completedHistory(),
+      legacySnapshot('tina/context', 1, 3, 'context'),
+    ]);
+    final tuiLog = stamp([
+      ...contextLog,
+      legacySnapshot('tina/context-tui', 2, 4, 'context-tui'),
+    ]);
+    final currentLog = stamp([
+      ...tuiLog,
+      snapshot(3, 5, value: 'current'),
+    ]);
+
+    expect(texts(deriveWorkingContext(contextLog).messages), ['context']);
+    expect(texts(deriveWorkingContext(tuiLog).messages), ['context-tui']);
+    expect(texts(deriveWorkingContext(currentLog).messages), ['current']);
+    expect(deriveWorkingContext(currentLog).revision, 3);
+
+    final contextChange = deriveLatestContextChange(contextLog)!;
+    expect(contextChange.after.revision, 1);
+    expect(contextChange.after.toEntry().pluginId, contextPluginId);
+    final tuiChange = deriveLatestContextChange(tuiLog)!;
+    expect(texts(tuiChange.before.messages), ['context']);
+    expect(texts(tuiChange.after.messages), ['context-tui']);
+    expect(tuiChange.after.revision, 2);
+    final currentChange = deriveLatestContextChange(currentLog)!;
+    expect(texts(currentChange.before.messages), ['context-tui']);
+    expect(texts(currentChange.after.messages), ['current']);
+    expect(currentChange.after.revision, 3);
+
+    expect(
+        () => deriveWorkingContext(
+            stamp([...tuiLog, snapshot(2, 5, value: 'stale')])),
+        throwsFormatException);
+    for (final pluginId in ['tina/context', 'tina/context-tui']) {
+      expect(
+          () => deriveWorkingContext(stamp([
+                ...currentLog,
+                legacySnapshot(pluginId, 3, 6, 'stale'),
+              ])),
+          throwsFormatException,
+          reason: '$pluginId must share the current revision watermark');
+    }
+  });
+
   test('mid-turn edit protects active task and keeps later tool results once',
       () async {
     final plugin = ContextPlugin();

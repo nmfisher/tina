@@ -357,6 +357,42 @@ void main() {
     expect(events.whereType<MessageComplete>(), isEmpty);
   });
 
+  test('a status-less typed rate-limit frame uses the throttling budget',
+      () async {
+    final member = Scripted([
+      [const StreamError('rate limit exceeded', providerCode: 'rate_limited')],
+      null,
+    ]);
+    final h = harness(member);
+    addTearDown(h.policy.closeSession);
+
+    final events = await run(h.policy.mainProvider('x'));
+
+    expect(h.member.calls, 2);
+    expect(h.waits, [const Duration(seconds: 1)]);
+    expect(events.last, answer);
+    expect(events.whereType<StreamError>(), isEmpty);
+    expect(events.whereType<StreamNotice>().map((n) => n.text),
+        contains(contains('rate limited - attempt 2/6')));
+  });
+
+  test('a numeric non-429 error is not diverted by its provider code',
+      () async {
+    final member = Scripted([
+      [const StreamError('bad request',
+          statusCode: 400, providerCode: 'rate_limited')],
+      null,
+    ]);
+    final h = harness(member);
+    addTearDown(h.policy.closeSession);
+
+    final events = await run(h.policy.mainProvider('x'));
+
+    expect(h.member.calls, 1);
+    expect(h.waits, isEmpty);
+    expect(events.whereType<StreamError>().single.statusCode, 400);
+  });
+
   test('a published (mid-stream) 429 stays terminal', () async {
     final member = Scripted([
       [const TextDelta('partial'), rateLimited],

@@ -17,3 +17,4 @@ export 'src/settings_panel.dart';
 export 'src/status_strip.dart';
 export 'src/stream_view.dart';
 export 'src/tool_chip_view.dart';
+export 'src/yes_no_prompt.dart';

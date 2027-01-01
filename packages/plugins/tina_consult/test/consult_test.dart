@@ -6,6 +6,7 @@
 /// the runner are fakes that record what they were asked.
 library;
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:tina_approvals/tina_approvals.dart';
@@ -47,8 +48,11 @@ final class _Runner {
   int get calls => commands.length;
 
   String? prompt;
-  Future<ConsultRun> call(List<String> command, Duration timeout, {String? customPrompt}) async {
+  Future<void>? cancelled;
+  Future<ConsultRun> call(List<String> command, Duration timeout,
+      {String? customPrompt, Future<void>? whenCancelled}) async {
     prompt = customPrompt;
+    cancelled = whenCancelled;
     commands.add(command);
     return run;
   }
@@ -345,6 +349,83 @@ void main() {
       final result = await plugin(_Approver(), runner).execute({'question': 'Q'});
       expect(result.content, endsWith('The final message.'));
     });
+
+    test('the turn\'s cancellation reaches the runner, and a stopped run '
+        'is reported honestly', () async {
+      final runner = _Runner(_ok);
+      final consult = plugin(_Approver(), runner);
+      final token = CancelToken();
+      final ctx = TurnContext(token,
+          input: const Input('go', id: 't1'), messages: const [],
+          promptSections: [], pinnedTools: const []);
+      consult.onInput(ctx);
+      await consult.execute({'question': 'Q'}, whenCancelled: token.whenCancelled);
+      expect(identical(runner.cancelled, token.whenCancelled), isTrue,
+          reason: 'the plugin must hand the runner the turn\'s signal');
+      runner.run = const ConsultRun(exitCode: -9, stdout: '', cancelled: true);
+      final stopped = await consult.execute({'question': 'Q'});
+      expect(stopped.isError, isTrue);
+      expect(stopped.content, contains('The user stopped the turn'));
+      expect(stopped.content, isNot(contains(_ok.stdout)));
+    });
+
+    test('stopping the turn terminates a running consult promptly',
+        () async {
+      final launched = Completer<void>();
+      final token = CancelToken();
+      final consult = ConsultPlugin(
+        approve: _Approver().call,
+        readCommand: () => '/bin/sleep 20',
+        runner: (args, timeout, {customPrompt, whenCancelled}) async {
+          launched.complete();
+          return runConsultProcess(args, timeout,
+              customPrompt: customPrompt, whenCancelled: whenCancelled);
+        },
+      );
+      final pending = consult.execute({'question': 'How long?'},
+          whenCancelled: token.whenCancelled);
+      await launched.future;
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      final watch = Stopwatch()..start();
+      token.cancel('user stop');
+      final result = await pending;
+      expect(watch.elapsedMilliseconds, lessThan(5000),
+          reason: 'an approved process must terminate on stop, not at the '
+              '5-minute timeout');
+      expect(result.isError, isTrue);
+      expect(result.content, contains('The user stopped the turn'));
+    }, skip: !canSandbox);
+
+    test('through the loop: stopping the turn while an approved consult '
+        'runs cancels the turn promptly — the mounted executor hands the '
+        'runner the turn\'s cancellation', () async {
+      final launched = Completer<void>();
+      final plugin = ConsultPlugin(
+        approve: _Approver().call,
+        readCommand: () => '/bin/sleep 2',
+        runner: (args, timeout, {customPrompt, whenCancelled}) async {
+          launched.complete();
+          return runConsultProcess(args, timeout,
+              customPrompt: customPrompt, whenCancelled: whenCancelled);
+        },
+      );
+      final provider = ScriptedProvider([
+        scriptedReply('',
+            calls: [ToolUseBlock(id: 'a', name: 'consult', input: {'question': 'How long?'})]),
+      ]);
+      final loop = AgentLoop(provider: provider, plugins: [plugin]);
+      loop.mountPlugin(plugin);
+      final pending = loop.runTurn(const Input('start', id: 'one'));
+      await launched.future;
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      final watch = Stopwatch()..start();
+      loop.cancel('user stop');
+      final outcome = await pending;
+
+      expect(outcome.stopReason, StopReason.cancelled);
+      expect(watch.elapsedMilliseconds, lessThan(1200),
+          reason: 'An approved process should terminate promptly on stop.');
+    }, skip: !canSandbox);
   });
 
   group('the counter', () {

@@ -160,4 +160,39 @@ void main() {
     }
     expect(recorder.requests, isEmpty, reason: 'nothing was spawned');
   });
+
+  test('git_search: a ref that names a tracked file is still a revision',
+      () async {
+    final gate = SandboxedProcessRunner(
+      inner: makeRecorder(),
+      mode: PermissionMode.readOnly,
+      executableSearchPath: gitPath,
+      workspaceRoot: repo.path,
+      // `git grep` with a pattern is not a certified form; the tool's
+      // production wiring approves it. The question here is git's answer.
+      commandApprover: (_, __) async => Approval.yes,
+    );
+    final tool = GitInspectionTool(
+        runner: gate, workspaceRoot: repo.path, snapshot: false);
+    // `runtime.py` is a tracked file, not a revision. Without the `--`
+    // separator git reads it as a path and greps the working tree, where
+    // the needle is present — reporting a hit in a revision that does
+    // not exist.
+    final result = await tool.execute({
+      'ref': 'runtime.py',
+      'query': 'line one',
+    });
+    expect(result.isError, isTrue,
+        reason: 'an invalid revision must fail, got: ${result.content}');
+    // The real revision still finds it, with and without a path filter.
+    for (final extra in [<String, Object?>{}, {'path': 'runtime.py'}]) {
+      final hit = await tool.execute({
+        'ref': 'HEAD',
+        'query': 'line one',
+        ...extra,
+      });
+      expect(hit.isError, isFalse, reason: hit.content);
+      expect(hit.content, contains('runtime.py'));
+    }
+  });
 }

@@ -29,7 +29,7 @@ void main() {
     // host's /usr/bin topology, so they pin fixture binaries through the
     // same version-pinned hash table production supports.
     readers = await ReaderFixtures.create([
-      'find', 'git', 'sed', 'ls', 'grep', 'cat', 'echo', 'head'
+      'find', 'git', 'sed', 'ls', 'grep', 'cat', 'echo', 'head', 'wc'
     ]);
   });
   tearDownAll(() => readers.directory.deleteSync(recursive: true));
@@ -290,5 +290,88 @@ void main() {
     ]) {
       expect(literalShellParts(request('/bin/sh', ['-c', script])), isNull);
     }
+  });
+
+  // A pipeline the bash tool asked to run under pipefail must keep that
+  // contract when it is certified: the rebuilt script runs under bash
+  // with the stage-status check, so `cat . | wc -l` reports cat's failure
+  // instead of wc's success.
+  group('certified pipelines keep pipefail', () {
+    ProcessRequest pipefail(String script) =>
+        request('/bin/bash', ['-o', 'pipefail', '-c', script]);
+    final always = () => true;
+    final never = () => false;
+
+    test('a pipefail request with several stages is rebuilt for bash', () {
+      final rebuilt = readOnlyShellRequest(
+          pipefail('cat . | wc -l'),
+          searchPath: readers.searchPath,
+          trustedExecutables: readers.trusted,
+          canWrite: (_) => false,
+          bashAvailable: always);
+      expect(rebuilt, isNotNull);
+      expect(rebuilt!.command, '/bin/bash');
+      expect(rebuilt.arguments.take(2), ['-o', 'pipefail']);
+      final script = rebuilt.arguments.last;
+      expect(script, contains(readers.path('cat')));
+      expect(script, contains(readers.path('wc')));
+      expect(script, contains('PIPESTATUS'), reason: 'the stage check');
+      expect(script, contains("trap 'if ("), reason: 'the EXIT trap');
+    });
+
+    test('without pipefail, or without bash, the ordinary /bin/sh form',
+        () {
+      for (final rebuilt in [
+        readOnlyShellRequest(request('/bin/sh', ['-c', 'cat . | wc -l']),
+            searchPath: readers.searchPath,
+            trustedExecutables: readers.trusted,
+            canWrite: (_) => false,
+            bashAvailable: always),
+        readOnlyShellRequest(pipefail('cat . | wc -l'),
+            searchPath: readers.searchPath,
+            trustedExecutables: readers.trusted,
+            canWrite: (_) => false,
+            bashAvailable: never),
+      ]) {
+        expect(rebuilt, isNotNull);
+        expect(rebuilt!.command, '/bin/sh');
+        expect(rebuilt.arguments, hasLength(2));
+        expect(rebuilt.arguments.first, '-c');
+        expect(rebuilt.arguments.last, isNot(contains('PIPESTATUS')));
+      }
+    });
+
+    test('a single reader never changes shell', () {
+      final rebuilt = readOnlyShellRequest(pipefail('cat file'),
+          searchPath: readers.searchPath,
+          trustedExecutables: readers.trusted,
+          canWrite: (_) => false,
+          bashAvailable: always);
+      expect(rebuilt!.command, '/bin/sh');
+    });
+
+    test('end to end: a failing stage is reported, a clean one succeeds',
+        () async {
+      ProcessResult run(ProcessRequest req) => Process.runSync(
+          req.command, req.arguments,
+          workingDirectory: req.workingDirectory);
+      // Real system readers: certification trusts /bin and /usr/bin
+      // residents without a hash pin.
+      ProcessRequest? certified(String script) => readOnlyShellRequest(
+          pipefail(script),
+          searchPath: '/bin:/usr/bin',
+          canWrite: (_) => false,
+          bashAvailable: always);
+      final failing = certified('cat ./missing-dir | wc -l');
+      expect(failing, isNotNull, reason: 'real cat/wc must certify');
+      final failed = run(failing!);
+      expect(failed.exitCode, isNot(0),
+          reason: 'cat fails; pipefail must surface it, got: ${failed.stderr}');
+      final clean = certified('echo pinned | wc -c');
+      expect(run(clean!).exitCode, 0);
+      // And the pre-fix behaviour for comparison: /bin/sh alone masks it.
+      final masked = Process.runSync('/bin/sh', ['-c', 'cat ./missing-dir | wc -l']);
+      expect(masked.exitCode, 0, reason: 'sh without pipefail reports wc');
+    }, skip: Platform.isWindows);
   });
 }

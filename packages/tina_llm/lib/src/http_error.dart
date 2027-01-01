@@ -46,14 +46,28 @@ StreamError httpStreamError({
   }
   // Classified on the whole body, not only the extracted message: a
   // gateway that answers in plain text still gets the typed failure.
-  final overflow = _overflowError(text, message == 'HTTP $statusCode' ? text : message,
-      statusCode: statusCode);
+  // Throttling first: a 429 is a wait-and-retry whatever its body says,
+  // and rate-limit prose ("…tokens per minute", "rate limit") can read
+  // like an overflow shape with a number that would be mistaken for a
+  // window size. Neither may become the session's terminal ceiling.
+  final status = message == 'HTTP $statusCode' ? text : message;
+  final terminal = statusCode == 401 || statusCode == 403;
+  if (!terminal && (statusCode == 429 || rateLimitIn(text) || rateLimitIn(message))) {
+    return StreamError(
+      message.length > 500 ? '${message.substring(0, 500)}…' : message,
+      statusCode: statusCode,
+      requiresUserAction: false,
+      providerCode: 'rate_limited',
+      retryAfter: retryAfter(headers),
+    );
+  }
+  final overflow = _overflowError(text, status, statusCode: statusCode);
   if (overflow != null) return overflow;
   return StreamError(
     message.length > 500 ? '${message.substring(0, 500)}…' : message,
     statusCode: statusCode,
-    requiresUserAction: statusCode == 401 || statusCode == 403,
-    providerCode: statusCode == 429 ? 'rate_limited' : null,
+    requiresUserAction: terminal,
+    providerCode: null,
     retryAfter: retryAfter(headers),
   );
 }
@@ -69,11 +83,17 @@ StreamError? _overflowError(String body, String source, {int? statusCode}) {
 
 /// An error envelope can arrive after HTTP 200. Keep its wire diagnostic
 /// when it isn't a context error, without inventing a transport failure.
+/// A throttling frame is typed `rate_limited` so the policy waits rather
+/// than treating rate prose as the session ceiling.
 StreamError frameError(Map<String, dynamic> frame, {String prefix = ''}) {
   final error = frame['error'];
   final message = error is Map ? error['message'] : error;
   final type = error is Map ? error['type'] : null;
   final source = message is String ? message : jsonEncode(error ?? frame);
-  return _overflowError(jsonEncode(frame), source) ??
+  final body = jsonEncode(frame);
+  if (rateLimitIn(body) || rateLimitIn(source)) {
+    return StreamError('$prefix$source', providerCode: 'rate_limited');
+  }
+  return _overflowError(body, source) ??
       StreamError('$prefix$source', providerCode: type is String ? type : null);
 }

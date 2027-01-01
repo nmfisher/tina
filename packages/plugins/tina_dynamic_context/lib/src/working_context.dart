@@ -5,6 +5,16 @@ import 'package:tina_engine_2/tina_engine_2.dart';
 const contextPluginId = 'tina/dynamic-context';
 const workingContextKey = 'working_context';
 
+// tina/context used the same v1 payload and revision sequence.
+// tina/context-tui is accepted defensively for replay compatibility with
+// those semantics; the old presentation-only plugin may never have emitted
+// snapshots.
+bool _isWorkingContext(PluginStateEntry entry) =>
+    (entry.pluginId == contextPluginId ||
+        entry.pluginId == 'tina/context' ||
+        entry.pluginId == 'tina/context-tui') &&
+    entry.stateKey == workingContextKey;
+
 /// A detached, immutable message list, including nested tool inputs.
 List<Message> freezeMessages(Iterable<Message> messages) {
   final payload = PluginStateEntry.snapshot(
@@ -34,11 +44,18 @@ Message _freezeMessage(Message m) => Message(
                 content: b.content,
                 isError: b.isError,
                 images: List.unmodifiable(b.images),
-                elapsedMs: b.elapsedMs),
+                loadedTools: List.unmodifiable(b.loadedTools),
+                elapsedMs: b.elapsedMs,
+                guardMs: b.guardMs,
+                executionMs: b.executionMs,
+                resultHookMs: b.resultHookMs,
+                timingsMs: Map.unmodifiable(b.timingsMs)),
             _ => b,
           })),
       reasoning: List.unmodifiable(m.reasoning),
       isSynthetic: m.isSynthetic,
+      contextSource: m.contextSource,
+      checkpointTools: List.unmodifiable(m.checkpointTools),
     );
 
 final class WorkingContext {
@@ -86,8 +103,7 @@ final class WorkingContextSnapshot {
       );
 
   factory WorkingContextSnapshot.fromEntry(PluginStateEntry entry) {
-    if (entry.pluginId != contextPluginId ||
-        entry.stateKey != workingContextKey ||
+    if (!_isWorkingContext(entry) ||
         entry.schemaVersion != 1 ||
         entry.value == null) {
       throw const FormatException('Unsupported working-context snapshot');
@@ -225,9 +241,7 @@ final class SnapshotFold {
     var maxRevision = 0;
     final liveEntries = activeLog(log).map((entry) => entry.seq).toSet();
     for (final e in log.whereType<PluginStateEntry>()) {
-      if (e.pluginId != contextPluginId || e.stateKey != workingContextKey) {
-        continue;
-      }
+      if (!_isWorkingContext(e)) continue;
       final candidate = WorkingContextSnapshot.fromEntry(e);
       if (candidate.throughSeq != e.seq - 1 ||
           candidate.revision <= maxRevision) {
@@ -324,9 +338,7 @@ WorkingContext deriveWorkingContext(
   final active = includePendingTurn ? ledger.pendingTurnId : null;
   for (final entry in activeLog(log).reversed) {
     if (entry is ContextClearedEntry) break;
-    if (entry is! PluginStateEntry ||
-        entry.pluginId != contextPluginId ||
-        entry.stateKey != workingContextKey) continue;
+    if (entry is! PluginStateEntry || !_isWorkingContext(entry)) continue;
     final snapshot = WorkingContextSnapshot.fromEntry(entry);
     if (!ledger.isEligible(snapshot.originTurnId, activeTurn: active)) continue;
     return (

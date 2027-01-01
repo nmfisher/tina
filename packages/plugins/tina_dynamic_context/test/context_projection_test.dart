@@ -29,6 +29,32 @@ List<SessionEntry> completedHistory() => stamp([
     ]);
 
 void main() {
+  test('executed tool results survive projection and checkpoint their tools',
+      () async {
+    final provider = ScriptedProvider([
+      scriptedReply('', calls: const [
+        ToolUseBlock(id: 'one', name: 'load', input: {})
+      ]),
+      scriptedReply('done'),
+    ]);
+    final plugin = ContextPlugin();
+    final loop = AgentLoop(provider: provider, plugins: [plugin]);
+    loop.mountPlugin(plugin);
+    loop.registerExecutor('load', (_) async => const ToolResult('loaded',
+        loadedTools: ['read'], timingsMs: {'lookup': 2}));
+    await loop.runTurn(const Input('load tools', id: 'a'));
+
+    final messages = plugin.workingContext.messages;
+    expect(sameMessages(messages, loop.derive().messages), isTrue);
+    final result = messages[2].content.single as ToolResultBlock;
+    expect(() => result.timingsMs.clear(), throwsUnsupportedError);
+    expect(() => result.loadedTools.clear(), throwsUnsupportedError);
+    loop.compact(1, 2, 'loaded the reader');
+    final checkpoint = deriveWorkingContext(loop.log).messages[1];
+    expect(checkpoint.checkpointTools, ['read']);
+    expect(() => checkpoint.checkpointTools.clear(), throwsUnsupportedError);
+  });
+
   test('loop.compact routes through the context projection', () async {
     final provider = ScriptedProvider([scriptedReply('done')]);
     final plugin = ContextPlugin();

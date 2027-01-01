@@ -157,11 +157,15 @@ final class ConsultPlugin extends AgentPlugin {
   @override
   void mountOn(AgentLoop loop) {
     loop.registerContextExecutor(consultToolName,
-        (input, _) => execute(Map<String, Object?>.from(input)));
+        (input, context) => execute(Map<String, Object?>.from(input),
+            whenCancelled: context.whenCancelled));
   }
 
   /// The tool's whole flow; also what the loop's executor calls.
-  Future<ToolResult> execute(Map<String, Object?> input) async {
+  /// [whenCancelled] completes when the turn is stopped; the approved
+  /// CLI is terminated then rather than left running to the timeout.
+  Future<ToolResult> execute(Map<String, Object?> input,
+      {Future<void>? whenCancelled}) async {
     final question = input['question'];
     final rawContext = input['context'];
     if (question is! String || question.trim().isEmpty) {
@@ -251,9 +255,11 @@ final class ConsultPlugin extends AgentPlugin {
     _consultsThisTurn++;
     ConsultRun run;
     try {
-      run = await _runner(
-          command ?? consultCommand(model, prompt, outputFile: 'answer.md'), consultTimeout,
-          customPrompt: command == null ? null : prompt);
+      final commandLine =
+          command ?? consultCommand(model, prompt, outputFile: 'answer.md');
+      run = await _runner(commandLine, consultTimeout,
+          customPrompt: command == null ? null : prompt,
+          whenCancelled: whenCancelled);
     } on Exception catch (e) {
       return ToolResult.error(
           'Consult of ${model.label} failed to start (${e.runtimeType}); '
@@ -264,6 +270,11 @@ final class ConsultPlugin extends AgentPlugin {
           'Consult of ${model.label} did not run: ${redactSecrets(run.stderr.trim())} '
           '— is the ${command?.first ?? (model.backend == 'antigravity' ? 'agy' : 'codex')} CLI installed and on PATH? Nothing '
           'was consulted.');
+    }
+    if (run.cancelled) {
+      return ToolResult.error(
+          'The user stopped the turn while ${model.label} was thinking; the '
+          'consult was terminated and no answer came back.');
     }
     if (run.timedOut) {
       return ToolResult.error(

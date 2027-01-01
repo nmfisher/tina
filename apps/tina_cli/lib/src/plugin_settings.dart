@@ -36,10 +36,18 @@ final class PluginSettings<C> {
   List<String> _skipped = const [];
   List<String> get skippedPluginIds => _skipped;
   void restoreSessionOverrides(Map<String, bool> values) {
-    _validate(_global, _workspace, values);
+    final restored = <String, bool>{};
+    for (final entry in values.entries) {
+      final id = canonicalPluginId(entry.key);
+      // An explicit current name takes precedence over its legacy alias.
+      if (entry.key == id || !values.containsKey(id)) {
+        restored[id] = entry.value;
+      }
+    }
+    _validate(_global, _workspace, restored);
     _session
       ..clear()
-      ..addAll(values);
+      ..addAll(restored);
   }
 
   late ConfigDocument _global;
@@ -343,8 +351,9 @@ final class PluginSettings<C> {
       ...?((global.values['plugins'] as Map?)?['enabled'] as List?),
       ...?sessionBaseline
     ]) {
-      if (retiredPluginIds.contains(id)) continue;
-      if (!registry.ids.contains(id)) skipped.add(id);
+      final canonical = canonicalPluginId(id as String);
+      if (retiredPluginIds.contains(canonical)) continue;
+      if (!registry.ids.contains(canonical)) skipped.add(canonical);
     }
     // The configured approval channel is config-driven like the rest: an
     // unknown channel id records and drops (the registry falls back to

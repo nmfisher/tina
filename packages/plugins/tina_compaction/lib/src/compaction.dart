@@ -96,6 +96,17 @@ Omit pleasantries and reasoning that did not lead anywhere.
 /// counts a synthetic summary as the start of a real turn.
 const compactionSummaryMarker = '[earlier conversation summarized]\n\n';
 
+/// The summary prompt's word ceiling. The checkpoint that replaces a
+/// summarized range is reserved at this size when weighing how much
+/// space the compaction actually frees.
+const int compactionSummaryWordLimit = 400;
+
+/// Serialized characters per reserved summary word, including the
+/// separating whitespace. A plain word averages fewer; the reserve errs
+/// on the side of not compacting a range whose checkpoint would make
+/// the request larger.
+const int _summaryWordChars = 6;
+
 /// Estimate a request's input size in tokens by its full serialized
 /// form — the system prompt, every message (tool-call inputs and images
 /// included) and the tool schemas — through the same function the
@@ -389,9 +400,8 @@ final class CompactionPlugin extends AgentPlugin {
         .where((e) => e.turnId == view.pendingTurnId).firstOrNull?.message;
     final index = view.messages.indexWhere((m) => identical(m, input));
     if (index < 0) return;
-    final split = _fitSummaryBudget(view.messages,
-            _Split(0, candidate.to < index ? candidate.to : index - 1)) ??
-        _fitSummaryBudget(view.messages, _Split(index + 1, candidate.to));
+    final split = _boundarySplit(view.messages, candidate, index,
+        overflow ? estimate - (window * compactionBoundaryFraction).floor() : 0);
     if (split == null) return; // nothing to summarize: the policy refuses
     final cancel = _summaryCancel = CancelToken();
     unawaited(c.whenCancelled.then((_) => cancel.cancel('turn cancelled')));
@@ -578,6 +588,63 @@ final class CompactionPlugin extends AgentPlugin {
     TextBlock('Summarize the conversation above following the system instructions.'),
   ]);
 
+  /// Estimated serialized tokens of the checkpoint message that will replace
+  /// `messages[split.from..split.to]`: the exact [conversationCheckpoint]
+  /// shape, carrying the tools the range would activate, with the summary
+  /// prose reserved at [compactionSummaryWordLimit]. Measured through the
+  /// same gauge as the request, so subtracting it from the raw range size is
+  /// the net recovery.
+  int _summaryReplacementSize(List<Message> messages, _Split split) {
+    final replacement = conversationCheckpoint(
+      '$compactionSummaryMarker${'x' * (compactionSummaryWordLimit * _summaryWordChars)}',
+      messages.sublist(split.from, split.to + 1),
+    );
+    return estimateInputTokens(
+        system: '', messages: [replacement], tools: const []);
+  }
+
+  // Prefer older history when replacing it can recover the boundary
+  // headroom. A short prefix can otherwise consume the only summary call
+  // while all the bulk is in completed tool batches after the active input.
+  // Selection weighs the net recovery: the raw range minus the checkpoint
+  // that replaces it. A range whose summary would consume as much room as
+  // it frees (or more) is not chosen — compacting it would leave the request
+  // over the boundary, or larger than before.
+  _Split? _boundarySplit(
+      List<Message> messages, _Split candidate, int input, int needed) {
+    int rawSize(_Split split) => estimateInputTokens(
+        system: '',
+        messages: messages.sublist(split.from, split.to + 1),
+        tools: const []);
+    int netRecovery(_Split split) =>
+        rawSize(split) - _summaryReplacementSize(messages, split);
+
+    final older = _fitSummaryBudget(messages,
+        _Split(0, candidate.to < input ? candidate.to : input - 1));
+    final olderNet = older == null ? null : netRecovery(older);
+    if (needed == 0) {
+      if (olderNet != null && olderNet > 0) return older;
+      final active = _fitSummaryBudget(
+          messages, _Split(input + 1, candidate.to));
+      return active != null && netRecovery(active) > 0 ? active : null;
+    }
+    if (input == messages.length - 1) {
+      return olderNet != null && olderNet > 0 ? older : null;
+    }
+    if (olderNet != null && olderNet >= needed) return older;
+    // The kept-recent floor can exceed the window. Fit independently of
+    // that cutoff, still stopping at a closed batch within the summary budget.
+    final active = _fitSummaryBudget(
+        messages, _Split(input + 1, messages.length - 1));
+    final activeNet = active == null ? null : netRecovery(active);
+    if (activeNet != null &&
+        activeNet > 0 &&
+        (olderNet == null || activeNet > olderNet)) {
+      return active;
+    }
+    return olderNet != null && olderNet > 0 ? older : null;
+  }
+
   // Count the JSON bytes once per message, including the separator before
   // the closing prompt. Reserve the rounded-up fixed request overhead.
   _Split? _fitSummaryBudget(List<Message> messages, _Split split) {
@@ -591,12 +658,31 @@ final class CompactionPlugin extends AgentPlugin {
       final space = (window - overhead) * 4;
       if (space < remaining) remaining = space;
     }
+    // A range may not start inside a tool pair: calls left open by the
+    // verbatim prefix must close before the range starts, or their results
+    // would be summarized without their calls. Advance past those results,
+    // and decline when they do not close inside the range.
     final pending = <String>{};
+    void track(Message m) {
+      for (final block in m.content) {
+        if (block is ToolUseBlock) pending.add(block.id);
+        if (block is ToolResultBlock) pending.remove(block.toolUseId);
+      }
+    }
+    for (var i = 0; i < split.from; i++) {
+      track(messages[i]);
+    }
+    var from = split.from;
+    while (pending.isNotEmpty && from <= split.to) {
+      track(messages[from]);
+      from++;
+    }
+    if (pending.isNotEmpty || from > split.to) return null;
     final starts = _turnStarts(messages);
     int? safe;
     int? exchange;
     var progress = false;
-    for (var i = split.from; i <= split.to; i++) {
+    for (var i = from; i <= split.to; i++) {
       final m = messages[i];
       if (remaining != null) {
         remaining -= utf8.encode(jsonEncode(m.toJson())).length + 1;
@@ -606,10 +692,7 @@ final class CompactionPlugin extends AgentPlugin {
           .any((b) => b.text.startsWith(compactionSummaryMarker))) {
         progress = true;
       }
-      for (final block in m.content) {
-        if (block is ToolUseBlock) pending.add(block.id);
-        if (block is ToolResultBlock) pending.remove(block.toolUseId);
-      }
+      track(m);
       if (pending.isEmpty && progress) {
         safe = i;
         if (starts.contains(i + 1)) exchange = i;
@@ -618,9 +701,9 @@ final class CompactionPlugin extends AgentPlugin {
     if (safe == null) return null;
     // A lone question preceding an oversized batch in the only turn
     // cannot make room for that batch. Keep its instructions intact.
-    if (safe == split.from && safe < split.to &&
+    if (safe == from && safe < split.to &&
         starts.length == 1 && starts.contains(safe)) return null;
-    return _Split(split.from, safe == split.to ? safe : exchange ?? safe);
+    return _Split(from, safe == split.to ? safe : exchange ?? safe);
   }
 
   /// One compaction: the summary request for the (budget-fitted) range,
@@ -639,6 +722,14 @@ final class CompactionPlugin extends AgentPlugin {
         loop.compact(split.from, split.to, '$compactionSummaryMarker$summary');
     if (served) _projectionServed = true;
     return true;
+  }
+
+  /// Test surface: the summary range the plugin fits for `from..to` over
+  /// [messages], with the same window and budget the live path uses.
+  ({int from, int to})? fitSummaryBudgetForTest(
+      List<Message> messages, int from, int to) {
+    final fitted = _fitSummaryBudget(messages, _Split(from, to));
+    return fitted == null ? null : (from: fitted.from, to: fitted.to);
   }
 
   /// The derived-view indexes that start a turn: a real (non-synthetic)

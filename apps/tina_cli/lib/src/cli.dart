@@ -21,6 +21,7 @@ import 'run_status.dart';
 import 'run_status_view.dart';
 import 'session_selection.dart';
 import 'tui_remote.dart';
+import 'workspace_gitignore.dart';
 
 String get cliHelp => applicationCliSchema().help;
 
@@ -630,6 +631,18 @@ Future<int> runCli(
         '⚠️  yolo mode: requested capabilities are authorized for this launch. '
         'Explicit Yes/No confirmations still require your answer. '
         '${osSandbox ? "OS sandbox is still active; add --no-sandbox to lift it too." : "OS sandbox is off (--no-sandbox)."}\n',
+      );
+    }
+
+    // The workspace state directory would be committed: ask once, before
+    // the full screen takes the terminal. Opens the startup terminal for
+    // the question and hands the same terminal on to the app, the way the
+    // resume picker does; nothing to ask leaves startup as it was.
+    if (stdin.hasTerminal && stdout.hasTerminal) {
+      startup = await offerGitignoreOnStartupTerminal(
+        workingDirectory,
+        startup: startup,
+        backend: backend,
       );
     }
 
